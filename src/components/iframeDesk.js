@@ -25,45 +25,20 @@ const bodyOverflowHiddenClass = 'body-overflow-hidden';
 
 const Iframe = forwardRef(({ src, width, height, storeName, title }, ref) => {
     const iframeRef = useRef();
-    //console.log("title", title)
-
-    const sendMessage = () => {
+    const sendMessage = useCallback(() => {
         if (iframeRef.current) {
-            iframeRef.current.contentWindow.postMessage(storeName + '_restaurant_seat_arrangement', '*');
+            iframeRef.current.contentWindow.postMessage(storeName + '_restaurant_seat_arrangement', window.location.origin);
         }
-    };
+    }, [storeName]);
 
-    useImperativeHandle(ref, () => ({
-        sendMessage,
-    }));
+    useImperativeHandle(ref, () => ({ sendMessage }), [sendMessage]);
     useEffect(() => {
-        iframeRef.current.contentWindow.postMessage(storeName + '_restaurant_seat_arrangement', '*');
-    }, [title]);
+        sendMessage();
+    }, [title, sendMessage]);
 
-    useEffect(() => {
-        const fetchHtml = async () => {
-            try {
-                const response = await fetch(src);
-                const html = await response.text();
-                iframeRef.current.contentWindow.document.open();
-                iframeRef.current.contentWindow.document.write(html);
-                iframeRef.current.contentWindow.document.close();
-            } catch (error) {
-                console.error('Error fetching HTML:', error);
-            }
-        };
-
-        fetchHtml();
-    }, []);
-    useEffect(() => {
-        // existing fetchHtml logic...
-
-        iframeRef.current.onload = () => {
-            iframeRef.current.contentWindow.postMessage(storeName + '_restaurant_seat_arrangement', '*');
-        };
-    }, []);
-    //width
-    return <iframe ref={iframeRef} title="Seat" width={width} height={height} />;
+    // A real same-origin navigation lets the service worker serve the seat assets.
+    return <iframe ref={iframeRef} src={src} onLoad={sendMessage}
+        title="Seat" width={width} height={height} />;
 });
 
 function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate }) {
@@ -242,7 +217,6 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         sessionStorage.setItem("tableMode", "table-NaN");
     }
 
-    const [src, setSrc] = useState(window.PUBLIC_URL + "/seat.html");
     const iframeRef = useRef(null);
     const [changeEvent, setChangeEvent] = useState("seat");
 
@@ -370,11 +344,6 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
     }, [messageHandler]);
 
 
-    useEffect(() => {
-        if (iframeRef.current) {
-            iframeRef.current.src = src;
-        }
-    }, [src]);
 
     //listen to table
     useEffect(() => {

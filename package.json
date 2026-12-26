@@ -104,8 +104,8 @@
         "zipcode-to-timezone": "^0.0.9"
     },
     "scripts": {
-        "start": "react-scripts start",
-        "build": "react-scripts build",
+        "start": "node scripts/pos-assets.cjs && react-scripts start",
+        "build": "node scripts/pos-assets.cjs && react-scripts build && node scripts/pos-offline.cjs",
         "test": "react-scripts test",
         "eject": "react-scripts eject"
     },
@@ -129,7 +129,12 @@
     },
     "devDependencies": {
         "@playwright/test": "^1.52.0",
+        "bootstrap-icons": "1.11.3",
         "env-cmd": "^10.1.0",
+        "jquery": "3.7.1",
+        "nouislider": "15.8.1",
+        "seat-bootstrap": "npm:bootstrap@3.3.7",
+        "seat-fabric": "npm:fabric@4.5.0",
         "webpack-cli": "^5.1.4"
     }
 }

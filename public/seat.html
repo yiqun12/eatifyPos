@@ -5,10 +5,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title> Restaurant reservation system</title>
-  <link rel='stylesheet' href='https://maxcdn.bootstrapcdn.com/bootstrap/3.3.7/css/bootstrap.min.css'>
-  <link rel='stylesheet' href='https://cdn.rawgit.com/leongersen/noUiSlider/master/distribute/nouislider.min.css'>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="./style.css">
+  <link rel='stylesheet' href='/pos-assets/bootstrap.min.css'>
+  <link rel='stylesheet' href='/pos-assets/nouislider.min.css'>
+  <link rel="stylesheet" href="/pos-assets/bootstrap-icons.min.css">
   <style>
     .col-sm-2.col-sm-offset-3.form-group {
       display: none;
@@ -202,12 +201,11 @@
   </div>
 
   <!-- partial -->
-  <!-- <script src='https://cdnjs.cloudflare.com/ajax/libs/fabric.js/1.7.11/fabric.min.js'></script> -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/4.5.0/fabric.min.js"></script>
-  <script src='https://cdnjs.cloudflare.com/ajax/libs/jquery/3.1.1/jquery.min.js'></script>
-  <script src='https://maxcdn.bootstrapcdn.com/bootstrap/3.3.7/js/bootstrap.min.js'></script>
+  <script src="/pos-assets/fabric.min.js"></script>
+  <script src='/pos-assets/jquery.min.js'></script>
+  <script src='/pos-assets/bootstrap.min.js'></script>
 
-  <script src='https://cdn.rawgit.com/leongersen/noUiSlider/master/distribute/nouislider.min.js'></script>
+  <script src='/pos-assets/nouislider.min.js'></script>
 
   <script>
     // When the page loads
@@ -263,7 +261,8 @@
 
     // let external_board = {
     window.addEventListener('message', function (event) {
-      if (event.data.includes("_restaurant_seat_arrangement")) {
+      if (event.source !== window.parent || typeof event.data !== "string") return;
+      if (event.data.endsWith("_restaurant_seat_arrangement")) {
         store = event.data
 
         loadBoard()
@@ -1164,7 +1163,8 @@
 
     // Function to check if a key starts with "demo "
     function startsWithDemo(key) {
-      //alert(store.slice(0, -"_restaurant_seat_arrangement".length) + "-")
+      // Storage can fire before the parent sends the current store.
+      if (!store || !key) return false;
       return key.startsWith(store.slice(0, -"_restaurant_seat_arrangement".length) + "-");
     }
 
@@ -1418,7 +1418,7 @@
       return normal + ' (' + english + ')'
     }
 
-    document.querySelectorAll('.submit')[0].addEventListener('click', function () {
+    document.querySelector('.submit')?.addEventListener('click', function () {
       const obj = canvas.getActiveObject()
       $('#modal').modal('show')
       let modalText = 'You have not selected anything'
