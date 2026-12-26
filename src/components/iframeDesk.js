@@ -23,13 +23,13 @@ import { forwardRef, useImperativeHandle } from 'react';
 // Create a CSS class to hide overflow
 const bodyOverflowHiddenClass = 'body-overflow-hidden';
 
-const Iframe = forwardRef(({ src, width, height, storeName, title }, ref) => {
+const Iframe = forwardRef(({ src, width, height, storeName, title, seatActive }, ref) => {
     const iframeRef = useRef();
     const sendMessage = useCallback(() => {
-        if (iframeRef.current) {
+        if (seatActive && iframeRef.current) {
             iframeRef.current.contentWindow.postMessage(storeName + '_restaurant_seat_arrangement', window.location.origin);
         }
-    }, [storeName]);
+    }, [storeName, seatActive]);
 
     useImperativeHandle(ref, () => ({ sendMessage }), [sendMessage]);
     useEffect(() => {
@@ -41,7 +41,7 @@ const Iframe = forwardRef(({ src, width, height, storeName, title }, ref) => {
         title="Seat" width={width} height={height} />;
 });
 
-function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate }) {
+function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate, seatActive = true }) {
 
     const [divWidth, setDivWidth] = useState(0);
     const divRef = useRef();
@@ -739,7 +739,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                 <Iframe
                                     className="notranslate" key={changeEvent}
                                     ref={iframeRef} src={`${process.env.PUBLIC_URL}/seat.html`} width={(divWidth) + "px"} height={`${iframeHeight}px`} storeName={store}
-                                    title={title} />
+                                    title={title} seatActive={seatActive} />
 
                                 {isModalOpen && (
                                     <div id="addTableModal" className="modal fade show" role="dialog" style={{
