@@ -5,6 +5,7 @@ import Navbar from './pages/Navbar'
 import Navbar_new from './components/Navbar_new'
 //import Account from './components/Account';
 import Home from './pages/Home'
+import { isPublicHome } from "./isPublicHome";
 
 import ForgotPassword from './pages/ForgotPassword'
 import Reservation from './pages/reservation'
@@ -22,6 +23,7 @@ import { RemoveScroll } from 'react-remove-scroll';
 import Account_admin from './components/Account_admin'
 import {
   BrowserRouter,
+  useLocation,
   Routes,
   Route,
 } from "react-router-dom";
@@ -74,8 +76,17 @@ import SoundButtonNewOrderEnglish from "./pages/new_order_sound_english.js";
 
 import Dnd_Test from "./pages/dnd_test";
 
+function AuthGate({ children }) {
+  const { pathname } = useLocation();
+  const { user_loading } = useUserContext();
+  if (user_loading && !isPublicHome(pathname)) {
+    return <div className="pan-loader">Loading...</div>;
+  }
+  return children;
+}
+
 function App() {
-  const { user, user_loading } = useUserContext();
+  const { user } = useUserContext();
   const [isKiosk, setIsKiosk] = useState(false);
   const [kioskHash, setkioskHash] = useState("");
 
@@ -121,20 +132,11 @@ function App() {
 
   }, []);
 
-  if (user_loading) {
-    return (
-      <div className="pan-loader">
-        Loading...
-      </div>
-    );
-  } else {
-
-    return (
-      <ErrorBoundary>
-
-        <div className="App" >
-
-          <BrowserRouter>
+  return (
+    <BrowserRouter>
+      <AuthGate>
+        <ErrorBoundary>
+          <div className="App">
             <MyHookProvider>
 
               <Routes>
@@ -300,13 +302,12 @@ function App() {
               </Routes>
 
             </MyHookProvider>
-          </BrowserRouter>
-        </div>
-        {process.env.NODE_ENV === "development" && <MemoryMonitor />}
-        {/* Your entire component tree */}
-      </ErrorBoundary>
-    );
-  }
+          </div>
+          {process.env.NODE_ENV === "development" && <MemoryMonitor />}
+        </ErrorBoundary>
+      </AuthGate>
+    </BrowserRouter>
+  );
 }
 
 export default App;
