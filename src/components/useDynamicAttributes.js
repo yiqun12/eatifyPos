@@ -1,26 +1,12 @@
 import { useState } from 'react';
 
-const useDynamicAttributes = () => {
-
-    // Initialize a variable with your JSON object
-
-
-    const initialAttributesJson = {};
-    const transformJsonToInitialState = (jsonObject) => {
-        const initialState = {};
-
-        for (const attributeName in jsonObject) {
-            if (jsonObject.hasOwnProperty(attributeName)) {
-                initialState[attributeName] = {
-                    isSingleSelected: jsonObject[attributeName].isSingleSelected,
-                    variations: jsonObject[attributeName].variations
-                };
-            }
-        }
-        return initialState;
-    };
-
-    const [attributes, setAttributes] = useState(transformJsonToInitialState(initialAttributesJson));
+const useDynamicAttributes = ({ attributes: value, onChange } = {}) => {
+    // Existing products read from the menu. New-product forms own their draft.
+    const [draft, setDraft] = useState({});
+    const attributes = onChange ? value : draft;
+    const setAttributes = onChange
+        ? next => onChange(typeof next === 'function' ? next(attributes) : next)
+        : setDraft;
     const [currentAttribute, setCurrentAttribute] = useState('');
     const [currentVariation, setCurrentVariation] = useState({ type: '', price: '' });
     const [priceFormatError, setPriceFormatError] = useState(null);
@@ -53,12 +39,8 @@ const useDynamicAttributes = () => {
             const updatedAttributes = { ...prev };
             const newVariation = { type: trimmedVariationType, price: parseFloat(enteredPrice) };
 
-            if (!updatedAttributes[trimmedAttribute]) {
-                updatedAttributes[trimmedAttribute] = {
-                    isSingleSelected: false,
-                    variations: []
-                };
-            }
+            const group = prev[trimmedAttribute] || { isSingleSelected: false, variations: [] };
+            updatedAttributes[trimmedAttribute] = { ...group, variations: [...group.variations] };
 
             const variationIndex = updatedAttributes[trimmedAttribute].variations.findIndex(v => v.type === trimmedVariationType);
             if (variationIndex === -1) {
@@ -80,7 +62,11 @@ const useDynamicAttributes = () => {
         setAttributes(prev => {
             const updatedAttributes = { ...prev };
             if (updatedAttributes[attributeName]) {
-                updatedAttributes[attributeName].variations.splice(index, 1);
+                const group = prev[attributeName];
+                updatedAttributes[attributeName] = {
+                    ...group,
+                    variations: group.variations.filter((_, i) => i !== index),
+                };
                 if (updatedAttributes[attributeName].variations.length === 0) {
                     delete updatedAttributes[attributeName];
                 }
@@ -104,7 +90,7 @@ const useDynamicAttributes = () => {
         setAttributes(prev => {
             const updatedAttributes = { ...prev };
             if (updatedAttributes[attributeName]) {
-                updatedAttributes[attributeName].isSingleSelected = singleSelect;
+                updatedAttributes[attributeName] = { ...prev[attributeName], isSingleSelected: singleSelect };
             }
             return updatedAttributes;
         });

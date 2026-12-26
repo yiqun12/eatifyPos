@@ -1144,13 +1144,12 @@
     // const tableDiningInfo = {}; // Removed
     // let diningTimeUpdateInterval; // Removed
 
-    function highlightTable(tableName, color) {
+    function highlightTable(tableName, color, redraw = true) {
       canvas.forEachObject(function (obj) {
         if ((obj.type === 'rect' || obj.type === 'circle') && obj.tableName === tableName) {
           // Change the fill color of the table
           obj.item(0).set('fill', color);
-
-          canvas.renderAll();
+          if (redraw) canvas.renderAll();
         }
       });
     }
@@ -1171,6 +1170,7 @@
     // Function to read all localStorage items that start with "demo "
 
     function readDemoItems() {
+      // The message handler renders once after all table colors are applied.
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
         //alert(localStorage.getItem(key + "_startTime"))
@@ -1179,17 +1179,17 @@
           console.log(`Initial read - Key: ${key}, Value: ${localStorage.getItem(key)}`);
           if (localStorage.getItem(key) !== "[]" && localStorage.getItem(key) !== null) {
             //console.log("true")
-            highlightTable(key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length), 'rgba(0, 0, 139, 0.7)')//rich blue
+            highlightTable(key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length), 'rgba(0, 0, 139, 0.7)', false)//rich blue
           } else {
             // First check if _startTime exists
             if (localStorage.getItem(key + "_startTime") !== null) {// starttime exist
               const tableKey = key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length)
-              highlightTable(tableKey, 'rgba(150, 111, 51, 0.7)')//rich red
+              highlightTable(tableKey, 'rgba(150, 111, 51, 0.7)', false)//rich red
             } else if (localStorage.getItem(key + "-isSent_startTime") !== null) {
               const tableKey = key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length)
-              highlightTable(tableKey, 'rgba(150, 111, 51, 0.7)')//rich red
+              highlightTable(tableKey, 'rgba(150, 111, 51, 0.7)', false)//rich red
             } else {
-              highlightTable(key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length), 'rgba(150, 111, 51, 0.7)')//original brown
+              highlightTable(key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length), 'rgba(150, 111, 51, 0.7)', false)//original brown
             }
             //console.log("false")
           }
