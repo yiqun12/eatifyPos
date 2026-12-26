@@ -608,10 +608,7 @@ const Food = ({ store }) => {
     setData(updatedArr); // Update state
     setFoods(updatedArr)
 
-    const serialized = JSON.stringify(updatedArr);
-    if (localStorage.getItem(store) !== serialized) {
-      localStorage.setItem(store, serialized);
-    }
+    localStorage.setItem(store, JSON.stringify(updatedArr))
     saveId(Math.random());
     setFoodTypes([...new Set(updatedArr.map(item => item.category))])
   }
