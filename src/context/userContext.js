@@ -18,6 +18,7 @@ import 'firebase/compat/auth';
 import 'firebase/compat/firestore';
 
 import { auth } from "../firebase";
+import { isPublicHome } from "../isPublicHome";
 
 //import {useStripe, useElements, CardElement} from '@stripe/react-stripe-js';
 
@@ -38,7 +39,8 @@ export const useUserContext = () => {
 export const UserContextProvider = ({ children }) => {
 
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(false);
+  // The homepage shows its account controls before the first auth effect runs.
+  const [loading, setLoading] = useState(() => isPublicHome(window.location.pathname));
   const [error, setError] = useState("");
   firebase.auth().languageCode = localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? "zh" : 'en'
 

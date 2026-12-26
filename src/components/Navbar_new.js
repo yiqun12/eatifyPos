@@ -4,6 +4,9 @@ import { Bars3Icon, XMarkIcon } from '@heroicons/react/24/outline';
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faLanguage } from '@fortawesome/free-solid-svg-icons';
 import Logo from './Logo';
+import { useLocation } from 'react-router-dom';
+import { isPublicHome } from '../isPublicHome';
+import useHomeTranslate from './useHomeTranslate';
 import { HashLink as Link } from 'react-router-hash-link';
 
 import { useUserContext } from "../context/userContext";
@@ -13,6 +16,9 @@ const Navbar = () => {
   const params = new URLSearchParams(window.location.search);
   const { user, user_loading } = useUserContext();
 
+  const home = isPublicHome(useLocation().pathname);
+  const pending = home && user_loading;
+  const translate = useHomeTranslate(home);
   const storeFromURL = params.get('store') ? params.get('store').toLowerCase() : "";
 
   // Handle window resize
@@ -29,6 +35,7 @@ const Navbar = () => {
 
   // Initialize Google Translate
   useEffect(() => {
+    if (home) return;
     const googleTranslateElementInit = () => {
       if (window.google && window.google.translate) {
         new window.google.translate.TranslateElement(
@@ -60,7 +67,7 @@ const Navbar = () => {
     return () => {
       document.body.removeChild(addScript);
     };
-  }, []);
+  }, [home]);
 
   const isMobile = width <= 768;
 
@@ -92,14 +99,17 @@ const Navbar = () => {
                 Career
               </a>
               <a className="inline-flex items-center px-1 pt-1 text-sm font-medium text-gray-900 border-b-2 border-transparent hover:border-primary transition-colors duration-300">
-                <div className='mt-4' id="google_translate_element"></div>
+                <div className="mt-4" ref={translate.desktop} id={home ? undefined : "google_translate_element"} />
               </a>
             </div>
           </div>
 
           <div className="hidden md:flex items-center">
             <a
+              aria-busy={pending || undefined}
+              aria-disabled={pending || undefined}
               onClick={() => {
+                if (pending) return;
                 // Skip redirection if we're on the code page
                 if (window.location.hash.slice(1).split('?')[0] === 'code') {
                   return;
@@ -111,7 +121,7 @@ const Navbar = () => {
               }}
               className="w-full flex items-center justify-center px-5 py-2 border border-transparent text-base font-medium rounded-md text-white bg-orange-500 hover:bg-orange-700 md:py-4 md:text-lg md:px-10 cursor-pointer"
             >
-              {user ? "Account" : "Log In"}
+              {pending ? "…" : user ? "Account" : "Log In"}
             </a>
           </div>
 
@@ -161,12 +171,15 @@ const Navbar = () => {
           </a>
           <a
             className="block w-full py-2 px-3 rounded-md text-base font-medium text-gray-900 hover:bg-gray-100 hover:text-primary transition-colors duration-300">
-            <div className='mt-2' id="google_translate_element"></div>
+            <div className="mt-2" ref={translate.mobile} id={home ? undefined : "google_translate_element"} />
           </a>
 
 
           <a
+            aria-busy={pending || undefined}
+            aria-disabled={pending || undefined}
             onClick={() => {
+              if (pending) return;
               // Skip redirection if we're on the code page
               if (window.location.hash.slice(1).split('?')[0] === 'code') {
                 return;
@@ -178,7 +191,7 @@ const Navbar = () => {
             }}
             className="block px-3 py-2 rounded-md text-base font-medium bg-orange-500 text-white hover:bg-orange-700 cursor-pointer"
           >
-            {user ? "Account" : "LogIn"}
+            {pending ? "…" : user ? "Account" : "LogIn"}
           </a>
         </div>
       </motion.div>
