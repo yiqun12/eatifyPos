@@ -1415,43 +1415,11 @@ const Account = () => {
     useEffect(() => {
         const handleHashChange = () => {
             const currentHash = window.location.hash;
-            // Retrieve items from localStorage
-            const oldData = localStorage.getItem("Old_" + storeID);
-            const newData = localStorage.getItem(storeID);
-
-            // Parse the JSON strings into objects
-            const oldArray = JSON.parse(oldData);
-            const newArray = JSON.parse(newData);
-
-            // Function to sort arrays (adjust based on your data's structure)
-            function sortArray(array) {
-                return array.sort();
-            }
-
-            // Sort both arrays
-            const sortedOldArray = sortArray(oldArray);
-            const sortedNewArray = sortArray(newArray);
-
-            // Function to compare two arrays deeply
-            function areArraysEqual(arr1, arr2) {
-                if (arr1.length !== arr2.length) return false;
-                for (let i = 0; i < arr1.length; i++) {
-                    if (arr1[i] !== arr2[i]) return false;
-                }
-                return true;
-            }
-
-            // Compare the sorted arrays
-            const isEqual = areArraysEqual(sortedOldArray, sortedNewArray);
-            // Check if the previous hash was '#cards' and the current hash is different
-            if (previousHash.includes('#book') && currentHash !== '#book') {
-                if (localStorage.getItem("Old_" + storeID) === localStorage.getItem(storeID)) {
-
-                } else {
-                    setAlertModal(true)
-
-                }
-                //alert('You have navigated away from #book');
+            // On offline startup either cache key may be absent. The edit warning
+            // only uses the original stored values, not sorted copies of them.
+            if (previousHash.includes('#book') && currentHash !== '#book' &&
+                localStorage.getItem("Old_" + storeID) !== localStorage.getItem(storeID)) {
+                setAlertModal(true);
             }
 
             // Update the previous hash state
@@ -3528,7 +3496,7 @@ const Account = () => {
                                                     }
                                                     <div style={{ display: showSection === 'qrCode' ? 'block' : 'none' }}>
 
-                                                        <IframeDesk isModalOpen={isModalOpenIframe} setModalOpen={setModalOpenIframe} setSelectedTable={setSelectedTableIframe} selectedTable={selectedTableIframe} setIsVisible={setIsVisible} store={data.id} acct={data.stripe_store_acct}
+                                                        <IframeDesk seatActive={showSection === 'qrCode'} isModalOpen={isModalOpenIframe} setModalOpen={setModalOpenIframe} setSelectedTable={setSelectedTableIframe} selectedTable={selectedTableIframe} setIsVisible={setIsVisible} store={data.id} acct={data.stripe_store_acct}
                                                             TaxRate={data.TaxRate}
                                                         ></IframeDesk>
                                                         {/* Assuming you want the QRCode hidden or shown together with IframeDesk, otherwise adjust the condition as needed */}
