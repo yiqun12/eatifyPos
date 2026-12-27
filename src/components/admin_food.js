@@ -1501,12 +1501,12 @@ const Food = ({ store }) => {
                   return food.CHI.includes(selectedCHI) || pinyinCHI.includes(selectedCHI.toLowerCase());
                 })
                 .filter(item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称"))
-                ?.map(item => (
+                ?.map((item, index) => (
 
-                  <div key={item.id} style={itemStyle}>
+                  <div style={itemStyle}>
 
 
-                    <Item selectedFoodType={selectedFoodType} translateToChinese={translateToChinese} translateToEnglish={translateToEnglish} item={item} updateItem={updateItem} deleteFood_array={deleteFood_array} id={id} saveId={saveId} foodTypes={foodTypes}
+                    <Item selectedFoodType={selectedFoodType} key={index} translateToChinese={translateToChinese} translateToEnglish={translateToEnglish} item={item} updateItem={updateItem} deleteFood_array={deleteFood_array} id={id} saveId={saveId} foodTypes={foodTypes}
                       fullItems={arr}
                     />
 
@@ -1530,6 +1530,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
   const [showAdjustion, setShowAdjustion] = useState(false);
 
   const {
+    attributes,
     currentAttribute,
     setCurrentAttribute,
     currentVariation,
@@ -1537,12 +1538,59 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
     priceFormatError,
     addOrUpdateAttributeVariation,
     deleteVariation,
+    deleteAttribute,
     toggleMultiSelect,
-  } = useDynamicAttributes({
-    attributes: item.attributesArr || {},
-    onChange: attributesArr => updateItem(item.id, { attributesArr }),
-  });
+    resetAttributes, // Add this function from the hook
+  } = useDynamicAttributes();
 
+  useEffect(() => {
+    //console.log('Attributes updated:', item);
+    updateItem(item.id, { ...item, attributesArr: attributes })
+  }, [attributes]); // Add attributes as a dependency
+
+  const transformJsonToInitialState = (jsonObject) => {
+    const initialState = {};
+
+    for (const attributeName in jsonObject) {
+      if (jsonObject.hasOwnProperty(attributeName)) {
+        initialState[attributeName] = {
+          isSingleSelected: jsonObject[attributeName].isSingleSelected,
+          variations: jsonObject[attributeName].variations
+        };
+      }
+    }
+
+    return initialState;
+  };
+
+
+  /**
+   *
+  {
+      "size": {
+        "isSingleSelected": true,
+        "variations": [
+          {
+            "type": "bg",
+            "price": 2
+          },
+          {
+            "type": "sm",
+            "price": -1
+          }
+        ]
+      },
+      "more": {
+        "isSingleSelected": false,
+        "variations": [
+          {
+            "type": "more rice",
+            "price": 1
+          }
+        ]
+      }
+    }
+   */
   const formatPriceDisplay = (price) => {
     return price > 0 ? `+$${price.toFixed(2)}` : `-$${Math.abs(price).toFixed(2)}`;
   };
@@ -2148,6 +2196,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                     if (!expandOptions) {
                       setExpandOptions(true);
                     } else {
+                      resetAttributes(transformJsonToInitialState(item.attributesArr));// init
                       addOrUpdateAttributeVariation();
                     }
                   }}
@@ -2159,7 +2208,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                 </a>
               </div>
 
-              {Object.entries(item.attributesArr || {}).map(([attributeName, attributeDetails]) => (
+              {Object.entries(item.attributesArr).map(([attributeName, attributeDetails]) => (
                 <div key={attributeName}>
                   <p className="mb-1">
                     <span onClick={() => setCurrentAttribute(attributeName)} className='text-black' style={{ cursor: "pointer", display: "inline-block" }}>
