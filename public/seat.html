@@ -201,6 +201,7 @@
 
 
     let store
+    let loadedBoard = null
     let canvas
     let tableNumber = 1
     let chairNumber = 1
@@ -275,6 +276,7 @@
 
 
     function saveBoard() {
+      loadedBoard = null
       console.log("save board")
       console.log(board)
 
@@ -310,16 +312,20 @@
     }
 
     function loadBoard() {
-      console.log("load board")
-      console.log(board)
+      const layout = localStorage.getItem(store)
+      const viewport = localStorage.getItem(store + "_viewport_state")
+      const size = [widthEl.value, heightEl.value, window.devicePixelRatio].join(":")
+      // Only reuse an unchanged customer board. Occupancy is refreshed on every message.
+      if (current_mode === "customer" && loadedBoard &&
+          loadedBoard.store === store && loadedBoard.layout === layout &&
+          loadedBoard.viewport === viewport && loadedBoard.size === size &&
+          loadedBoard.transform === canvas.viewportTransform.join()) return
+
       clearBoard()
-
-
-      // this is where you read external (previously saved board data and load it in)
-
-      let arrangement = JSON.parse(window.localStorage.getItem(store))
-
-      addDefaultObjects(arrangement)
+      addDefaultObjects(JSON.parse(layout))
+      // Creating the objects also serializes the normalized layout back to storage.
+      loadedBoard = { store, layout: localStorage.getItem(store), viewport, size,
+        transform: canvas.viewportTransform.join() }
     }
 
     function clearBoard() {
@@ -438,6 +444,7 @@
     }
 
     function initCanvas() {
+      loadedBoard = null
       if (canvas) {
         canvas.clear()
         canvas.dispose()
@@ -1145,35 +1152,16 @@
       return key.startsWith(store.slice(0, -"_restaurant_seat_arrangement".length) + "-");
     }
 
-    // Function to read all localStorage items that start with "demo "
-
     function readDemoItems() {
-      // The message handler renders once after all table colors are applied.
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        //alert(localStorage.getItem(key + "_startTime"))
-
-        if (startsWithDemo(key)) {
-          console.log(`Initial read - Key: ${key}, Value: ${localStorage.getItem(key)}`);
-          if (localStorage.getItem(key) !== "[]" && localStorage.getItem(key) !== null) {
-            //console.log("true")
-            highlightTable(key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length), 'rgba(0, 0, 139, 0.7)', false)//rich blue
-          } else {
-            // First check if _startTime exists
-            if (localStorage.getItem(key + "_startTime") !== null) {// starttime exist
-              const tableKey = key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length)
-              highlightTable(tableKey, 'rgba(150, 111, 51, 0.7)', false)//rich red
-            } else if (localStorage.getItem(key + "-isSent_startTime") !== null) {
-              const tableKey = key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length)
-              highlightTable(tableKey, 'rgba(150, 111, 51, 0.7)', false)//rich red
-            } else {
-              highlightTable(key.slice((store.slice(0, -"_restaurant_seat_arrangement".length) + "-").length), 'rgba(150, 111, 51, 0.7)', false)//original brown
-            }
-            //console.log("false")
-          }
-        }
-      }
+      const prefix = store.slice(0, -"_restaurant_seat_arrangement".length) + "-"
+      canvas.forEachObject(obj => {
+        if (obj.type !== 'rect' && obj.type !== 'circle') return
+        // A removed order key must also clear the previous occupied color.
+        const order = localStorage.getItem(prefix + obj.tableName)
+        obj.item(0).set('fill', order !== null && order !== "[]" ? 'rgba(0, 0, 139, 0.7)' : tableFill)
+      })
     }
+
     // Event listener for localStorage changes
     window.addEventListener('storage', (event) => {
       if (startsWithDemo(event.key)) {
@@ -1351,6 +1339,7 @@
       document.querySelector('.canvas-controls').style.display = 'none';
     })
     document.querySelectorAll('.admin-mode')[0].addEventListener('click', function () {
+      loadedBoard = null
       canvas.getObjects().map(o => {
         o.hasControls = true
         o.lockMovementX = false

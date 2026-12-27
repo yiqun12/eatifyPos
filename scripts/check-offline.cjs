@@ -83,3 +83,55 @@ test('offline account navigation, seat iframe resources and interrupted update',
   assert.equal(await next.locator('#slider, #slider-value, .noUi-target').count(), 0);
   assert(!assets.some(name => name.includes('nouislider')));
 });
+
+test('seat board reuses only unchanged customer layouts and refreshes occupancy', {timeout:15000}, async t => {
+  const root = path.resolve(process.env.BUILD_PATH || 'build');
+  const browser = await chromium.launch({channel:'chrome'});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    return url.origin === 'http://pos.test' && /^\/(seat\.html|pos-assets\/)/.test(url.pathname)
+      ? route.fulfill({path:path.join(root, url.pathname)}) : route.abort();
+  });
+  await page.goto('http://pos.test/seat.html');
+  const result = await page.evaluate(async () => {
+    const key = 'one_restaurant_seat_arrangement';
+    const show = (name = key) => new Promise(resolve => {
+      function ready(event) {
+        if (event.data !== 'customer mode active') return;
+        window.removeEventListener('message', ready);
+        resolve(canvas);
+      }
+      window.addEventListener('message', ready);
+      window.postMessage(name, '*');
+    });
+    const layout = {table:[{type:'rect', tableName:'A', width:60, height:60, left:60, top:60},
+      {type:'circle', tableName:'B', radius:25, left:140, top:60}], chair:[], wall:[]};
+    const fill = name => canvas.getObjects().find(o => o.tableName === name).item(0).fill;
+    localStorage.setItem(key, JSON.stringify(layout));
+    const first = await show();
+    const vacant = fill('A');
+    localStorage.setItem('one-A', '[{}]');
+    const occupied = await show() === first && fill('A') !== vacant;
+    localStorage.removeItem('one-A');
+    localStorage.setItem('one-B', '[{}]');
+    const moved = await show() === first && fill('A') === vacant && fill('B') !== vacant;
+    localStorage.setItem('one-B', '[]');
+    const paid = await show() === first && fill('B') === vacant;
+    layout.table[0].tableName = 'C';
+    localStorage.setItem(key, JSON.stringify(layout));
+    const changed = await show() !== first && fill('C') === vacant;
+    localStorage.setItem(key + '_viewport_state', JSON.stringify({viewportTransform:[2,0,0,2,0,0], zoom:2}));
+    const zoomed = (await show()).getZoom() === 2;
+    const other = 'two_restaurant_seat_arrangement';
+    localStorage.setItem(other, localStorage.getItem(key));
+    localStorage.setItem('two-C', '[{}]');
+    const switched = (await show(other)).getZoom() === 1 && fill('C') !== vacant;
+    const before = canvas;
+    document.querySelector('.admin-mode').click();
+    const reset = await show(other) !== before;
+    return {occupied, moved, paid, changed, zoomed, switched, reset};
+  });
+  for (const [step, passed] of Object.entries(result)) assert.equal(passed, true, step);
+});
