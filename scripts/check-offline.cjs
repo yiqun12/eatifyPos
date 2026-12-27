@@ -77,5 +77,9 @@ test('offline account navigation, seat iframe resources and interrupted update',
     (await fetch(name, {headers:{Range:'bytes=0-9'}})).status, audio);
   assert.equal(status, 206);
   assert((await next.goto(origin + '/seat.html')).fromServiceWorker());
-  assert(await next.evaluate(() => !!(window.fabric && window.jQuery && window.noUiSlider)));
+  assert(await next.evaluate(() => !!(window.fabric && window.jQuery)));
+  await next.locator('.table-legend-container').waitFor();
+  await next.locator('canvas.upper-canvas').waitFor();
+  assert.equal(await next.locator('#slider, #slider-value, .noUi-target').count(), 0);
+  assert(!assets.some(name => name.includes('nouislider')));
 });

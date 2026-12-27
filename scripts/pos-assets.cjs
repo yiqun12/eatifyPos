@@ -6,8 +6,6 @@ const files = {
   'jquery.min.js': 'jquery/dist/jquery.min.js',
   'bootstrap.min.js': 'seat-bootstrap/dist/js/bootstrap.min.js',
   'bootstrap.min.css': 'seat-bootstrap/dist/css/bootstrap.min.css',
-  'nouislider.min.js': 'nouislider/dist/nouislider.min.js',
-  'nouislider.min.css': 'nouislider/dist/nouislider.min.css',
   'bootstrap-icons.min.css': 'bootstrap-icons/font/bootstrap-icons.min.css',
   'fonts/bootstrap-icons.woff2': 'bootstrap-icons/font/fonts/bootstrap-icons.woff2',
   'fonts/bootstrap-icons.woff': 'bootstrap-icons/font/fonts/bootstrap-icons.woff',

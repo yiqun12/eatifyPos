@@ -6,7 +6,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title> Restaurant reservation system</title>
   <link rel='stylesheet' href='/pos-assets/bootstrap.min.css'>
-  <link rel='stylesheet' href='/pos-assets/nouislider.min.css'>
   <link rel="stylesheet" href="/pos-assets/bootstrap-icons.min.css">
   <style>
     .col-sm-2.col-sm-offset-3.form-group {
@@ -168,29 +167,11 @@
 
     </div>
 
-    <div class="form-group customer-menu">
-
-      <div id="slider"></div>
-      <div id="slider-value"></div>
-    </div>
     <div id="canvas-container" style="overflow: auto; ">
 
       <canvas id="canvas"></canvas>
     </div>
 
-  </div>
-
-  <div class="modal fade" id="modal" tabindex="-1" role="dialog">
-    <div class="modal-dialog" role="document">
-      <div class="modal-content">
-        <div class="modal-body text-center">
-          <p id="modal-table-id"></p>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-default" data-dismiss="modal">OK</button>
-        </div>
-      </div>
-    </div>
   </div>
 
   <div class="btn-group admin_hello" style="width: 100%; margin-top: 20px;">
@@ -204,8 +185,6 @@
   <script src="/pos-assets/fabric.min.js"></script>
   <script src='/pos-assets/jquery.min.js'></script>
   <script src='/pos-assets/bootstrap.min.js'></script>
-
-  <script src='/pos-assets/nouislider.min.js'></script>
 
   <script>
     // When the page loads
@@ -285,7 +264,6 @@
         canvas.discardActiveObject()
         canvas.renderAll()
         document.querySelectorAll('.admin-menu')[0].style.display = 'none'
-        document.querySelectorAll('.customer-menu')[0].style.display = 'block'
 
         current_mode = "customer"
         window.parent.postMessage(`customer mode active`, "*");
@@ -1329,7 +1307,6 @@
       canvas.discardActiveObject()
       canvas.renderAll()
       document.querySelectorAll('.admin-menu')[0].style.display = 'none'
-      document.querySelectorAll('.customer-menu')[0].style.display = 'block'
       document.querySelectorAll('.admin_hello')[0].style.display = 'block'
       current_mode = "customer"
       console.log(`customer mode active`, "*")
@@ -1365,7 +1342,6 @@
       canvas.discardActiveObject()
       canvas.renderAll()
       document.querySelectorAll('.admin-menu')[0].style.display = 'none'
-      document.querySelectorAll('.customer-menu')[0].style.display = 'block'
       document.querySelectorAll('.admin_hello')[0].style.display = 'block'
       current_mode = "customer"
       console.log(`save mode active`, "*")
@@ -1393,7 +1369,6 @@
       canvas.renderAll()
 
       document.querySelectorAll('.admin-menu')[0].style.display = 'block'
-      document.querySelectorAll('.customer-menu')[0].style.display = 'none'
       document.querySelectorAll('.admin_hello')[0].style.display = 'none'
 
       current_mode = "admin"
@@ -1406,52 +1381,6 @@
       updateModeDisplay();
     })
 
-
-    function formatTime(val) {
-      const hours = Math.floor(val / 60)
-      const minutes = val % 60
-      const englishHours = hours > 12 ? hours - 12 : hours
-
-      const normal = hours + ':' + minutes + (minutes === 0 ? '0' : '')
-      const english = englishHours + ':' + minutes + (minutes === 0 ? '0' : '') + ' ' + (hours > 12 ? 'PM' : 'AM')
-
-      return normal + ' (' + english + ')'
-    }
-
-    document.querySelector('.submit')?.addEventListener('click', function () {
-      const obj = canvas.getActiveObject()
-      $('#modal').modal('show')
-      let modalText = 'You have not selected anything'
-      if (obj) {
-        modalText = 'You have selected table ' + obj.number + ', time: ' + formatTime(slider.noUiSlider.get())
-      }
-      document.querySelectorAll('#modal-table-id')[0].innerHTML = modalText
-    })
-
-    const slider = document.getElementById('slider')
-    noUiSlider.create(slider, {
-      start: 1200,
-      step: 15,
-      connect: 'lower',
-      range: {
-        min: 0,
-        max: 1425
-      }
-    })
-
-    const sliderValue = document.getElementById('slider-value')
-    slider.noUiSlider.on('update', function (values, handle) {
-      sliderValue.innerHTML = formatTime(values[handle])
-    })
-
-    // //
-    // let board = {
-    //   'table': [],
-    //   'chair': [],
-    //   'bar': [],
-    //   'wall' : [],
-    // }
-    // //
     function addDefaultObjects(board) {
       const boardData = board || window.board;
 
