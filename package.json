@@ -55,6 +55,7 @@
         "mobiscroll": "^3.0.0-beta6",
         "moment": "^2.29.4",
         "moment-timezone": "^0.5.44",
+        "patch-package": "8.0.1",
         "pdfjs-dist": "^2.16.105",
         "pinyin": "^4.0.0-alpha.0",
         "prop-types": "^15.8.1",
@@ -104,6 +105,7 @@
         "zipcode-to-timezone": "^0.0.9"
     },
     "scripts": {
+        "postinstall": "patch-package --error-on-fail",
         "start": "node scripts/pos-assets.cjs && react-scripts start",
         "build": "node scripts/pos-assets.cjs && react-scripts build && node scripts/pos-offline.cjs",
         "test": "react-scripts test",
@@ -131,6 +133,7 @@
         "@playwright/test": "^1.52.0",
         "bootstrap-icons": "1.11.3",
         "env-cmd": "^10.1.0",
+        "esbuild": "0.25.8",
         "jquery": "3.7.1",
         "seat-bootstrap": "npm:bootstrap@3.3.7",
         "seat-fabric": "npm:fabric@4.5.0",
