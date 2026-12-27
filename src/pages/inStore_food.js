@@ -336,20 +336,16 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
           sessionStorage.setItem("TitleLogoNameContent", JSON.stringify(docData));
           // Assuming you want to store the key from the fetched data as "Food_arrays"
           localStorage.setItem("Food_arrays", docData.key);
-          setData(JSON.parse(docData.key));
-          console.log("JSON.parse(docData.key)")
-          console.log(JSON.parse(docData.key))
-          setFoods(JSON.parse(docData.key));
-          setFoodTypes([...new Set(JSON.parse(docData.key).map(item => item.category))]);
-          setFoodTypesCHI([...new Set(JSON.parse(docData.key).map(item => item.categoryCHI))]);
-          console.log(JSON.parse(docData.key));
-          console.log([...new Set(JSON.parse(docData.key).map(item => item.category))]);
-          setFoods(
-            JSON.parse(docData.key).filter((item) => {
-              return item.category === [...new Set(JSON.parse(docData.key).map(item => item.category))][0];
-            })
-          )
-          setSelectedFoodType([...new Set(JSON.parse(docData.key).map(item => item.category))][0]);
+          const items = JSON.parse(docData.key);
+          const categories = [...new Set(items.map(item => item.category))];
+          const firstCategory = categories[0];
+
+          // Keep the full menu for search, but only mount cards for the initial category.
+          setData(items);
+          setFoodTypes(categories);
+          setFoodTypesCHI([...new Set(items.map(item => item.categoryCHI))]);
+          setFoods(items.filter(item => item.category === firstCategory));
+          setSelectedFoodType(firstCategory);
 
         } else {
           setGlobal(JSON.parse(docSnapshot.data().globalModification || [])); // Assuming the data structure includes `globalModification`
