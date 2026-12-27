@@ -321,60 +321,35 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
   const fetchPost = async (name) => {
     const docRef = doc(db, "TitleLogoNameContent", name);
-    // Get a reference to the specific document with ID equal to store
+    // Never fall back to a menu from another store.
+    const cacheKey = `Food_arrays:${name}`;
     try {
       // Listen for document updates
       const unsubscribe = onSnapshot(docRef, (docSnapshot) => {
-        console.log(docSnapshot);
-        // Check if a document was found
-        if (docSnapshot.exists()) {
-          // The document exists
-          const docData = docSnapshot.data();
-          setGlobal(JSON.parse(docData.globalModification || '[]'));
+        const docData = docSnapshot.data();
+        setGlobal(JSON.parse(docData?.globalModification || '[]'));
+        const items = JSON.parse(docData ? docData.key : (localStorage.getItem(cacheKey) || '[]'));
+        const categories = [...new Set(items.map(item => item.category))];
+        const firstCategory = categories[0];
 
-          // Save the fetched data to sessionStorage
+        if (docData) {
           sessionStorage.setItem("TitleLogoNameContent", JSON.stringify(docData));
-          // Assuming you want to store the key from the fetched data as "Food_arrays"
-          localStorage.setItem("Food_arrays", docData.key);
-          const items = JSON.parse(docData.key);
-          const categories = [...new Set(items.map(item => item.category))];
-          const firstCategory = categories[0];
-
-          // Keep the full menu for search, but only mount cards for the initial category.
-          setData(items);
-          setFoodTypes(categories);
-          setFoodTypesCHI([...new Set(items.map(item => item.categoryCHI))]);
-          setFoods(items.filter(item => item.category === firstCategory));
-          setSelectedFoodType(firstCategory);
-
-        } else {
-          setGlobal([]);
-          if (!localStorage.getItem("Food_arrays") || localStorage.getItem("Food_arrays") === "") {
-            localStorage.setItem("Food_arrays", "[]");
-            setFoodTypes([...new Set([].map(item => item.category))]);
-            setFoodTypesCHI([...new Set([].map(item => item.categoryCHI))]);
-            setData([]);
-            setFoods([]);
-          } else {
-            setFoodTypes([...new Set(JSON.parse(localStorage.getItem("Food_arrays")).map(item => item.category))]);
-            setFoodTypesCHI([...new Set(JSON.parse(localStorage.getItem("Food_arrays")).map(item => item.categoryCHI))]);
-            setData(JSON.parse(localStorage.getItem("Food_arrays")));
-            setFoods(JSON.parse(localStorage.getItem("Food_arrays")));
-          }
-          console.log("No document found with the given name.");
+          localStorage.setItem(cacheKey, docData.key);
         }
+
+        // Keep the full menu for search, but only mount cards for the initial category.
+        setData(items);
+        setFoodTypes(categories);
+        setFoodTypesCHI([...new Set(items.map(item => item.categoryCHI))]);
+        setFoods(items.filter(item => item.category === firstCategory));
+        setSelectedFoodType(firstCategory);
       });
 
       return unsubscribe; // Returns the unsubscribe function to stop listening for updates
     } catch (error) {
-      if (!localStorage.getItem("Food_arrays") || localStorage.getItem("Food_arrays") === "") {
-        localStorage.setItem("Food_arrays", "[]");
-        setData([]);
-        setFoods([]);
-      } else {
-        setData(JSON.parse(localStorage.getItem("Food_arrays")));
-        setFoods(JSON.parse(localStorage.getItem("Food_arrays")));
-      }
+      const items = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+      setData(items);
+      setFoods(items);
       console.error("Error fetching the document:", error);
     }
   }
