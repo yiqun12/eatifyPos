@@ -112,6 +112,13 @@ test('seat board reuses only unchanged customer layouts and refreshes occupancy'
     localStorage.setItem(key, JSON.stringify(layout));
     const first = await show();
     const vacant = fill('A');
+    const table = first.getObjects().find(o => o.tableName === 'A');
+    widthEl.value = 0;
+    const hidden = await show() === first;
+    widthEl.value = 720;
+    heightEl.value = 450;
+    const resized = await show() === first && first.getObjects().includes(table) &&
+      first.getObjects('line').length === 39 && first.getObjects()[0].type === 'line';
     localStorage.setItem('one-A', '[{}]');
     const occupied = await show() === first && fill('A') !== vacant;
     localStorage.removeItem('one-A');
@@ -131,7 +138,7 @@ test('seat board reuses only unchanged customer layouts and refreshes occupancy'
     const before = canvas;
     document.querySelector('.admin-mode').click();
     const reset = await show(other) !== before;
-    return {occupied, moved, paid, changed, zoomed, switched, reset};
+    return {hidden, resized, occupied, moved, paid, changed, zoomed, switched, reset};
   });
   for (const [step, passed] of Object.entries(result)) assert.equal(passed, true, step);
 });
