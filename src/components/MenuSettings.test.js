@@ -149,3 +149,16 @@ test('toolbar saves the visible price even when storage is full and leaves clean
     alert.mockRestore();
   }
 });
+
+test('the preview keeps dishes named in only one language and hides empty placeholders', async () => {
+  const items = [
+    { ...menu('Enter Meal Name')[0], id: 'one', CHI: '鸡汤' },
+    { ...menu('Soup')[0], id: 'two', CHI: '填写菜品名称' },
+    { ...menu('Enter Meal Name')[0], id: 'three', CHI: '填写菜品名称' }
+  ];
+  getDocFromCache.mockResolvedValueOnce({ exists: () => true, data: () => ({ key: JSON.stringify(items) }) });
+  const view = render(<MenuSettings store="shop" onLeave={leave} />);
+  await screen.findByText(/鸡汤/);
+  expect(view.container.querySelectorAll('tbody tr')).toHaveLength(2);
+  expect(screen.getByText(/Soup/)).toBeTruthy();
+});

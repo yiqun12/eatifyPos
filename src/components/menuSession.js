@@ -1,6 +1,10 @@
 import { runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
 
+export function isMenuRow(item) {
+  return item.name !== 'Enter Meal Name' || item.CHI !== '填写菜品名称';
+}
+
 export function readMenu(snapshot) {
   if (!snapshot.exists()) throw new Error('Menu not found.');
   const { key, ...metadata } = snapshot.data();

@@ -11,6 +11,7 @@ import firebase from 'firebase/compat/app';
 import 'firebase/compat/functions';
 import './admin_food.css';
 import Scanner from './ScanMenu';
+import { isMenuRow } from './menuSession';
 import { useUserContext } from "../context/userContext";
 import add_image from '../components/add_image.png';
 import { Helmet } from 'react-helmet';
@@ -710,7 +711,7 @@ const Food = ({ store, session, refresh }) => {
       const pinyinCHI = convertToPinyin(food.CHI).toLowerCase();
       return food.CHI.includes(deferredCHI) || pinyinCHI.includes(deferredCHI.toLowerCase());
     })
-    .filter(item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称"))
+    .filter(isMenuRow)
     .map((item, index) => (
       <div key={index} style={itemStyle}>
         <Item

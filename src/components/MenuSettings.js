@@ -3,7 +3,7 @@ import { doc, getDocFromCache, getDocFromServer } from 'firebase/firestore';
 import { useUserContext } from '../context/userContext';
 import { db } from '../firebase';
 import Food from './admin_food';
-import { openMenu, readMenu } from './menuSession';
+import { isMenuRow, openMenu, readMenu } from './menuSession';
 
 export default function MenuSettings({ store, onLeave }) {
   const { user } = useUserContext();
@@ -24,9 +24,7 @@ function MenuLoad({ uid, store, onLeave, retry }) {
     let active = true;
     let editor;
     getDocFromCache(ref).then(snapshot => {
-      if (active && !editor) setPreview(readMenu(snapshot).items.filter(
-        item => item.name !== 'Enter Meal Name' && item.CHI !== '填写菜品名称'
-      ));
+      if (active && !editor) setPreview(readMenu(snapshot).items.filter(isMenuRow));
     }).catch(() => {}); // Cache misses are expected on new devices.
 
     getDocFromServer(ref).then(snapshot => {
