@@ -1060,7 +1060,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
   const showModal = (item) => {
     setCustomVariant({ name: '改价', price: '' })
     const randomNum = uuidv4()
-    setSelectedFoodItem(structuredClone(item));
+    setSelectedFoodItem(JSON.parse(JSON.stringify(item)));
     console.log("sajows")
     console.log(item)
     setCount(randomNum);  // Increment the count every time the modal is opened
