@@ -438,7 +438,7 @@ const Food = ({ store }) => {
       const docSnapshot = await getDoc(docRef);
 
       if (docSnapshot.exists()) {
-        setGlobal(JSON.parse(docSnapshot.data().globalModification || [])); // Assuming the data structure includes `globalModification`
+        setGlobal(JSON.parse(docSnapshot.data().globalModification || '[]'));
         // The document exists
         sessionData = docSnapshot.data()?.key;
         const { key, ...rest } = docSnapshot.data();
