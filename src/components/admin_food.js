@@ -370,7 +370,7 @@ const Food = ({ store }) => {
     flexWrap: 'wrap',
   };
   const isBigPC = width >= 1280;
-  const itemStyle = isMobile
+  const itemStyle = useMemo(() => isMobile
     ? {
       minWidth: 'calc(100% - 10px)',
       maxWidth: 'calc(100% - 10px)', // 100% when width >= 1280
@@ -398,7 +398,7 @@ const Food = ({ store }) => {
         paddingLeft: '0px',
         paddingRight: '0px',
         boxSizing: 'border-box',
-      };
+      }, [isMobile, isBigPC]);
   useEffect(() => {
   }, [id]);
 
@@ -511,14 +511,6 @@ const Food = ({ store }) => {
   function deleteById(arr, id) {
     return arr.filter(item => item.id !== id);
   }
-  const deleteFood_array = async (id) => {
-    console.log(id)
-    let updatedArr = deleteById(JSON.parse(localStorage.getItem(store) || "[]"), id)
-
-    reload(updatedArr)
-
-  }
-
   const [newItem, setNewItem] = useState({
     name: "",
     CHI: "",
@@ -589,7 +581,17 @@ const Food = ({ store }) => {
     });
   };
 
-  const updateItem = (id, updatedFields) => {
+  const reload = useCallback((updatedArr) => {
+    setArr(updatedArr);
+    setData(updatedArr); // Update state
+    setFoods(updatedArr)
+
+    localStorage.setItem(store, JSON.stringify(updatedArr))
+    saveId(Math.random());
+    setFoodTypes([...new Set(updatedArr.map(item => item.category))])
+  }, [store, saveId]);
+
+  const updateItem = useCallback((id, updatedFields) => {
     let target_category = null;
     const newItems = arr.map((item) => {
       if (item.id === id) {
@@ -600,18 +602,14 @@ const Food = ({ store }) => {
       return item;
     });
     reload(newItems)
+  }, [arr, reload]);
 
-  };
+  const deleteFood_array = useCallback(async (id) => {
+    console.log(id)
+    let updatedArr = deleteById(JSON.parse(localStorage.getItem(store) || "[]"), id)
 
-  function reload(updatedArr) {
-    setArr(updatedArr);
-    setData(updatedArr); // Update state
-    setFoods(updatedArr)
-
-    localStorage.setItem(store, JSON.stringify(updatedArr))
-    saveId(Math.random());
-    setFoodTypes([...new Set(updatedArr.map(item => item.category))])
-  }
+    reload(updatedArr)
+  }, [store, reload]);
 
   const [previewUrl, setPreviewUrl] = useState("https://imagedelivery.net/D2Yu9GcuKDLfOUNdrm2hHQ/b686ebae-7ab0-40ec-9383-4c483dace800/public");
 
@@ -649,7 +647,7 @@ const Food = ({ store }) => {
   };
 
 
-  const translateToChinese = async (text) => {
+  const translateToChinese = useCallback(async (text) => {
     try {
       const response = await axios.post('https://translation.googleapis.com/language/translate/v2', {}, {
         params: {
@@ -663,9 +661,9 @@ const Food = ({ store }) => {
     } catch (error) {
       return ('Failed to translate text');
     }
-  };
+  }, []);
 
-  const translateToEnglish = async (text) => {
+  const translateToEnglish = useCallback(async (text) => {
     try {
       const response = await axios.post('https://translation.googleapis.com/language/translate/v2', {}, {
         params: {
@@ -679,7 +677,7 @@ const Food = ({ store }) => {
     } catch (error) {
       return ('Failed to translate text');
     }
-  };
+  }, []);
   /**scanner */
 
   //Instruction:
@@ -825,6 +823,32 @@ const Food = ({ store }) => {
       }
   };
   // --- End of Shift+Drag handlers ---
+
+  const deferredName = React.useDeferredValue(selectedName);
+  const deferredCHI = React.useDeferredValue(selectedCHI);
+  const searchPending = selectedName !== deferredName || selectedCHI !== deferredCHI;
+  const dishRows = useMemo(() => foods
+    .filter(food => selectedFoodType === "" || food.category === selectedFoodType)
+    .filter(food => deferredName === "" || food.name.toLowerCase().includes(deferredName.toLowerCase()))
+    .filter(food => {
+      if (deferredCHI === "") return true;
+      const pinyinCHI = convertToPinyin(food.CHI).toLowerCase();
+      return food.CHI.includes(deferredCHI) || pinyinCHI.includes(deferredCHI.toLowerCase());
+    })
+    .filter(item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称"))
+    .map((item, index) => (
+      <div key={index} style={itemStyle}>
+        <Item
+          item={item} fullItems={arr} foodTypes={foodTypes} selectedFoodType={selectedFoodType}
+          isMobile={isMobile} id={id} saveId={saveId}
+          updateItem={updateItem} deleteFood_array={deleteFood_array}
+          translateToChinese={translateToChinese} translateToEnglish={translateToEnglish}
+        />
+      </div>
+    )), [
+      foods, arr, foodTypes, selectedFoodType, deferredName, deferredCHI, itemStyle, isMobile,
+      id, saveId, updateItem, deleteFood_array, translateToChinese, translateToEnglish,
+    ]);
 
   return (
 
@@ -1486,33 +1510,10 @@ const Food = ({ store }) => {
               </div>
             </div>
 
-            <React.Fragment>
-              {foods
-                // Filter by selected food category
-                .filter(food => selectedFoodType === "" || food.category === selectedFoodType)
-                // Filter by name, if provided
-                .filter(food => selectedName === "" || food.name.toLowerCase().includes(selectedName.toLowerCase()))
-                // Filter by CHI, if provided
-                .filter(food => {
-                  if (selectedCHI === "") {
-                    return true;
-                  }
-                  const pinyinCHI = convertToPinyin(food.CHI).toLowerCase();
-                  return food.CHI.includes(selectedCHI) || pinyinCHI.includes(selectedCHI.toLowerCase());
-                })
-                .filter(item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称"))
-                ?.map((item, index) => (
-
-                  <div style={itemStyle}>
-
-
-                    <Item selectedFoodType={selectedFoodType} key={index} translateToChinese={translateToChinese} translateToEnglish={translateToEnglish} item={item} updateItem={updateItem} deleteFood_array={deleteFood_array} id={id} saveId={saveId} foodTypes={foodTypes}
-                      fullItems={arr}
-                    />
-
-                  </div>
-                ))}
-            </React.Fragment>
+            {/* Keep the previous results visible, but prevent edits until the new search commits. */}
+            <div style={{ display: 'contents' }} aria-busy={searchPending} inert={searchPending ? '' : undefined}>
+              {dishRows}
+            </div>
 
 
           </div>
@@ -1526,7 +1527,7 @@ const Food = ({ store }) => {
 
 
 
-const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id, translateToEnglish, translateToChinese, foodTypes, fullItems }) => {
+const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id, translateToEnglish, translateToChinese, foodTypes, fullItems, isMobile }) => {
   const [showAdjustion, setShowAdjustion] = useState(false);
 
   const {
@@ -1611,19 +1612,6 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
   const [imgGallery, setImgGallery] = useState([]);
   const [isGenChi, setGenChi] = useState(false);
   const [isModalGeneratePicOpen, setModalGeneratePicOpen] = useState(false);
-
-  const [width, setWidth] = useState(window.innerWidth - 64);
-
-  useEffect(() => {
-    function handleResize() {
-      setWidth(window.innerWidth - 64);
-    }
-
-    window.addEventListener("resize", handleResize);
-
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
-  const isMobile = width <= 768;
 
   const [previewUrl, setPreviewUrl] = useState(add_image)
   // Initialize selectedOptions with an empty array
