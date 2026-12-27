@@ -48,6 +48,7 @@ import files_icon from './files_icon.png';
 import calendar_logo from './calendar_logo.png';
 import store_icon from './store_icon.png';
 import Admin_food from '../components/admin_food'
+import { isCurrentDraft, menuChanges, saveMenu } from './menuDraft';
 import IframeDesk from '../components/iframeDesk'
 import Test_Notification_Page from "../pages/Test_Notification_Page.js";
 import ItemSalesAnalytics from './ItemSalesAnalytics'; // 添加物品销量分析组件
@@ -1410,16 +1411,15 @@ const Account = () => {
     }, [storeID]); // Dependencies for useEffect
 
     const [previousHash, setPreviousHash] = useState(window.location.hash);
-    const [alertModal, setAlertModal] = useState(false);
+    const menuDraft = useRef(null);
+    const [alertModal, setAlertModal] = useState(null);
 
     useEffect(() => {
         const handleHashChange = () => {
             const currentHash = window.location.hash;
-            // On offline startup either cache key may be absent. The edit warning
-            // only uses the original stored values, not sorted copies of them.
-            if (previousHash.includes('#book') && currentHash !== '#book' &&
-                localStorage.getItem("Old_" + storeID) !== localStorage.getItem(storeID)) {
-                setAlertModal(true);
+            if (previousHash.split('?')[0] === '#book' && currentHash.split('?')[0] !== '#book') {
+                setAlertModal(menuChanges(menuDraft.current));
+                menuDraft.current = null;
             }
 
             // Update the previous hash state
@@ -1433,20 +1433,7 @@ const Account = () => {
         return () => {
             window.removeEventListener('hashchange', handleHashChange);
         };
-    }, [previousHash, storeID]);
-
-    const updateKey = async () => {
-        console.log("updateKey");
-        // Reference to the specific document
-        const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID);
-
-        // Update the 'key' field to the value retrieved from localStorage
-        await updateDoc(docRef, {
-            key: localStorage.getItem(storeID)
-        });
-        alert("Saved Successful");
-
-    };
+    }, [previousHash]);
 
     // for the hashtage # check in URL and then redirect to correct location
     useEffect(() => {
@@ -2840,7 +2827,10 @@ const Account = () => {
                                 justifyContent: 'space-between',
                             }}>
                                 <button
-                                    onClick={() => { setAlertModal(false); localStorage.setItem(storeID, localStorage.getItem("Old_" + storeID)) }}
+                                    onClick={() => {
+                                        if (isCurrentDraft(alertModal)) localStorage.setItem(alertModal.store, alertModal.original);
+                                        setAlertModal(null);
+                                    }}
                                     style={{
                                         background: '#f44336', // Red background for cancel
                                         color: 'white',
@@ -2855,7 +2845,7 @@ const Account = () => {
                                     Discard Changes
                                 </button>
                                 <button
-                                    onClick={() => { setAlertModal(false); updateKey() }}
+                                    onClick={() => { setAlertModal(null); saveMenu(user.uid, alertModal); }}
                                     style={{
                                         background: '#4CAF50', // Green background for confirm
                                         color: 'white',
@@ -3491,7 +3481,7 @@ const Account = () => {
 
                                                     {showSection === 'menu' ? <div>
 
-                                                        <Admin_food store={data.id} />
+                                                        <Admin_food key={data.id} store={data.id} menuDraft={menuDraft} />
                                                     </div> : <div></div>
                                                     }
                                                     <div style={{ display: showSection === 'qrCode' ? 'block' : 'none' }}>

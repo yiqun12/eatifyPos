@@ -19,6 +19,7 @@ import { faTimes } from '@fortawesome/free-solid-svg-icons';
 import useDynamicAttributes from './useDynamicAttributes';
 import pinyin from "pinyin";
 import LazyLoad from 'react-lazy-load';
+import { cachedMenu, menuChanges, parseMenu, saveMenu } from './menuDraft';
 
 
 function convertToPinyin(text) {
@@ -27,7 +28,7 @@ function convertToPinyin(text) {
   }).join('');
 }
 
-const Food = ({ store }) => {
+const Food = ({ store, menuDraft }) => {
   const initialGlobal = [
     { "type": "外卖", "price": 0, "typeCategory": "要求添加" },
     { "type": "加酱料", "price": 0, "typeCategory": "要求添加" },
@@ -262,6 +263,11 @@ const Food = ({ store }) => {
   };
   const { user, user_loading } = useUserContext();
 
+  const [menu, setMenu] = useState(() => cachedMenu(store));
+  const ready = menu !== null;
+  const foods = menu || [];
+  const requestId = useRef(0);
+
   const scrollingWrapperRef = useRef(null);
 
   useEffect(() => {
@@ -273,13 +279,14 @@ const Food = ({ store }) => {
     };
 
     const wrapper = scrollingWrapperRef.current;
+    if (!wrapper) return;
     wrapper.addEventListener('wheel', handleWheel);
 
     // Cleanup event listener when the component unmounts
     return () => {
       wrapper.removeEventListener('wheel', handleWheel);
     };
-  }, []); // Empty dependency array means this useEffect runs once when component mounts
+  }, [ready]);
   // Initialize selectedOptions with an empty array
   const [selectedOptions, setSelectedOptions] = useState(['Morning', 'Afternoon', 'Evening']);
   // Define a function to toggle the selection of an option
@@ -297,15 +304,6 @@ const Food = ({ store }) => {
     }
     console.log(selectedOptions)
   };
-
-  const [data, setData] = useState(JSON.parse(localStorage.getItem(store) || "[]"));
-
-  const [foods, setFoods] = useState(data);
-  if (!localStorage.getItem(store) || localStorage.getItem(store) === "") {
-    localStorage.setItem(store, "[]");
-  }
-
-
 
   useEffect(() => {
     // Call the displayAllProductInfo function to retrieve the array of products from local storage
@@ -399,82 +397,31 @@ const Food = ({ store }) => {
         paddingRight: '0px',
         boxSizing: 'border-box',
       };
-  useEffect(() => {
-  }, [id]);
-
-  useEffect(() => {
-    // Get data from localStorage when component mounts
-    const storedData = JSON.parse(localStorage.getItem(store) || "[]");
-    setData(storedData);
-  }, [id]);
-
-  const updateKey = async () => {
-    console.log("updateKey");
-    // Reference to the specific document
-    const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
-
-    // Update the 'key' field to the value retrieved from localStorage
-    await updateDoc(docRef, {
-      key: localStorage.getItem(store)
-    });
-    localStorage.setItem("Old_" + store, localStorage.getItem(store));
-    alert("Saved Successful");
-
-  };
-
-
-  const syncData = async () => {
-    console.log("sync data")
-
-    let sessionData;
-
-
+  const syncData = async (refresh = false) => {
+    const request = ++requestId.current;
+    const draftAtStart = menuDraft.current;
     try {
-      // Get a reference to the specific document with ID equal to store
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
+      const snapshot = await getDoc(docRef);
+      if (request !== requestId.current || !snapshot.exists()) return;
 
-      console.log("syncData1")
-      // Fetch the document
-      const docSnapshot = await getDoc(docRef);
-
-      if (docSnapshot.exists()) {
-        setGlobal(JSON.parse(docSnapshot.data().globalModification || '[]'));
-        // The document exists
-        sessionData = docSnapshot.data()?.key;
-        const { key, ...rest } = docSnapshot.data();
-        JSON.parse(localStorage.getItem(store) || "[]")
-        if (rest === undefined || rest === null) {
-          // If rest is undefined or null, do something else (e.g., set an empty array as the value)
-          localStorage.setItem("TitleLogoNameContent", JSON.stringify([]));
-        } else {
-          // If rest is not undefined or null, proceed with the original operations
-          localStorage.setItem("TitleLogoNameContent", JSON.stringify(rest));
-        }
-        if (sessionData === undefined || sessionData === null) {
-          // If rest is undefined or null, do something else (e.g., set an empty array as the value)
-          localStorage.setItem("Old_" + store, JSON.stringify([]));
-        } else {
-          // If rest is not undefined or null, proceed with the original operations
-          localStorage.setItem("Old_" + store, sessionData);
-        }
-
-        setArr(JSON.parse(sessionData));
-        setFoodTypes([...new Set(JSON.parse(sessionData).map(item => item.category))])
-        setData(JSON.parse(sessionData)); // Update state
-        setFoods(JSON.parse(sessionData))
-        saveId(Math.random());
-        //setArr(JSON.parse(sessionData));
-        setFoodTypes([...new Set(JSON.parse(sessionData).map(item => item.category))])
-
-      } else {
-        console.log("No document found with the given ID.");
-      }
+      const { key, ...rest } = snapshot.data();
+      setGlobal(JSON.parse(rest.globalModification || '[]'));
+      const items = parseMenu(key);
+      // Do not replace edits made while this read was in flight.
+      if (!items || menuDraft.current !== draftAtStart) return;
+      if (draftAtStart && !refresh) return;
+      localStorage.setItem("TitleLogoNameContent", JSON.stringify(rest));
+      localStorage.setItem(store, key);
+      localStorage.setItem("Old_" + store, key);
+      menuDraft.current = null;
+      setMenu(items);
+      setFoodTypes([...new Set(items.map(item => item.category))]);
+      saveId(Math.random());
     } catch (error) {
       console.error("Error fetching the document:", error);
     }
-    console.log("syncData1")
-  }
-
+  };
 
   // timesClicked is an object that stores the number of times a item is clicked
   //const timesClicked = new Map();
@@ -501,8 +448,8 @@ const Food = ({ store }) => {
   }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
   //const foodTypes = ['burger', 'pizza', 'salad', 'chicken'];
   //      <b style={{fontSize:"20px",color: 'red'}}>ATTENTION: YOU ARE IN ADMIN MODE!</b>
-  const [foodTypes, setFoodTypes] = useState([...new Set(JSON.parse(localStorage.getItem(store) || "[]").map(item => item.category))]);
-  const [foodTypesCHI, setFoodTypesCHI] = useState([...new Set(JSON.parse(localStorage.getItem(store) || "[]").map(item => item.categoryCHI))]);
+  const [foodTypes, setFoodTypes] = useState([...new Set(foods.map(item => item.category))]);
+  const [foodTypesCHI, setFoodTypesCHI] = useState([...new Set(foods.map(item => item.categoryCHI))]);
 
   const [expandDetails, setExpandDetails] = useState(false);
   const [expandOptions, setExpandOptions] = useState(false);
@@ -513,7 +460,7 @@ const Food = ({ store }) => {
   }
   const deleteFood_array = async (id) => {
     console.log(id)
-    let updatedArr = deleteById(JSON.parse(localStorage.getItem(store) || "[]"), id)
+    const updatedArr = deleteById(foods, id)
 
     reload(updatedArr)
 
@@ -532,7 +479,6 @@ const Food = ({ store }) => {
   });
 
 
-  const [arr, setArr] = useState(JSON.parse(localStorage.getItem(store) || "[]"));
 
   const handleInputChange = (event) => {
     const { name, value } = event.target;
@@ -545,7 +491,7 @@ const Food = ({ store }) => {
     const newItemId = uuidv4();
 
     // Check if the generated UUID already exists in the array
-    const isDuplicateId = arr.some((item) => item.id === newItemId);
+    const isDuplicateId = foods.some((item) => item.id === newItemId);
 
     // If a duplicate UUID is found, regenerate the UUID until it is unique
     if (isDuplicateId) {
@@ -567,7 +513,7 @@ const Food = ({ store }) => {
     };
 
     // Add the new item to the array
-    let updatedArr = [newItemWithPlaceholders, ...arr];
+    let updatedArr = [newItemWithPlaceholders, ...foods];
     reload(updatedArr)
     setSelectedOptions(['Morning', 'Afternoon', 'Evening']);
     resetAttributes(transformJsonToInitialState({}))
@@ -591,7 +537,7 @@ const Food = ({ store }) => {
 
   const updateItem = (id, updatedFields) => {
     let target_category = null;
-    const newItems = arr.map((item) => {
+    const newItems = foods.map((item) => {
       if (item.id === id) {
         const updatedItem = { ...item, ...updatedFields };
         target_category = updatedItem.category;
@@ -604,11 +550,11 @@ const Food = ({ store }) => {
   };
 
   function reload(updatedArr) {
-    setArr(updatedArr);
-    setData(updatedArr); // Update state
-    setFoods(updatedArr)
+    setMenu(updatedArr)
 
-    localStorage.setItem(store, JSON.stringify(updatedArr))
+    const key = JSON.stringify(updatedArr);
+    localStorage.setItem(store, key);
+    menuDraft.current = { store, key };
     saveId(Math.random());
     setFoodTypes([...new Set(updatedArr.map(item => item.category))])
   }
@@ -686,8 +632,10 @@ const Food = ({ store }) => {
   //Click on the image to change:
   //
   useEffect(() => {
-    //console.log("hellooooooooooooooooooooo")
+    const key = localStorage.getItem(store);
+    menuDraft.current = ready && key !== localStorage.getItem("Old_" + store) ? { store, key } : null;
     syncData();
+    return () => { requestId.current++; };
   }, []);
   const [ChangeCategoryName, setChangeCategoryName] = useState(false);
   const [globalModal, setGlobalModal] = useState(false);
@@ -699,9 +647,8 @@ const Food = ({ store }) => {
     // Use the categoryName state variable here
     console.log('New category name:', categoryName)
     console.log(SelectChangeCategoryName)
-    console.log(JSON.parse(localStorage.getItem(store)))
 
-    const updatedData = JSON.parse(localStorage.getItem(store)).map((item) => {
+    const updatedData = foods.map((item) => {
       if (item.category === SelectChangeCategoryName) {
         return { ...item, category: categoryName };
       }
@@ -840,14 +787,20 @@ const Food = ({ store }) => {
       </link>
       <div className="mr-1 flex justify-between mt-3">
         <div onClick={() => {
-          syncData();
+          syncData(true);
         }}
           className="mb-2 btn d-inline-flex btn-sm btn-neutral">
 
           <span>
             <i class="fa fa-refresh"></i> Refresh Data</span>
         </div>
-        <div onClick={updateKey} className="mb-2 btn d-inline-flex btn-sm btn-primary">
+        <button type="button" disabled={!ready}
+          onClick={() => {
+            const changes = menuChanges(menuDraft.current);
+            if (changes) saveMenu(user.uid, changes);
+            else alert("No menu changes to save.");
+          }}
+          className="mb-2 btn d-inline-flex btn-sm btn-primary">
           <span className="pe-2">
             <i class="bi bi-bookmarks"></i>
           </span>
@@ -855,8 +808,9 @@ const Food = ({ store }) => {
           >
             {"Save Changes"}
           </span>
-        </div>
+        </button>
       </div>
+      {!ready ? <p role="status">Loading menu… If it does not load, select Refresh Data.</p> : <>
       <div className="mr-1 flex justify-between mt-1">
 
 
@@ -873,7 +827,7 @@ const Food = ({ store }) => {
         <div className="block">
           <Scanner
               reload={reload}
-              setFoods={setFoods}
+              setFoods={setMenu}
               store={store}
               t={t} // Pass translation function
               isButton={true} // Render as a button on large screens
@@ -1507,7 +1461,7 @@ const Food = ({ store }) => {
 
 
                     <Item selectedFoodType={selectedFoodType} key={index} translateToChinese={translateToChinese} translateToEnglish={translateToEnglish} item={item} updateItem={updateItem} deleteFood_array={deleteFood_array} id={id} saveId={saveId} foodTypes={foodTypes}
-                      fullItems={arr}
+                      fullItems={foods}
                     />
 
                   </div>
@@ -1520,7 +1474,8 @@ const Food = ({ store }) => {
 
       </div>
 
-    </div> // This should be the closing tag of the outermost div in the return statement
+    </>}
+    </div>
   )
 }
 
@@ -1543,8 +1498,11 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
     resetAttributes, // Add this function from the hook
   } = useDynamicAttributes();
 
+  const previousAttributes = useRef(attributes);
   useEffect(() => {
-    //console.log('Attributes updated:', item);
+    // Mounting or filtering a dish is not an edit.
+    if (attributes === previousAttributes.current) return;
+    previousAttributes.current = attributes;
     updateItem(item.id, { ...item, attributesArr: attributes })
   }, [attributes]); // Add attributes as a dependency
 
@@ -2208,7 +2166,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                 </a>
               </div>
 
-              {Object.entries(item.attributesArr).map(([attributeName, attributeDetails]) => (
+              {Object.entries(item.attributesArr || {}).map(([attributeName, attributeDetails]) => (
                 <div key={attributeName}>
                   <p className="mb-1">
                     <span onClick={() => setCurrentAttribute(attributeName)} className='text-black' style={{ cursor: "pointer", display: "inline-block" }}>
