@@ -330,7 +330,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
         if (docSnapshot.exists()) {
           // The document exists
           const docData = docSnapshot.data();
-          setGlobal(JSON.parse(docSnapshot.data().globalModification || [])); // Assuming the data structure includes `globalModification`
+          setGlobal(JSON.parse(docData.globalModification || '[]'));
 
           // Save the fetched data to sessionStorage
           sessionStorage.setItem("TitleLogoNameContent", JSON.stringify(docData));
@@ -348,7 +348,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
           setSelectedFoodType(firstCategory);
 
         } else {
-          setGlobal(JSON.parse(docSnapshot.data().globalModification || [])); // Assuming the data structure includes `globalModification`
+          setGlobal([]);
           if (!localStorage.getItem("Food_arrays") || localStorage.getItem("Food_arrays") === "") {
             localStorage.setItem("Food_arrays", "[]");
             setFoodTypes([...new Set([].map(item => item.category))]);
