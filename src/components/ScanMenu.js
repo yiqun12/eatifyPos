@@ -9,7 +9,7 @@ import imageCompression from 'browser-image-compression';
 import loadingGif from './loading.gif'; // Assuming it's in the same directory
 import { useUserContext } from "../context/userContext";
 
-const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = false, t = (text) => text, showText = false, icon, buttonLabel, buttonClassName, iconClassName }) => {
+const GoogleVisionDemo = ({ reload, store, getItems, onScanComplete, isButton = false, t = (text) => text, showText = false, icon, buttonLabel, buttonClassName, iconClassName }) => {
   /**listen to localtsorage */
   const { id, saveId } = useMyHook(null);
   const [uploadStatus, setUploadStatus] = useState('idle');  // Possible values: 'idle', 'loading', 'success'
@@ -89,7 +89,7 @@ const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = 
         scannedItems = results[1].value;
         console.log('JSON Generation Success:', scannedItems);
         statusMessage += `Successfully scanned ${scannedItems.length} items.`;
-        const existingItems = JSON.parse(localStorage.getItem(store) || "[]");
+        const existingItems = getItems ? getItems() : JSON.parse(localStorage.getItem(store) || "[]");
         const mergedArray = [...scannedItems, ...existingItems]; // New items first
         reload(mergedArray); // Use reload from props
       } else {

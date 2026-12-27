@@ -47,7 +47,7 @@ import barchar_logo from './file_barchar.png';
 import files_icon from './files_icon.png';
 import calendar_logo from './calendar_logo.png';
 import store_icon from './store_icon.png';
-import Admin_food from '../components/admin_food'
+import MenuSettings from './MenuSettings'
 import IframeDesk from '../components/iframeDesk'
 import Test_Notification_Page from "../pages/Test_Notification_Page.js";
 import ItemSalesAnalytics from './ItemSalesAnalytics'; // 添加物品销量分析组件
@@ -1409,43 +1409,15 @@ const Account = () => {
         return () => unsubscribe();
     }, [storeID]); // Dependencies for useEffect
 
-    const [previousHash, setPreviousHash] = useState(window.location.hash);
-    const [alertModal, setAlertModal] = useState(false);
-
-    useEffect(() => {
-        const handleHashChange = () => {
-            const currentHash = window.location.hash;
-            // On offline startup either cache key may be absent. The edit warning
-            // only uses the original stored values, not sorted copies of them.
-            if (previousHash.includes('#book') && currentHash !== '#book' &&
-                localStorage.getItem("Old_" + storeID) !== localStorage.getItem(storeID)) {
-                setAlertModal(true);
-            }
-
-            // Update the previous hash state
-            setPreviousHash(currentHash);
-        };
-
-        // Add event listener for hash changes
-        window.addEventListener('hashchange', handleHashChange);
-
-        // Cleanup the event listener on component unmount
-        return () => {
-            window.removeEventListener('hashchange', handleHashChange);
-        };
-    }, [previousHash, storeID]);
-
-    const updateKey = async () => {
-        console.log("updateKey");
-        // Reference to the specific document
-        const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID);
-
-        // Update the 'key' field to the value retrieved from localStorage
-        await updateDoc(docRef, {
-            key: localStorage.getItem(storeID)
-        });
-        alert("Saved Successful");
-
+    const [pendingMenu, setPendingMenu] = useState(null);
+    const savePendingMenu = async () => {
+        try {
+            await pendingMenu.save();
+            setPendingMenu(null);
+            alert("Saved Successful");
+        } catch (error) {
+            alert(error.message);
+        }
     };
 
     // for the hashtage # check in URL and then redirect to correct location
@@ -2799,7 +2771,7 @@ const Account = () => {
                     </div>
 
                 )}
-                {alertModal && (
+                {pendingMenu && (
                     <div id="defaultModal" className="fixed top-0 left-0 right-0 bottom-0 z-[9999] w-full h-full p-4 overflow-x-hidden overflow-y-auto flex justify-center bg-black bg-opacity-50">
                         <div style={{
                             position: 'fixed',
@@ -2840,7 +2812,7 @@ const Account = () => {
                                 justifyContent: 'space-between',
                             }}>
                                 <button
-                                    onClick={() => { setAlertModal(false); localStorage.setItem(storeID, localStorage.getItem("Old_" + storeID)) }}
+                                    onClick={() => { pendingMenu.discard(); setPendingMenu(null) }}
                                     style={{
                                         background: '#f44336', // Red background for cancel
                                         color: 'white',
@@ -2855,7 +2827,7 @@ const Account = () => {
                                     Discard Changes
                                 </button>
                                 <button
-                                    onClick={() => { setAlertModal(false); updateKey() }}
+                                    onClick={savePendingMenu}
                                     style={{
                                         background: '#4CAF50', // Green background for confirm
                                         color: 'white',
@@ -3491,7 +3463,7 @@ const Account = () => {
 
                                                     {showSection === 'menu' ? <div>
 
-                                                        <Admin_food store={data.id} />
+                                                        <MenuSettings store={data.id} onLeave={setPendingMenu} />
                                                     </div> : <div></div>
                                                     }
                                                     <div style={{ display: showSection === 'qrCode' ? 'block' : 'none' }}>
