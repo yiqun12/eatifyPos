@@ -1,0 +1,18 @@
+diff --git a/node_modules/@firebase/database/dist/index.esm2017.js b/node_modules/@firebase/database/dist/index.esm2017.js
+--- a/node_modules/@firebase/database/dist/index.esm2017.js
++++ b/node_modules/@firebase/database/dist/index.esm2017.js
+@@ -3258,5 +3258,6 @@
+         VisibilityMonitor.getInstance().on('visible', this.onVisible_, this);
+         if (repoInfo_.host.indexOf('fblocal') === -1) {
+-            OnlineMonitor.getInstance().on('online', this.onOnline_, this);
++            this.onlineMonitor_ = OnlineMonitor.getInstance();
++            this.onlineMonitor_.on('online', this.onOnline_, this);
+         }
+     }
+@@ -3981,5 +3982,5 @@
+     }
+     shouldReconnect_() {
+-        const online = OnlineMonitor.getInstance().currentlyOnline();
++        const online = !this.onlineMonitor_ || this.onlineMonitor_.currentlyOnline();
+         return isEmpty(this.interruptReasons_) && online;
+     }
