@@ -840,25 +840,21 @@ const Account = () => {
         } else {
             return () => {};
         }
-        if (showSection !== 'sales') {
-            //return
-        }
-        const start_ = convertDateFormat(startDate)
-        console.log("startDate")
-        console.log(start_)
-        console.log("endDate")
-        const end_ = convertDateFormat(endDate ? addDays(endDate, 1) : addDays(startDate, 1))
-        console.log(end_)
-        console.log("2025-04-30-06-55-56-30" < end_)//true
-        console.log("2025-04-30-06-55-56-30" >= start_)//true
+        const from = addTimeToDateTime(convertDateFormat(startDate), selectedTime);
+        const until = addTimeToDateTime(convertDateFormat(endDate || addDays(startDate, 1)), currentTime);
+        let active = true;
+        setOrders([]);
+        setCancelOrder([]);
+        setRevenueData([]);
 
         const paymentsQueryDelete = query(
             collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'DeletedSendToKitchen'),
-            where('date', '>=', convertDateFormat(startDate)),
-            where('date', '<', convertDateFormat(endDate ? addDays(endDate, 1) : addDays(startDate, 1)))
+            where('date', '>=', from),
+            where('date', '<', until)
         );
 
         const unsubscribeDelete = onSnapshot(paymentsQueryDelete, async (snapshot) => {
+            if (!active) return;
             const newData = snapshot.docs.map((doc) => ({
                 ...doc.data(),
                 id: doc.id,
@@ -878,6 +874,7 @@ const Account = () => {
                 const formattedDate = parseDateUTC(item.date, AmericanTimeZone);
                 return {
                     ...item,
+                    dateTime: item.date,
                     date: formattedDate,
                     status: "Canceled"
                 };
@@ -939,14 +936,15 @@ const Account = () => {
         // Construct query
         const paymentsQuery = query(
             collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'success_payment'),
-            where('dateTime', '>=', addTimeToDateTime(convertDateFormat(startDate), selectedTime)),
-            where('dateTime', '<', addTimeToDateTime(convertDateFormat(endDate ? endDate : addDays(startDate, 1)), currentTime))
+            where('dateTime', '>=', from),
+            where('dateTime', '<', until)
         );
 
 
         console.log(addTimeToDateTime(convertDateFormat(endDate ? addDays(endDate, 0) : addDays(startDate, 1)), currentTime))
         console.log(addTimeToDateTime(convertDateFormat(startDate), selectedTime))
         const unsubscribePayments = onSnapshot(paymentsQuery, async (snapshot) => {
+            if (!active) return;
             console.log("new adde2");
             const newData = snapshot.docs.map(doc => ({
                 ...doc.data(),
@@ -996,6 +994,7 @@ const Account = () => {
                 const newItem = {
                     id: item.id,
                     receiptData: item.receiptData,
+                    dateTime: item.dateTime,
                     date: formattedDate,
                     email: item.user_email,
                     dineMode: item.metadata.isDine,
@@ -1067,6 +1066,7 @@ const Account = () => {
         console.log("fetchPost2");
 
         return () => {
+            active = false;
             unsubscribeDelete();
             unsubscribePayments();
         };
@@ -2289,71 +2289,19 @@ const Account = () => {
         return () => unsubscribe();
     }, [storeID]); // Dependencies for useEffect
     // Function to generate chunks of data
-    function* createChunkGenerator(itemList = [], chunkSize = 100) {
-        let chunkCount = 0;
+    // Derive the visible page from the current snapshots, including an empty result.
+    const [orderLimit, setOrderLimit] = useState(100);
+    const items = React.useMemo(() => {
+        const rows = orders.concat(cancelOrder || []).filter(order =>
+            order.status?.includes(order_status) && String(order.tableNum ?? "").includes(order_table));
+        return rows.sort((a, b) => b.dateTime.localeCompare(a.dateTime)).slice(0, orderLimit);
+    }, [orders, cancelOrder, order_status, order_table, orderLimit]);
 
-        while (itemList.length > 0) {
-            chunkCount++;
-            yield {
-                chunkCount,
-                itemList: itemList.splice(0, chunkSize),
-            };
-        }
-    }
-
-    // State to manage the displayed orders based on filters
-    const [displayedOrders, setDisplayedOrders] = useState([]);
-    const [items, setItems] = useState([]);
-    const [loading, setLoading] = useState(true); // Assume initially that there might be no data
-
-    // useRef to persist the chunk generator
-    const chunkGeneratorRef = useRef(null);
-
-    // Filter and set displayed orders based on status and table number
     useEffect(() => {
-        console.log("Filter and set displayed orders based on status and table number")
-        if (!cancelOrder) {
-            return
-        }
-        if (!orders) {
-            return
-        }
-        // Function to convert a time string to a Date object
-        function parseTime(timeString) {
-            // Assuming the time string is in local time and adding '20' to convert 'YY' to 'YYYY'
-            return new Date('20' + timeString);
-        }
-        const filteredOrders = orders.concat(cancelOrder)?.sort((a, b) => parseTime(b.date) - parseTime(a.date))?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table));
-        setDisplayedOrders(filteredOrders);
-        setItems([])
-    }, [orders, order_status, order_table, cancelOrder]);
+        setOrderLimit(100);
+    }, [activeStoreTab, startDate, endDate, selectedTime, currentTime, order_status, order_table]);
 
-    // Initialize the chunk generator and load the initial set of items
-    useEffect(() => {
-        chunkGeneratorRef.current = createChunkGenerator([...displayedOrders], 100);
-        const initialChunk = chunkGeneratorRef.current.next();
-        if (!initialChunk.done) {
-            setItems(initialChunk.value.itemList);
-            setLoading(false); // Update loading state based on content availability
-        } else {
-            setLoading(true); // No data to load
-        }
-    }, [displayedOrders]);
-
-    // Handle loading more items
-    const handleLoadMore = () => {
-        if (!chunkGeneratorRef.current) {
-            return;
-        }
-
-        const chunk = chunkGeneratorRef.current.next();
-        if (!chunk.done) {
-            setItems(prevItems => [...prevItems, ...chunk.value.itemList]);
-
-        } else {
-            setLoading(true); // When no more data to load, hide the button
-        }
-    };
+    const handleLoadMore = () => setOrderLimit(limit => limit + 100);
 
     useEffect(() => {
         // Ensure the user is defined

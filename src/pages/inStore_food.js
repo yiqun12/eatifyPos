@@ -25,7 +25,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { getDoc, updateDoc } from "firebase/firestore";
 import KeypadModal from '../components/KeypadModal'; // Import KeypadModal component
 import NumberPad from '../components/NumberPad'; // Import NumberPad component
-import TableTimingModal, { BILLING_RULES, calculatePriceForBillingRule } from '../components/TableTimingModal';
+import TableTimingModal, { BILLING_RULES, calculatePriceForBillingRule, customTimerConfig, clearBillingRule } from '../components/TableTimingModal';
 
 function convertToPinyin(text) {
   return pinyin(text, {
@@ -508,19 +508,10 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
             console.log(`[Food.js][executeRestoredAutoCheckout] Using billing rule from stored timer: ${restoredBillingRule}`);
             if (restoredBillingRule === BILLING_RULES.CUSTOM_RULE) {
               // Ensure custom parameters are present in timerDetails if it's a custom rule
-              if (timerDetails.customFirstBlockDuration !== undefined &&
-                timerDetails.customInitialSegmentMinutes !== undefined &&
-                timerDetails.customSubsequentSegmentMinutes !== undefined) {
-                restoredCustomConfig = {
-                  firstBlockDuration: timerDetails.customFirstBlockDuration,
-                  initialSegmentMinutes: timerDetails.customInitialSegmentMinutes,
-                  subsequentSegmentMinutes: timerDetails.customSubsequentSegmentMinutes
-                };
-                console.log("[Food.js][executeRestoredAutoCheckout] Loaded custom config for timer:", restoredCustomConfig);
-              } else {
-                console.warn(`[Food.js][executeRestoredAutoCheckout] Custom rule selected for timer ${timerKey}, but custom parameters are missing. Defaulting custom config.`);
-                // Defaulting custom config might lead to incorrect pricing. Consider how to handle.
-                // For now, it might fall back to default custom rule behavior if calculatePriceForBillingRule handles null config for custom.
+              restoredCustomConfig = customTimerConfig(timerDetails);
+              if (!restoredCustomConfig) {
+                alert("Invalid timer settings. Review the table fee before checkout.");
+                return;
               }
             }
           } else {
@@ -604,6 +595,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       localStorage.removeItem(itemStartTimeKey);
       console.log('  Removing itemOriginalBasePriceKey:', itemOriginalBasePriceKey);
       localStorage.removeItem(itemOriginalBasePriceKey);
+      clearBillingRule(itemSpecificKeyPrefix);
       console.log('  Removing timerKey (activeTimer-...):', timerKey); // This key (timerKey) correctly includes tableName (as originalSelectedTable)
       localStorage.removeItem(timerKey);
 
@@ -761,7 +753,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     color: 'black',
   };
   const { user, user_loading } = useUserContext();
-  const addSpecialFood = (id, name, subtotal, image, attributeSelected, count, CHI, item, availability, attributesArr, quant, isTableItem = false, tableRemarks = '') => {
+  const addSpecialFood = (id, name, subtotal, image, attributeSelected, count, CHI, item, availability, attributesArr, quant, isTableItem = false, tableRemarks = '', originalTotal) => {
 
     // Check if the array exists in local storage
     if (localStorage.getItem(store + "-" + selectedTable) === null) {
@@ -805,7 +797,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
         quantity: quant ? quant : 1,
         attributeSelected: attributeSelected,
         count: count,
-        itemTotalPrice: Math.round(100 * subtotal) / 100,
+        itemTotalPrice: originalTotal ?? Math.round(100 * subtotal) / 100,
         CHI: CHI,
         isTableItem: isTableItem, // 添加开台标识
         tableRemarks: tableRemarks, // Explicitly add tableRemarks
@@ -1065,10 +1057,14 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     console.log(item)
     setCount(randomNum);  // Increment the count every time the modal is opened
 
-    setTotalPrice(0);
-    const attributeSelected = item?.attributeSelected ? item.attributeSelected : {}
+    const attributeSelected = item.attributeSelected || {};
+    const quantity = Number(item.quantity) || 1;
+    // An existing cart row can include option charges or a previously agreed price.
+    const originalTotal = item.count && Number.isFinite(Number(item.itemTotalPrice))
+      ? Number(item.itemTotalPrice) : Number(item.subtotal) * quantity;
+    setTotalPrice(originalTotal / quantity - Number(item.subtotal));
     setSelectedAttributes(attributeSelected)
-    addSpecialFood(item.id, item.name, item.subtotal, item.image, attributeSelected, randomNum, item.CHI, null, item.availability, item.attributesArr, item.quantity)
+    addSpecialFood(item.id, item.name, item.subtotal, item.image, attributeSelected, randomNum, item.CHI, null, item.availability, item.attributesArr, item.quantity, item.isTableItem, item.tableRemarks, originalTotal)
     setModalVisibility(true);
     setRandomNum(Math.random())
     saveId(Math.random());
@@ -1564,21 +1560,12 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                       console.log(selectedFoodItem.attributeSelected)
                       console.log(selectedAttributes)
                       if (compareObjects(selectedFoodItem.attributeSelected, selectedAttributes)) {//no attr changes
-                        if (totalPrice != selectedFoodItem.totalPrice) {
-                          deleteSpecialFood(selectedFoodItem.id, selectedFoodItem.count, selectedAttributes, 0);//delete old one
-                          //SetTableInfo(store + "-" + selectedTable, JSON.stringify(groupAndSumItems(JSON.parse(localStorage.getItem(store + "-" + selectedTable)))))
-                          console.log("confirm the change")
-                          setOpenChangeAttributeTrigger(false);//confirm the change
-                          setOpenChangeAttributeModal(false)
-                        } else {
-                          deleteSpecialFood(selectedFoodItem.id, count, selectedAttributes, 0);//delete new one
-
-                          console.log("cancel the change")
-                          setOpenChangeAttributeTrigger(false);
-                          setOpenChangeAttributeModal(false)
-
-                        }
-
+                        // On a no-op confirmation discard the draft, preserving the original line and its ID.
+                        const changedPrice = Math.round(100 * (Number(selectedFoodItem.subtotal) + Number(totalPrice)) *
+                          (Number(selectedFoodItem.quantity) || 1)) !== Math.round(100 * selectedFoodItem.itemTotalPrice);
+                        deleteSpecialFood(selectedFoodItem.id, changedPrice ? selectedFoodItem.count : count, selectedAttributes, 0);
+                        setOpenChangeAttributeTrigger(false);
+                        setOpenChangeAttributeModal(false);
                       } else {
                         deleteSpecialFood(selectedFoodItem.id, selectedFoodItem.count, selectedAttributes, 0);//delete old one
 
