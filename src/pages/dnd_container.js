@@ -1,3 +1,4 @@
+import { writeCart, readCart } from "../cartRevision";
 import { React, useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { useDroppable, DragOverlay } from "@dnd-kit/core";
 import {
@@ -493,7 +494,7 @@ function Container(props) {
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      const rawData = localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : [];
+      const rawData = readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [];
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "OpenCashDraw"), {
         date: date,
         data: cleanProductData(rawData),
@@ -613,7 +614,7 @@ function Container(props) {
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const docData = { product: product, date: date };
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", table_name);
-      await setDoc(docRef, docData);
+      await writeCart(table_name, docRef, docData, setDoc);
 
     } catch (error) {
       console.error("Error adding document: ", error);

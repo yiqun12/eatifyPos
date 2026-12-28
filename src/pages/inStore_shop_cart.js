@@ -1,3 +1,4 @@
+import { writeCart, readCart } from "../cartRevision";
 import React from 'react'
 import { useState, useRef, useCallback } from 'react';
 import axios from "axios";
@@ -54,7 +55,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const discountInputRef = useRef(null);
   const cashPayInputRef = useRef(null);
 
-  const [products, setProducts] = useState(localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : []);
+  const [products, setProducts] = useState(readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : []);
   const { user, user_loading } = useUserContext();
 
   const [width_, setWidth_] = useState(window.innerWidth - 64);
@@ -88,7 +89,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   const { id, saveId } = useMyHook(null);
   useEffect(() => {
-    setProducts(localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : [])
+    setProducts(readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [])
   }, [id]);
 
   // 监听来自TableTimingModal的更新事件
@@ -286,7 +287,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     if (tableItem) {
       // 更新购物车中对应商品的价格
       console.log("Table ended for:", tableItem, "Final Price:", finalPrice, "Ended At:", endedAtTime);
-      let products_ = JSON.parse(localStorage.getItem(store + "-" + selectedTable) || "[]"); // Ensure products_ is an array
+      let products_ = JSON.parse(readCart(store + "-" + selectedTable) || "[]"); // Ensure products_ is an array
 
       if (Array.isArray(products_) && products_.length > 0) {
         // 找到对应的开台商品 - 使用更准确的查找方式
@@ -431,7 +432,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const docData = { product: product, date: date };
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", table_name);
-      await setDoc(docRef, docData);
+      await writeCart(table_name, docRef, docData, setDoc);
 
     } catch (error) {
       console.error("Error adding document: ", error);
@@ -606,7 +607,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       
       // 清理商品数据
-      const rawData = localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : [];
+      const rawData = readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [];
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "MerchantReceipt"), {
@@ -628,7 +629,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       
       // 清理商品数据
-      const rawData = localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : [];
+      const rawData = readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [];
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "CustomerReceipt"), {
@@ -651,7 +652,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       
       // 清理商品数据
-      const rawData = localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : [];
+      const rawData = readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [];
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "listOrder"), {
@@ -686,22 +687,22 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const SendToKitchen = async () => {
     // Add logic to save start time if it doesn't exist
     const startTimeKey = `${store}-${selectedTable}-isSent_startTime`;
-    const currentCart = localStorage.getItem(`${store}-${selectedTable}`);
+    const currentCart = readCart(`${store}-${selectedTable}`);
     if (!localStorage.getItem(startTimeKey) && currentCart && currentCart !== '[]') {
       localStorage.setItem(startTimeKey, Date.now().toString());
       console.log(`Saved start time for ${selectedTable}: ${startTimeKey}`);
     }
     try {
 
-      if (localStorage.getItem(store + "-" + selectedTable) === null || localStorage.getItem(store + "-" + selectedTable) === "[]") {
+      if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
         if (localStorage.getItem(store + "-" + selectedTable + "-isSent") === null || localStorage.getItem(store + "-" + selectedTable + "-isSent") === "[]") {
           console.log("//no item in the array no item isSent.")
           return //no item in the array no item isSent.
         } else {//delete all items
         }
       }
-      compareArrays(JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), JSON.parse(localStorage.getItem(store + "-" + selectedTable)))
-      SetTableIsSent(store + "-" + selectedTable + "-isSent", localStorage.getItem(store + "-" + selectedTable) !== null ? localStorage.getItem(store + "-" + selectedTable) : "[]")
+      compareArrays(JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), JSON.parse(readCart(store + "-" + selectedTable)))
+      SetTableIsSent(store + "-" + selectedTable + "-isSent", readCart(store + "-" + selectedTable) !== null ? readCart(store + "-" + selectedTable) : "[]")
 
     } catch (e) {
       console.error("Error adding document: ", e);
@@ -844,7 +845,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       
       // 清理商品数据
-      const rawData = localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : [];
+      const rawData = readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [];
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "OpenCashDraw"), {
@@ -864,7 +865,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      if (localStorage.getItem(store + "-" + selectedTable) === null || localStorage.getItem(store + "-" + selectedTable) === "[]") {
+      if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
         setProducts([]);
         setExtra(0)
         setInputValue("")
@@ -918,7 +919,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         payment_method_types: ["Mark_as_Unpaid"],
         powerBy: "Unpaid",
         processing: null,
-        receiptData: JSON.stringify(cleanProductData(localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : [])),
+        receiptData: JSON.stringify(cleanProductData(readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [])),
         receipt_email: null,
         review: null,
         setup_future_usage: null,
@@ -983,7 +984,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       (roundToTwoDecimals(extra_tip) + roundToTwoDecimals(tips === "" ? 0 : tips)))
     //console.log(typeof extra_tip)//number
     //console.log(typeof (tips === "" ? 0 : tips))//string
-    if (localStorage.getItem(store + "-" + selectedTable) === null || localStorage.getItem(store + "-" + selectedTable) === "[]") {
+    if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
       setProducts([]);
       setExtra(0)
       setInputValue("")
@@ -1045,7 +1046,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         payment_method_types: ["Paid_by_Cash"],
         powerBy: "Paid by Cash",
         processing: null,
-        receiptData: JSON.stringify(cleanProductData(localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : [])),
+        receiptData: JSON.stringify(cleanProductData(readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [])),
         receipt_email: null,
         review: null,
         setup_future_usage: null,
@@ -1603,7 +1604,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
 
     SetTableInfo(`${store}-${table_name}`, JSON.stringify(groupAndSumItems(
-      [...JSON.parse(localStorage.getItem(`${store}-${selectedTable}`)), ...JSON.parse(localStorage.getItem(`${store}-${table_name}`))]
+      [...JSON.parse(readCart(`${store}-${selectedTable}`)), ...JSON.parse(readCart(`${store}-${table_name}`))]
     )))
     SetTableInfo(`${store}-${selectedTable}`, JSON.stringify([]))
     SetTableIsSent(`${store}-${table_name}-isSent`, JSON.stringify(groupAndSumItems(

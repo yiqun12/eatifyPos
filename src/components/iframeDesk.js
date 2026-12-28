@@ -1,3 +1,4 @@
+import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
 import './style.css';
 import { useCallback, useState, useEffect } from 'react';
@@ -234,7 +235,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             const docData = { product: product, date: date };
 
             const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", table_name);
-            await setDoc(docRef, docData);
+            await writeCart(table_name, docRef, docData, setDoc);
             //localStorage.setItem(store + "-" + selectedTable, JSON.stringify(groupAndSumItems(JSON.parse(product))))
             //localStorage.setItem(table_name, product)
 
@@ -303,12 +304,12 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             console.log(tableNumber);
             setModalOpen(true);
             setIsVisible(false)
-            if (localStorage.getItem(store + "-" + tableNumber) === null) {
+            if (readCart(store + "-" + tableNumber) === null) {
                 // If it doesn't exist, set the value to an empty array
                 //localStorage.setItem(store + "-" + selectedTable, JSON.stringify([]));
                 SetTableInfo(store + "-" + tableNumber, JSON.stringify([]))
             }
-            if (!localStorage.getItem(store + "-" + tableNumber)) {
+            if (!readCart(store + "-" + tableNumber)) {
                 // If it doesn't exist, set the value to an empty array
                 //localStorage.setItem(store + "-" + selectedTable, JSON.stringify([]));
                 SetTableInfo(store + "-" + tableNumber, JSON.stringify([]))
@@ -599,13 +600,13 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         console.log(store)
         // Add logic to save start time if it doesn't exist
         const startTimeKey = `${store}-${selectedTable}-isSent_startTime`;
-        const currentCart = localStorage.getItem(`${store}-${selectedTable}`);
+        const currentCart = readCart(`${store}-${selectedTable}`);
         if (!localStorage.getItem(startTimeKey) && currentCart && currentCart !== '[]') {
             localStorage.setItem(startTimeKey, Date.now().toString());
             console.log(`Saved start time for ${selectedTable}: ${startTimeKey}`);
         }
         try {
-            if (localStorage.getItem(store + "-" + selectedTable) === null || localStorage.getItem(store + "-" + selectedTable) === "[]") {
+            if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
                 if (localStorage.getItem(store + "-" + selectedTable + "-isSent") === null || localStorage.getItem(store + "-" + selectedTable + "-isSent") === "[]") {
                     console.log("//no item in the array no item isSent.")
                     return //no item in the array no item isSent.
@@ -613,10 +614,10 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                 }
             }
             const isSentData = JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent") || '[]');
-            const currentData = JSON.parse(localStorage.getItem(store + "-" + selectedTable) || '[]');
+            const currentData = JSON.parse(readCart(store + "-" + selectedTable) || '[]');
             compareArrays(cleanProductData(isSentData), cleanProductData(currentData))
 
-            const cartForSetTable = localStorage.getItem(store + "-" + selectedTable) !== null ? localStorage.getItem(store + "-" + selectedTable) : "[]";
+            const cartForSetTable = readCart(store + "-" + selectedTable) !== null ? readCart(store + "-" + selectedTable) : "[]";
             SetTableIsSent(store + "-" + selectedTable + "-isSent", JSON.stringify(cleanProductData(JSON.parse(cartForSetTable))))
 
         } catch (e) {

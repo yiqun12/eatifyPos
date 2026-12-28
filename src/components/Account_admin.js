@@ -1,3 +1,4 @@
+import { applyCartSnapshot } from "../cartRevision";
 //import Navbar from './Navbar'
 import 'bootstrap/dist/css/bootstrap.css';
 import React, { useState, useEffect, useRef } from 'react';
@@ -382,7 +383,7 @@ const Account = () => {
                         // Update the state with the new docId, ensuring uniqueness
                         setDocIds(prevDocIds => [...new Set([...prevDocIds, docId])]);
                     }
-                    localStorage.setItem(doc.id, doc.data().product);
+                    applyCartSnapshot(doc.id, doc.data());
                 } else if (change.type === "removed") {
                     setDocIds(prevDocIds => prevDocIds.filter(id => id !== docId));
                     // localStorage.removeItem(doc.id);
