@@ -48,6 +48,7 @@ import files_icon from './files_icon.png';
 import calendar_logo from './calendar_logo.png';
 import store_icon from './store_icon.png';
 import Admin_food from '../components/admin_food'
+import { resumeMenuSaves } from './menuSync';
 import { isCurrentDraft, menuChanges, saveMenu } from './menuDraft';
 import IframeDesk from '../components/iframeDesk'
 import Test_Notification_Page from "../pages/Test_Notification_Page.js";
@@ -1412,6 +1413,7 @@ const Account = () => {
 
     const [previousHash, setPreviousHash] = useState(window.location.hash);
     const menuDraft = useRef(null);
+    useEffect(() => user?.uid && resumeMenuSaves(user.uid), [user?.uid]);
     const [alertModal, setAlertModal] = useState(null);
 
     useEffect(() => {

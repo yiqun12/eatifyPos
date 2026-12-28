@@ -1,10 +1,11 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { getDoc, updateDoc } from 'firebase/firestore';
+import { getDoc, onSnapshot, runTransaction } from 'firebase/firestore';
+import { hasMenuSave, resumeMenuSaves } from './menuSync';
 import Food from './admin_food';
 import { menuChanges, saveMenu } from './menuDraft';
 
-jest.mock('firebase/firestore', () => ({ doc: (...args) => args, getDoc: jest.fn(), updateDoc: jest.fn() }));
+jest.mock('firebase/firestore', () => ({ doc: (...args) => args, getDoc: jest.fn(), runTransaction: jest.fn(), onSnapshot: jest.fn() }));
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'user' } }) }));
 jest.mock('../pages/myHook', () => ({ useMyHook: () => ({ saveId: jest.fn() }) }));
@@ -23,7 +24,25 @@ const draft = { current: null };
 const open = () => render(<Food store="shop" menuDraft={draft} />);
 const save = () => screen.getByText('Save Changes').closest('button');
 
+const update = jest.fn();
+const unsubscribe = jest.fn();
+let remote, notify;
+const online = () => act(async () => {
+  await notify({ metadata: { fromCache: false, hasPendingWrites: false } });
+});
+
 beforeEach(() => {
+  jest.clearAllMocks();
+  remote = key;
+  notify = undefined;
+  onSnapshot.mockImplementation((_, options, listener) => {
+    notify = listener;
+    return unsubscribe;
+  });
+  runTransaction.mockImplementation((db, callback) => callback({
+    get: async () => snapshot(remote),
+    update: (ref, data) => { update(ref, data); remote = data.key; }
+  }));
   localStorage.clear();
   draft.current = null;
   window.alert = jest.fn();
@@ -44,7 +63,7 @@ test.each([null, '[]', 'null', '{broken'])('fast exit before loading with %p cac
   await act(async () => finish(snapshot(key)));
   expect(menuChanges(draft.current)).toBeNull();
   expect(localStorage.getItem('shop')).toBe(cached);
-  expect(updateDoc).not.toHaveBeenCalled();
+  expect(onSnapshot).not.toHaveBeenCalled();
 });
 
 test('loading preserves options and a deliberate last deletion can still be saved', async () => {
@@ -56,7 +75,8 @@ test('loading preserves options and a deliberate last deletion can still be save
   fireEvent.click(screen.getByText('Delete'));
   expect(menuChanges(draft.current).key).toBe('[]');
   await act(async () => { fireEvent.click(save()); });
-  expect(updateDoc).toHaveBeenCalledWith(expect.anything(), { key: '[]' });
+  await online();
+  expect(update).toHaveBeenCalledWith(expect.anything(), { key: '[]' });
   expect(menuChanges(draft.current)).toBeNull();
 });
 
@@ -71,7 +91,8 @@ test('cached edits survive a late response, and exit saves the actual draft', as
   const changes = menuChanges(draft.current);
   expect(changes.key).toBe(key.replace('Rice', 'Rice bowl'));
   await saveMenu('user', changes);
-  expect(updateDoc).toHaveBeenCalledWith(expect.anything(), { key: changes.key });
+  await online();
+  expect(update).toHaveBeenCalledWith(expect.anything(), { key: changes.key });
   expect(menuChanges(draft.current)).toBeNull();
 });
 
@@ -104,6 +125,112 @@ test('a stale exit confirmation cannot overwrite a newer draft', async () => {
   expect(changes).not.toBeNull();
   localStorage.setItem('shop', '[]');
   await saveMenu('user', changes);
-  expect(updateDoc).not.toHaveBeenCalled();
+  expect(onSnapshot).not.toHaveBeenCalled();
   expect(localStorage.getItem('Old_shop')).toBe(key);
+});
+
+async function editPrice(value) {
+  const price = document.querySelectorAll('[name=subtotal]')[1];
+  fireEvent.change(price, { target: { value } });
+  fireEvent.click(save());
+}
+
+test('a second save back to the original price survives an offline reload', async () => {
+  getDoc.mockResolvedValue(snapshot(key));
+  const page = open();
+  await screen.findByDisplayValue('Rice');
+  await editPrice('11');
+  await notify({ metadata: { fromCache: true } });
+  await editPrice('3');
+  expect(update).not.toHaveBeenCalled();
+  expect(menuChanges(draft.current)).toBeNull();
+  expect(hasMenuSave('user', 'shop')).toBe(true);
+  const stop = resumeMenuSaves('user');
+  page.unmount();
+  stop();
+  expect(unsubscribe).toHaveBeenCalledTimes(1);
+  resumeMenuSaves('user');
+  await online();
+  expect(update.mock.calls.map(([, data]) => JSON.parse(data.key)[0].subtotal)).toEqual(['11', '3']);
+  expect(localStorage.getItem('Old_shop')).toBe(key);
+  expect(hasMenuSave('user', 'shop')).toBe(false);
+  expect(unsubscribe).toHaveBeenCalledTimes(2);
+});
+
+test('a concurrent server edit blocks a stale draft without losing local edits', async () => {
+  getDoc.mockResolvedValue(snapshot(key));
+  open();
+  await screen.findByDisplayValue('Rice');
+  await editPrice('11');
+  remote = key.replace('Rice', 'New dish');
+  await online();
+  expect(update).not.toHaveBeenCalled();
+  expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('changed on the server'));
+  expect(JSON.parse(localStorage.getItem('shop'))[0].subtotal).toBe('11');
+  expect(localStorage.getItem('Old_shop')).toBe(key);
+  expect(menuChanges(draft.current)).not.toBeNull();
+  expect(hasMenuSave('user', 'shop')).toBe(false);
+});
+
+test('a pending change already committed before the reload needs no second write', async () => {
+  getDoc.mockResolvedValue(snapshot(key));
+  open();
+  await screen.findByDisplayValue('Rice');
+  await editPrice('11');
+  remote = localStorage.getItem('shop');
+  await online();
+  expect(update).not.toHaveBeenCalled();
+  expect(localStorage.getItem('Old_shop')).toBe(remote);
+  expect(hasMenuSave('user', 'shop')).toBe(false);
+});
+
+test('a delayed confirmation cannot replace the last price saved by the editor', async () => {
+  getDoc.mockResolvedValue(snapshot(key));
+  open();
+  await screen.findByDisplayValue('Rice');
+  await editPrice('11');
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const commit = runTransaction.getMockImplementation();
+  runTransaction.mockImplementationOnce(async (...args) => {
+    await commit(...args);
+    await delayed;
+  });
+  const first = notify({ metadata: { fromCache: false } });
+  await editPrice('17');
+  await editPrice('3');
+  expect(window.alert).not.toHaveBeenCalled();
+  await act(async () => { release(); await first; });
+  expect(update.mock.calls.map(([, data]) => JSON.parse(data.key)[0].subtotal)).toEqual(['11', '3']);
+  expect(document.querySelectorAll('[name=subtotal]')[1].value).toBe('3');
+  expect(remote).toBe(key);
+  expect(menuChanges(draft.current)).toBeNull();
+});
+
+test('a rejected offline save remains an editable draft after reopening', async () => {
+  getDoc.mockResolvedValue(snapshot(key));
+  const page = open();
+  await screen.findByDisplayValue('Rice');
+  await editPrice('11');
+  page.unmount();
+  resumeMenuSaves('user')();
+  draft.current = null;
+  resumeMenuSaves('user');
+  remote = key.replace('Rice', 'New dish');
+  open();
+  await online();
+  expect(screen.getByRole('alert').textContent).toMatch(/Server menu changed/);
+  expect(JSON.parse(menuChanges(draft.current).key)[0].subtotal).toBe('11');
+  expect(update).not.toHaveBeenCalled();
+});
+
+test('an older offline snapshot cannot roll back the confirmed price', async () => {
+  const saved = key.replace('"3"', '"17"');
+  localStorage.setItem('shop', saved);
+  localStorage.setItem('Old_shop', saved);
+  getDoc.mockResolvedValue({ ...snapshot(key), metadata: { fromCache: true } });
+  await act(async () => { open(); });
+  expect(document.querySelectorAll('[name=subtotal]')[1].value).toBe('17');
+  expect(localStorage.getItem('Old_shop')).toBe(saved);
+  expect(menuChanges(draft.current)).toBeNull();
 });

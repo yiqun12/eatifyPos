@@ -1,10 +1,10 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { getDoc, updateDoc } from 'firebase/firestore';
+import { getDoc, onSnapshot, runTransaction } from 'firebase/firestore';
 import axios from 'axios';
 import Food from './admin_food';
 
-jest.mock('firebase/firestore', () => ({ doc: (...args) => args, getDoc: jest.fn(), updateDoc: jest.fn() }));
+jest.mock('firebase/firestore', () => ({ doc: (...args) => args, getDoc: jest.fn(), runTransaction: jest.fn(), onSnapshot: jest.fn() }));
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'user' } }) }));
 jest.mock('../pages/myHook', () => ({ useMyHook: () => ({ saveId: jest.fn() }) }));
@@ -26,7 +26,12 @@ const dish = (name, subtotal) => ({
 });
 const menu = [dish('Rice', '3'), dish('Soup', '7')];
 
+const updateDoc = jest.fn();
+let online;
 beforeEach(async () => {
+  updateDoc.mockClear();
+  onSnapshot.mockImplementation((ref, opts, cb) => { online=cb; return jest.fn(); });
+  runTransaction.mockImplementation((db,run) => run({get:getDoc,update:updateDoc}));
   localStorage.clear();
   window.alert = jest.fn();
   getDoc.mockResolvedValue({ exists: () => true, data: () => ({ key: JSON.stringify(menu) }) });
@@ -36,6 +41,7 @@ beforeEach(async () => {
 
 async function save() {
   await act(async () => { fireEvent.click(screen.getByText('Save Changes')); });
+  await act(async () => online({metadata:{fromCache:false}}));
   expect(updateDoc).toHaveBeenCalledTimes(1);
   return JSON.parse(updateDoc.mock.calls[0][1].key);
 }

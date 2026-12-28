@@ -19,7 +19,8 @@ import { faTimes } from '@fortawesome/free-solid-svg-icons';
 import useDynamicAttributes from './useDynamicAttributes';
 import pinyin from "pinyin";
 import LazyLoad from 'react-lazy-load';
-import { cachedMenu, menuChanges, parseMenu, saveMenu } from './menuDraft';
+import { parseMenu, watchMenuSave, hasMenuSave, sameMenu, savedMenu } from './menuSync';
+import { cachedMenu, menuChanges, saveMenu } from './menuDraft';
 
 
 function convertToPinyin(text) {
@@ -263,12 +264,16 @@ const Food = ({ store, menuDraft }) => {
   };
   const { user, user_loading } = useUserContext();
 
-  const [menu, setMenu] = useState(() => cachedMenu(store));
+  const [menu, setMenu] = useState(() => cachedMenu(store, user.uid));
   const ready = menu !== null;
   const foods = menu || [];
   const requestId = useRef(null);
   // Translations can finish after further edits or after this editor closes.
   const latestMenu = useRef(menu);
+  const displayedKey = useRef(null);
+  const [pendingSave, setPendingSave] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  useEffect(() => watchMenuSave(user.uid, store, setPendingSave, setConflict), [user.uid, store]);
 
   const scrollingWrapperRef = useRef(null);
 
@@ -403,6 +408,11 @@ const Food = ({ store, menuDraft }) => {
     const request = Symbol();
     requestId.current = request;
     const draftAtStart = menuDraft.current;
+    const saving = hasMenuSave(user.uid, store);
+    if (refresh && saving) {
+      alert("Menu save pending. Wait for it to finish before refreshing.");
+      return;
+    }
     try {
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
       const snapshot = await getDoc(docRef);
@@ -413,7 +423,19 @@ const Food = ({ store, menuDraft }) => {
       const items = parseMenu(key);
       // Do not replace edits made while this read was in flight.
       if (!items || menuDraft.current !== draftAtStart) return;
-      if (draftAtStart && !refresh) return;
+      if (saving || hasMenuSave(user.uid, store)) return;
+      // Firestore's offline snapshot may predate our last confirmed transaction.
+      if (snapshot.metadata?.fromCache && ready) {
+        if (refresh) alert("Offline. Keeping the local menu until the server responds.");
+        return;
+      }
+      if (localStorage.getItem(store) !== displayedKey.current && !refresh) return;
+      if (draftAtStart && !refresh && !sameMenu(draftAtStart.key, key)) {
+        setConflict(!sameMenu(savedMenu(user.uid, store), key));
+        return;
+      }
+      setConflict(false);
+      displayedKey.current = key;
       localStorage.setItem("TitleLogoNameContent", JSON.stringify(rest));
       localStorage.setItem(store, key);
       localStorage.setItem("Old_" + store, key);
@@ -550,12 +572,21 @@ const Food = ({ store, menuDraft }) => {
   };
 
   function reload(updatedArr) {
-    latestMenu.current = updatedArr;
-    setMenu(updatedArr)
-
+    if (localStorage.getItem(store) !== displayedKey.current) {
+      alert("Local menu changed. Review it before editing.");
+      return;
+    }
     const key = JSON.stringify(updatedArr);
-    localStorage.setItem(store, key);
-    menuDraft.current = { store, key };
+    try {
+      localStorage.setItem(store, key);
+    } catch {
+      alert("Browser storage full. This edit was not applied.");
+      return;
+    }
+    displayedKey.current = key;
+    latestMenu.current = updatedArr;
+    setMenu(updatedArr);
+    menuDraft.current = { uid: user.uid, store, key };
     saveId(Math.random());
     setFoodTypes([...new Set(updatedArr.map(item => item.category))])
   }
@@ -636,7 +667,10 @@ const Food = ({ store, menuDraft }) => {
   //
   useEffect(() => {
     const key = localStorage.getItem(store);
-    menuDraft.current = ready && key !== localStorage.getItem("Old_" + store) ? { store, key } : null;
+    displayedKey.current = key;
+    // Keep the draft reference across a reload in case the pending save fails.
+    const dirty = hasMenuSave(user.uid, store) || !sameMenu(key, savedMenu(user.uid, store));
+    menuDraft.current = ready && dirty ? { uid: user.uid, store, key } : null;
     syncData();
     return () => { requestId.current = null; };
   }, []);
@@ -801,7 +835,7 @@ const Food = ({ store, menuDraft }) => {
           onClick={() => {
             const changes = menuChanges(menuDraft.current);
             if (changes) saveMenu(user.uid, changes);
-            else alert("No menu changes to save.");
+            else alert(pendingSave ? "Menu save pending." : "No menu changes to save.");
           }}
           className="mb-2 btn d-inline-flex btn-sm btn-primary">
           <span className="pe-2">
@@ -813,6 +847,8 @@ const Food = ({ store, menuDraft }) => {
           </span>
         </button>
       </div>
+      {pendingSave && <p role="status">Menu save pending. Sync will resume when connected.</p>}
+      {conflict && <p role="alert">Server menu changed. Copy your edits before using Refresh Data.</p>}
       {!ready ? <p role="status">Loading menu… If it does not load, select Refresh Data.</p> : <>
       <div className="mr-1 flex justify-between mt-1">
 
