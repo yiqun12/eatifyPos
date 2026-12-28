@@ -266,7 +266,9 @@ const Food = ({ store, menuDraft }) => {
   const [menu, setMenu] = useState(() => cachedMenu(store));
   const ready = menu !== null;
   const foods = menu || [];
-  const requestId = useRef(0);
+  const requestId = useRef(null);
+  // Translations can finish after further edits or after this editor closes.
+  const latestMenu = useRef(menu);
 
   const scrollingWrapperRef = useRef(null);
 
@@ -398,7 +400,8 @@ const Food = ({ store, menuDraft }) => {
         boxSizing: 'border-box',
       };
   const syncData = async (refresh = false) => {
-    const request = ++requestId.current;
+    const request = Symbol();
+    requestId.current = request;
     const draftAtStart = menuDraft.current;
     try {
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
@@ -415,6 +418,7 @@ const Food = ({ store, menuDraft }) => {
       localStorage.setItem(store, key);
       localStorage.setItem("Old_" + store, key);
       menuDraft.current = null;
+      latestMenu.current = items;
       setMenu(items);
       setFoodTypes([...new Set(items.map(item => item.category))]);
       saveId(Math.random());
@@ -535,21 +539,18 @@ const Food = ({ store, menuDraft }) => {
     });
   };
 
-  const updateItem = (id, updatedFields) => {
-    let target_category = null;
-    const newItems = foods.map((item) => {
-      if (item.id === id) {
-        const updatedItem = { ...item, ...updatedFields };
-        target_category = updatedItem.category;
-        return updatedItem;
-      }
-      return item;
-    });
-    reload(newItems)
+  const updateItem = (id, updatedFields, translatedFrom) => {
+    if (!requestId.current || !latestMenu.current) return;
+    const items = latestMenu.current;
+    const current = items.find(item => item.id === id);
+    if (!current) return;
+    if (translatedFrom && (current.name !== translatedFrom.name || current.CHI !== translatedFrom.CHI)) return;
 
+    reload(items.map(item => item === current ? { ...item, ...updatedFields } : item));
   };
 
   function reload(updatedArr) {
+    latestMenu.current = updatedArr;
     setMenu(updatedArr)
 
     const key = JSON.stringify(updatedArr);
@@ -607,7 +608,8 @@ const Food = ({ store, menuDraft }) => {
       return (response.data.data.translations[0].translatedText)
       //setTranslatedText(response.data.data.translations[0].translatedText);
     } catch (error) {
-      return ('Failed to translate text');
+      console.error("Translation error:", error);
+      return null;
     }
   };
 
@@ -623,7 +625,8 @@ const Food = ({ store, menuDraft }) => {
       return (response.data.data.translations[0].translatedText)
       //setTranslatedText(response.data.data.translations[0].translatedText);
     } catch (error) {
-      return ('Failed to translate text');
+      console.error("Translation error:", error);
+      return null;
     }
   };
   /**scanner */
@@ -635,7 +638,7 @@ const Food = ({ store, menuDraft }) => {
     const key = localStorage.getItem(store);
     menuDraft.current = ready && key !== localStorage.getItem("Old_" + store) ? { store, key } : null;
     syncData();
-    return () => { requestId.current++; };
+    return () => { requestId.current = null; };
   }, []);
   const [ChangeCategoryName, setChangeCategoryName] = useState(false);
   const [globalModal, setGlobalModal] = useState(false);
@@ -1168,7 +1171,9 @@ const Food = ({ store, menuDraft }) => {
                           }
                           try {
                             const chineseTranslation = await translateToChinese(translatedText);
-                            setNewItem({ ...newItem, CHI: chineseTranslation });
+                            if (!chineseTranslation) return;
+                            setNewItem(current => current.name === newItem.name && current.CHI === newItem.CHI
+                              ? { ...current, CHI: chineseTranslation } : current);
                           } catch (error) {
                             console.error("Translation error:", error);
                           }
@@ -1195,7 +1200,9 @@ const Food = ({ store, menuDraft }) => {
                           }
                           try {
                             const EnglishTranslation = await translateToEnglish(translatedText);
-                            setNewItem({ ...newItem, name: EnglishTranslation.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') });
+                            if (!EnglishTranslation) return;
+                            setNewItem(current => current.name === newItem.name && current.CHI === newItem.CHI
+                              ? { ...current, name: EnglishTranslation.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') } : current);
                           } catch (error) {
                             console.error("Translation error:", error);
                           }
@@ -1850,7 +1857,8 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                   }
                   try {
                     const ChineseTranslation = await translateToChinese(translatedText);
-                    updateItem(item.id, { ...item, CHI: ChineseTranslation })
+                    if (!ChineseTranslation) return;
+                    updateItem(item.id, { CHI: ChineseTranslation }, item)
 
                   } catch (error) {
                     console.error("Translation error:", error);
@@ -1883,7 +1891,8 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                   }
                   try {
                     const EnglishTranslation = await translateToEnglish(translatedText);
-                    updateItem(item.id, { ...item, name: EnglishTranslation.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') })
+                    if (!EnglishTranslation) return;
+                    updateItem(item.id, { name: EnglishTranslation.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') }, item)
 
                   } catch (error) {
                     console.error("Translation error:", error);

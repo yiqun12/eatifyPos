@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getDoc, updateDoc } from 'firebase/firestore';
+import axios from 'axios';
 import Food from './admin_food';
 
 jest.mock('firebase/firestore', () => ({ doc: (...args) => args, getDoc: jest.fn(), updateDoc: jest.fn() }));
@@ -63,4 +64,58 @@ test('removing Hot keeps Mild, both sizes and the other dish', async () => {
   expect(await save()).toEqual([{
     ...menu[0], attributesArr: { ...menu[0].attributesArr, Sauce: group('Mild') },
   }, menu[1]]);
+});
+
+function startTranslation(source = 'Rice') {
+  let finish;
+  axios.post.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(screen.getByDisplayValue(source).nextElementSibling);
+  return async () => {
+    await act(async () => {
+      finish({ data: { data: { translations: [{ translatedText: '米饭' }] } } });
+    });
+  };
+}
+
+const translated = { ...menu[0], CHI: '米饭' };
+const change = (input, value) => fireEvent.change(input, { target: { value } });
+
+test('late translation preserves both price edits', async () => {
+  const finish = startTranslation();
+  change(screen.getByDisplayValue('3'), '9');
+  change(screen.getByDisplayValue('7'), '27');
+  await finish();
+  expect(await save()).toEqual([{ ...translated, subtotal: '9' }, { ...menu[1], subtotal: '27' }]);
+});
+
+test('late translation keeps a newly added dish', async () => {
+  const finish = startTranslation();
+  change(screen.getByPlaceholderText('Enter Meal Name'), 'Coffee');
+  fireEvent.click(screen.getByText('Add New'));
+  await finish();
+  expect(await save()).toEqual([expect.objectContaining({ name: 'Coffee' }), translated, menu[1]]);
+});
+
+test.each([0, 1])('translation does not restore deleted row %i', async index => {
+  const finish = startTranslation();
+  fireEvent.click(screen.getAllByText('Delete')[index]);
+  await finish();
+  expect(await save()).toEqual(index === 0 ? [menu[1]] : [translated]);
+});
+
+test('an English translation cannot replace a manual correction', async () => {
+  const finish = startTranslation('Rice中文');
+  change(screen.getByDisplayValue('Rice'), 'Steamed rice');
+  await finish();
+  expect(await save()).toEqual([{ ...menu[0], name: 'Steamed rice' }, menu[1]]);
+});
+
+test('a failed translation never becomes the saved dish name', async () => {
+  axios.post.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => {
+    fireEvent.click(screen.getByDisplayValue('Rice').nextElementSibling);
+  });
+  fireEvent.click(screen.getByText('Save Changes'));
+  expect(updateDoc).not.toHaveBeenCalled();
+  expect(JSON.parse(localStorage.getItem('shop'))).toEqual(menu);
 });
