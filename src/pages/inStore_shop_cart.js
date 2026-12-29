@@ -1,4 +1,4 @@
-import { groupAndSumItems } from '../cartLine';
+import { groupAndSumItems, lineTotal } from '../cartLine';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react'
 import { useState, useRef, useCallback } from 'react';
@@ -448,7 +448,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
     //maybe add a line here...
     const calculateTotalPrice = () => {
-      const total = (Array.isArray(products) ? products : []).reduce((acc, item) => item && parseFloat(item.itemTotalPrice) ? parseFloat(acc) + parseFloat(item.itemTotalPrice) : parseFloat(acc), 0);
+      const total = (Array.isArray(products) ? products : []).reduce((acc, item) => acc + (item ? lineTotal(item) : 0), 0);
       console.log(total)
       setTotalPrice(total);
       console.log((val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips))
@@ -479,7 +479,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     } else {
       const quantity = Number(item.quantity) + delta;
       if (!(item.quantity > 0) || !Number.isFinite(quantity)) return;
-      item.itemTotalPrice = Math.round(100 * item.itemTotalPrice / item.quantity * quantity) / 100;
+      item.itemTotalPrice = Math.round(100 * lineTotal(item) / item.quantity * quantity) / 100;
       item.quantity = quantity;
     }
     SetTableInfo(key, JSON.stringify(cart));
@@ -520,7 +520,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     }
 
     const cleanedProducts = products.map(product => {
-      const cleanedProduct = { ...product };
+      const cleanedProduct = { ...product, itemTotalPrice: lineTotal(product) };
       if (cleanedProduct.attributeSelected) {
         cleanedProduct.attributeSelected = { ...cleanedProduct.attributeSelected };
       }
@@ -724,24 +724,24 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           console.log('Deleted trigger:', {
             ...item1,
             quantity: item1.quantity - item2.quantity,
-            itemTotalPrice: (item1.itemTotalPrice / item1.quantity) * (item1.quantity - item2.quantity)
+            itemTotalPrice: (lineTotal(item1) / item1.quantity) * (item1.quantity - item2.quantity)
           });
           delete_array.push({
             ...item1,
             quantity: item1.quantity - item2.quantity,
-            itemTotalPrice: (item1.itemTotalPrice / item1.quantity) * (item1.quantity - item2.quantity)
+            itemTotalPrice: (lineTotal(item1) / item1.quantity) * (item1.quantity - item2.quantity)
           })
 
         } else if (item1.quantity < item2.quantity) {
           console.log('Added trigger:', {
             ...item2,
             quantity: item2.quantity - item1.quantity,
-            itemTotalPrice: (item2.itemTotalPrice / item2.quantity) * (item2.quantity - item1.quantity)
+            itemTotalPrice: (lineTotal(item2) / item2.quantity) * (item2.quantity - item1.quantity)
           });
           add_array.push({
             ...item2,
             quantity: item2.quantity - item1.quantity,
-            itemTotalPrice: (item2.itemTotalPrice / item2.quantity) * (item2.quantity - item1.quantity)
+            itemTotalPrice: (lineTotal(item2) / item2.quantity) * (item2.quantity - item1.quantity)
           })
         }
       } else {
@@ -1182,7 +1182,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       !(product.name === fanyi("Surcharge!") && product.id === "SURCHARGE_ITEM")
     );
     const originalSubtotal = originalProducts.reduce((acc, item) =>
-      item && parseFloat(item.itemTotalPrice) ? parseFloat(acc) + parseFloat(item.itemTotalPrice) : parseFloat(acc), 0
+      acc + (item ? lineTotal(item) : 0), 0
     );
     return originalSubtotal.toFixed(2);
   };
@@ -1683,7 +1683,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                         <span className="product-title" style={{ wordBreak: 'break-word', hyphens: 'auto' }}>
                           {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(product?.CHI) : (product?.name)}
                         </span>
-                        <span className="product-price ml-2" style={{ flexShrink: 0 }}>${(Math.round(product.itemTotalPrice * 100) / 100).toFixed(2)}</span>
+                        <span className="product-price ml-2" style={{ flexShrink: 0 }}>${(Math.round(lineTotal(product) * 100) / 100).toFixed(2)}</span>
                       </div>
                     </div>
                   </div>
