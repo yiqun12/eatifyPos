@@ -39,6 +39,41 @@ function cacheMenu(key, value) {
   if (localStorage.getItem(key) !== value) localStorage.setItem(key, value);
 }
 
+// A queued Firestore write can still replace the confirmed price after reconnect.
+export function hasMenuChanges({ session, key }) {
+  return key !== (session.pending?.key ?? session.confirmed);
+}
+
+export async function saveMenuDraft({ store, uid, key, session }, currentUid, onSubmit) {
+  const cached = localStorage.getItem(store);
+  const backup = localStorage.getItem("Old_" + store);
+  // A second tab can reload our unchanged baseline. Never submit its draft.
+  if (uid !== currentUid || backup !== session.confirmed ||
+      (cached !== key && cached !== session.confirmed)) {
+    alert("Menu changed in another tab. Check your edits before refreshing.");
+    return false;
+  }
+  cacheMenu(store, key);
+  const submission = { key };
+  session.pending = submission;
+  try {
+    const docRef = doc(db, "stripe_customers", uid, "TitleLogoNameContent", store);
+    const write = updateDoc(docRef, { key });
+    onSubmit?.();
+    await write;
+    session.confirmed = key;
+    cacheMenu("Old_" + store, key);
+    return true;
+  } catch (error) {
+    console.error("Menu save failed:", error);
+    alert("Menu save failed. Check your changes before leaving.");
+    return false;
+  } finally {
+    // An earlier acknowledgement must not clear a later offline submission.
+    if (session.pending === submission) session.pending = null;
+  }
+}
+
 const Food = ({ store, menuDraft }) => {
   const initialGlobal = [
     { "type": "外卖", "price": 0, "typeCategory": "要求添加" },
@@ -317,6 +352,7 @@ const Food = ({ store, menuDraft }) => {
   });
   const [foods, setFoods] = useState(arr);
   const request = useRef(0);
+  const menuSession = useRef(null);
   const [loadState, setLoadState] = useState('loading');
   const ready = loadState === 'ready';
 
@@ -416,15 +452,11 @@ const Food = ({ store, menuDraft }) => {
       };
   const updateKey = async () => {
     if (!ready) return;
-    const key = JSON.stringify(arr);
-    if (localStorage.getItem(store) !== key) {
-      alert("Menu changed. Refresh Data before saving.");
-      return;
+    const draft = { store, uid: user.uid, key: JSON.stringify(arr), session: menuSession.current };
+    if (!await saveMenuDraft(draft, user.uid)) return;
+    if (menuDraft?.current?.session === draft.session && menuDraft.current.key === draft.key) {
+      menuDraft.current = null;
     }
-    const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
-    await updateDoc(docRef, { key });
-    cacheMenu("Old_" + store, key);
-    if (menuDraft?.current?.store === store && menuDraft.current.key === key) menuDraft.current = null;
     alert("Saved Successful");
   };
 
@@ -443,6 +475,7 @@ const Food = ({ store, menuDraft }) => {
       cacheMenu("TitleLogoNameContent", JSON.stringify(rest));
       cacheMenu(store, value);
       cacheMenu("Old_" + store, value);
+      menuSession.current = { confirmed: value, pending: null };
       if (menuDraft) menuDraft.current = null;
       setArr(items);
       setFoods(items);
@@ -583,10 +616,10 @@ const Food = ({ store, menuDraft }) => {
   };
 
   function reload(updatedArr) {
-    if (!ready) return;
+    if (!ready || !menuSession.current) return;
     const key = JSON.stringify(updatedArr);
     cacheMenu(store, key);
-    if (menuDraft) menuDraft.current = { store, uid: user.uid, key };
+    if (menuDraft) menuDraft.current = { store, uid: user.uid, key, session: menuSession.current };
     setArr(updatedArr);
     setFoods(updatedArr);
     saveId(Math.random());
@@ -667,7 +700,7 @@ const Food = ({ store, menuDraft }) => {
   //
   useEffect(() => {
     syncData();
-    return () => { request.current++; };
+    return () => { request.current++; menuSession.current = null; };
   }, [store, user.uid]);
   const [ChangeCategoryName, setChangeCategoryName] = useState(false);
   const [globalModal, setGlobalModal] = useState(false);

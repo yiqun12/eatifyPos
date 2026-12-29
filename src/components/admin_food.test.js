@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getDoc, updateDoc } from 'firebase/firestore';
-import Food from './admin_food';
+import Food, { hasMenuChanges, saveMenuDraft } from './admin_food';
 
 jest.mock('firebase/firestore', () => ({ doc: (...args) => args, getDoc: jest.fn(), updateDoc: jest.fn() }));
 jest.mock('../firebase/index', () => ({ db: {} }));
@@ -25,7 +25,7 @@ const dish = (name, subtotal) => ({
 });
 const menu = [dish('Rice', '3'), dish('Soup', '7')];
 
-const openMenu = () => render(<Food store="shop" menuDraft={{ current: null }} />);
+const openMenu = (draft = { current: null }) => render(<Food store="shop" menuDraft={draft} />);
 const change = (input, value) => fireEvent.change(input, { target: { value } });
 const save = () => fireEvent.click(screen.getByText('Save Changes'));
 
@@ -86,4 +86,53 @@ test('an incomplete or invalid load cannot save, but a valid empty menu can be e
   fireEvent.click(screen.getByText('Add New'));
   await act(async () => { save(); });
   expect(JSON.parse(updateDoc.mock.calls[0][1].key)).toEqual([expect.objectContaining({ name: 'Tea' })]);
+});
+
+test('reverting a price before the first acknowledgement still needs an exit save', async () => {
+  const draft = { current: null };
+  let first, second;
+  updateDoc.mockReturnValueOnce(new Promise(resolve => { first = resolve; }))
+    .mockReturnValueOnce(new Promise(resolve => { second = resolve; }));
+  openMenu(draft);
+  const price = await screen.findByDisplayValue('3');
+  change(price, '11');
+  save();
+  expect(hasMenuChanges(draft.current)).toBe(false);
+  change(price, '3');
+  expect(hasMenuChanges(draft.current)).toBe(true);
+  const submitted = jest.fn();
+  const exit = saveMenuDraft(draft.current, 'user', submitted);
+  expect(submitted).toHaveBeenCalledTimes(1);
+  expect(updateDoc.mock.calls.map(([, data]) => JSON.parse(data.key)[0].subtotal)).toEqual(['11', '3']);
+  await act(async () => { first(); });
+  expect(hasMenuChanges(draft.current)).toBe(false);
+  second();
+  expect(await exit).toBe(true);
+  expect(JSON.parse(localStorage.getItem('Old_shop'))).toEqual(menu);
+});
+
+test.each(['direct', 'exit'])('a second tab only reloaded the baseline before %s save', async mode => {
+  const draft = { current: null };
+  openMenu(draft);
+  change(await screen.findByDisplayValue('3'), '11');
+  localStorage.setItem('shop', JSON.stringify(menu));
+  if (mode === 'direct') await act(async () => { save(); });
+  else expect(await saveMenuDraft(draft.current, 'user')).toBe(true);
+  const { key } = updateDoc.mock.calls[0][1];
+  expect(JSON.parse(key)[0].subtotal).toBe('11');
+  expect(localStorage.getItem('shop')).toBe(key);
+  expect(localStorage.getItem('Old_shop')).toBe(key);
+});
+
+test.each([true, false])('never overwrite another tab’s edits (saved: %s)', async saved => {
+  const draft = { current: null };
+  openMenu(draft);
+  change(await screen.findByDisplayValue('3'), '11');
+  const other = JSON.stringify([menu[0], { ...menu[1], subtotal: '27' }]);
+  localStorage.setItem('shop', other);
+  if (saved) localStorage.setItem('Old_shop', other);
+  await act(async () => { save(); });
+  expect(updateDoc).not.toHaveBeenCalled();
+  expect(localStorage.getItem('shop')).toBe(other);
+  expect(hasMenuChanges(draft.current)).toBe(true);
 });
