@@ -1064,7 +1064,13 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
 
 
     // 使用最终费用或计算费用
-    const finalPrice = finalFee && finalFee.trim() !== '' ? parseFloat(finalFee) : parseFloat(calculatedFee);
+    const manualFee = finalFee.trim();
+    const finalPrice = Number(manualFee || calculatedFee);
+    if ((manualFee && !/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(manualFee)) ||
+        !Number.isFinite(finalPrice) || finalPrice < 0) {
+      alert("Enter a non-negative fee with up to two decimal places.");
+      return;
+    }
 
     // 计算实际用时
     const storedStartTime = localStorage.getItem(startTimeKey);

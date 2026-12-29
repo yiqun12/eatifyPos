@@ -182,13 +182,16 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
   }, [itemAnalytics]);
 
   // 图表数据（前10名）
-  const chartData = useMemo(() => {
-    return filteredAndSortedData.slice(0, 10).map(item => ({
-      name: item.name.length > 20 ? item.name.substring(0, 20) + '...' : item.name,
-      fullName: item.name,
-      quantity: Math.round(item.quantity * 100) / 100,
-      revenue: Math.round(item.revenue * 100) / 100
-    }));
+  const { byQuantity, byRevenue } = useMemo(() => {
+    const topTen = field => [...filteredAndSortedData]
+      .sort((a, b) => b[field] - a[field] || a.name.localeCompare(b.name))
+      .slice(0, 10).map(item => ({
+        name: item.name.length > 20 ? item.name.substring(0, 20) + '...' : item.name,
+        fullName: item.name,
+        quantity: Math.round(item.quantity * 100) / 100,
+        revenue: Math.round(item.revenue * 100) / 100
+      }));
+    return { byQuantity: topTen("quantity"), byRevenue: topTen("revenue") };
   }, [filteredAndSortedData]);
 
   // 饼图颜色
@@ -428,7 +431,7 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                   </h4>
                   <div className="h-64 md:h-80">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 60 }}>
+                      <BarChart data={byQuantity} margin={{ top: 20, right: 30, left: 20, bottom: 60 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                         <XAxis 
                           dataKey="name" 
@@ -441,12 +444,9 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                         />
                         <YAxis fontSize={12} tick={{ fill: '#666' }} />
                         <Tooltip 
-                          formatter={(value, name) => [
-                            name === 'quantity' ? formatQuantity(value) : formatCurrency(value),
-                            name === 'quantity' ? fanyi("Quantity") : fanyi("Revenue")
-                          ]}
+                          formatter={value => [formatQuantity(value), fanyi("Quantity")]}
                           labelFormatter={(label) => {
-                            const item = chartData.find(d => d.name === label);
+                            const item = byQuantity.find(d => d.name === label);
                             return item ? item.fullName : label;
                           }}
                           contentStyle={{
@@ -470,7 +470,7 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                   </h4>
                   <div className="h-64 md:h-80">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 60 }}>
+                      <BarChart data={byRevenue} margin={{ top: 20, right: 30, left: 20, bottom: 60 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                         <XAxis 
                           dataKey="name" 
@@ -483,12 +483,9 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                         />
                         <YAxis fontSize={12} tick={{ fill: '#666' }} />
                         <Tooltip 
-                          formatter={(value, name) => [
-                            name === 'quantity' ? formatQuantity(value) : formatCurrency(value),
-                            name === 'quantity' ? fanyi("Quantity") : fanyi("Revenue")
-                          ]}
+                          formatter={value => [formatCurrency(value), fanyi("Revenue")]}
                           labelFormatter={(label) => {
-                            const item = chartData.find(d => d.name === label);
+                            const item = byRevenue.find(d => d.name === label);
                             return item ? item.fullName : label;
                           }}
                           contentStyle={{
@@ -518,14 +515,14 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                     <ResponsiveContainer width="70%" height="100%">
                       <PieChart>
                         <Pie
-                          data={chartData}
+                          data={byQuantity}
                           cx="50%"
                           cy="50%"
                           outerRadius={60}
                           fill="#8884d8"
                           dataKey="quantity"
                         >
-                          {chartData.map((entry, index) => (
+                          {byQuantity.map((entry, index) => (
                             <Cell key={`cell-q-${index}`} fill={COLORS[index % COLORS.length]} />
                           ))}
                         </Pie>
@@ -561,14 +558,14 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                     <ResponsiveContainer width="70%" height="100%">
                       <PieChart>
                         <Pie
-                          data={chartData}
+                          data={byRevenue}
                           cx="50%"
                           cy="50%"
                           outerRadius={60}
                           fill="#82ca9d"
                           dataKey="revenue"
                         >
-                          {chartData.map((entry, index) => (
+                          {byRevenue.map((entry, index) => (
                             <Cell key={`cell-r-${index}`} fill={COLORS[index % COLORS.length]} />
                           ))}
                         </Pie>

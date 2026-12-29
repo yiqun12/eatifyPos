@@ -1075,6 +1075,7 @@ function PayHistory(props) {
 
 
           const payment = doc.data();
+          if (!payment) return;
           console.log('read card')
 
           let liElement = document.getElementById(`payment-${doc.id}`);
@@ -1204,6 +1205,7 @@ function PayHistory(props) {
       // Listen to updates
       unsubscribePayment = paymentRef.onSnapshot((docSnapshot) => {
         const payment = docSnapshot.data();
+        if (!payment) return;
         //const card = payment.charges.data[0].payment_method_details.card;
         if (payment.status === "succeeded") {
           sessionStorage.removeItem(store);

@@ -1485,10 +1485,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     }
 
     const x = parseFloat(valueToCheck);
-    if (!isNaN(x) && x > finalPrice) {
+    if (Number.isFinite(x) && Math.round(x * 100) >= Math.round(finalPrice * 100)) {
+      setErrorMessage("");
       setResult(x);
     } else {
-      setErrorMessage(`Please enter a number greater than total amount`);
+      setErrorMessage(`Enter at least the total amount`);
       // Keep the input value to allow user to continue editing
     }
   };
@@ -2088,7 +2089,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                     <p className="mt-1 mb-4 ">
                       {fanyi("Give Back Cash")}: <span className='notranslate'>${Math.round((result - finalPrice) * 100) / 100}</span>
                     </p>
-                    <button
+                    {Math.round(result * 100) > Math.round(finalPrice * 100) && <button
                       onClick={() => {
                         setCustomAmount(Math.round((result - finalPrice) * 100) / 100);
                         calculateCustomAmount(Math.round((result - finalPrice) * 100) / 100);
@@ -2105,7 +2106,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                       {fanyi("Collect")} ${stringTofixed(Math.round(inputValue * 100) / 100)},
                       {fanyi("including")} ${Math.round((result - finalPrice + extra) * 100) / 100}
                       {fanyi("Gratuity")}.
-                    </button>
+                    </button>}
                   </div>
                 )}
 
