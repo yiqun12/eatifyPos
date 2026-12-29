@@ -19,8 +19,6 @@ import { faTimes } from '@fortawesome/free-solid-svg-icons';
 import useDynamicAttributes from './useDynamicAttributes';
 import pinyin from "pinyin";
 import LazyLoad from 'react-lazy-load';
-import { parseMenu, watchMenuSave, hasMenuSave, sameMenu, savedMenu } from './menuSync';
-import { cachedMenu, menuChanges, saveMenu } from './menuDraft';
 
 
 function convertToPinyin(text) {
@@ -264,17 +262,15 @@ const Food = ({ store, menuDraft }) => {
   };
   const { user, user_loading } = useUserContext();
 
-  const [menu, setMenu] = useState(() => cachedMenu(store, user.uid));
-  const ready = menu !== null;
+  // A null menu is still loading. An empty array is a valid, loaded menu.
+  const [menu, setMenu] = useState(null);
   const foods = menu || [];
-  const requestId = useRef(null);
-  // Translations can finish after further edits or after this editor closes.
-  const latestMenu = useRef(menu);
-  const displayedKey = useRef(null);
-  const [pendingSave, setPendingSave] = useState(false);
-  const [conflict, setConflict] = useState(false);
-  useEffect(() => watchMenuSave(user.uid, store, setPendingSave, setConflict), [user.uid, store]);
-
+  const ready = menu !== null;
+  const latestMenu = useRef(null);
+  const savedKey = useRef(null);
+  const request = useRef(0);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const scrollingWrapperRef = useRef(null);
 
   useEffect(() => {
@@ -404,54 +400,58 @@ const Food = ({ store, menuDraft }) => {
         paddingRight: '0px',
         boxSizing: 'border-box',
       };
-  const syncData = async (refresh = false) => {
-    const request = Symbol();
-    requestId.current = request;
-    const draftAtStart = menuDraft.current;
-    const saving = hasMenuSave(user.uid, store);
-    if (refresh && saving) {
-      alert("Menu save pending. Wait for it to finish before refreshing.");
-      return;
-    }
-    try {
-      const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
-      const snapshot = await getDoc(docRef);
-      if (request !== requestId.current || !snapshot.exists()) return;
+  const updateKey = async () => {
+    const draft = menuDraft.current;
+    if (!ready || saving || !draft || draft.store !== store || draft.uid !== user.uid) return;
+    const key = JSON.stringify(draft.items);
+    if (key === savedKey.current) return;
 
-      const { key, ...rest } = snapshot.data();
-      setGlobal(JSON.parse(rest.globalModification || '[]'));
-      const items = parseMenu(key);
-      // Do not replace edits made while this read was in flight.
-      if (!items || menuDraft.current !== draftAtStart) return;
-      if (saving || hasMenuSave(user.uid, store)) return;
-      // Firestore's offline snapshot may predate our last confirmed transaction.
-      if (snapshot.metadata?.fromCache && ready) {
-        if (refresh) alert("Offline. Keeping the local menu until the server responds.");
-        return;
-      }
-      if (localStorage.getItem(store) !== displayedKey.current && !refresh) return;
-      if (draftAtStart && !refresh && !sameMenu(draftAtStart.key, key)) {
-        setConflict(!sameMenu(savedMenu(user.uid, store), key));
-        return;
-      }
-      setConflict(false);
-      displayedKey.current = key;
-      localStorage.setItem("TitleLogoNameContent", JSON.stringify(rest));
-      localStorage.setItem(store, key);
-      localStorage.setItem("Old_" + store, key);
-      menuDraft.current = null;
-      latestMenu.current = items;
-      setMenu(items);
-      setFoodTypes([...new Set(items.map(item => item.category))]);
-      saveId(Math.random());
+    // Keep edits made while this specific snapshot is being saved.
+    request.current++;
+    menuDraft.current = null;
+    savedKey.current = key;
+    setSaving(true);
+    try {
+      const ref = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
+      await updateDoc(ref, { key });
+      alert("Saved Successful");
     } catch (error) {
-      console.error("Error fetching the document:", error);
+      savedKey.current = draft.original;
+      if (latestMenu.current) menuDraft.current = { ...draft, items: latestMenu.current };
+      alert("Menu save failed. Please try again.");
+    } finally {
+      setSaving(false);
     }
   };
 
-  // timesClicked is an object that stores the number of times a item is clicked
-  //const timesClicked = new Map();
-
+  const syncData = async () => {
+    if (saving) return;
+    const id = ++request.current;
+    setLoadError(false);
+    try {
+      const ref = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
+      const snapshot = await getDoc(ref);
+      if (id !== request.current) return;
+      const { key, ...rest } = snapshot.data() || {};
+      const items = JSON.parse(key);
+      if (!Array.isArray(items) || items.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
+        throw new Error("Invalid menu");
+      }
+      setGlobal(JSON.parse(rest.globalModification || '[]'));
+      try {
+        localStorage.setItem("TitleLogoNameContent", JSON.stringify(rest));
+      } catch (error) {
+        console.warn("Could not cache store details", error);
+      }
+      menuDraft.current = null;
+      savedKey.current = JSON.stringify(items);
+      latestMenu.current = items;
+      setMenu(items);
+      saveId(Math.random());
+    } catch (error) {
+      if (id === request.current) setLoadError(true);
+    }
+  };
 
   // for translations sake
   const [translationsMode_, settranslationsMode_] = useState("en");
@@ -474,8 +474,7 @@ const Food = ({ store, menuDraft }) => {
   }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
   //const foodTypes = ['burger', 'pizza', 'salad', 'chicken'];
   //      <b style={{fontSize:"20px",color: 'red'}}>ATTENTION: YOU ARE IN ADMIN MODE!</b>
-  const [foodTypes, setFoodTypes] = useState([...new Set(foods.map(item => item.category))]);
-  const [foodTypesCHI, setFoodTypesCHI] = useState([...new Set(foods.map(item => item.categoryCHI))]);
+  const foodTypes = [...new Set(foods.map(item => item.category))];
 
   const [expandDetails, setExpandDetails] = useState(false);
   const [expandOptions, setExpandOptions] = useState(false);
@@ -486,7 +485,7 @@ const Food = ({ store, menuDraft }) => {
   }
   const deleteFood_array = async (id) => {
     console.log(id)
-    const updatedArr = deleteById(foods, id)
+    let updatedArr = deleteById(foods, id)
 
     reload(updatedArr)
 
@@ -503,7 +502,6 @@ const Food = ({ store, menuDraft }) => {
     attributes2: "",
     attributesArr: ""
   });
-
 
 
   const handleInputChange = (event) => {
@@ -561,34 +559,19 @@ const Food = ({ store, menuDraft }) => {
     });
   };
 
-  const updateItem = (id, updatedFields, translatedFrom) => {
-    if (!requestId.current || !latestMenu.current) return;
+  const updateItem = (id, updatedFields) => {
     const items = latestMenu.current;
-    const current = items.find(item => item.id === id);
-    if (!current) return;
-    if (translatedFrom && (current.name !== translatedFrom.name || current.CHI !== translatedFrom.CHI)) return;
-
-    reload(items.map(item => item === current ? { ...item, ...updatedFields } : item));
+    if (!items) return;
+    reload(items.map(item => item.id === id ? { ...item, ...updatedFields } : item));
   };
 
   function reload(updatedArr) {
-    if (localStorage.getItem(store) !== displayedKey.current) {
-      alert("Local menu changed. Review it before editing.");
-      return;
-    }
-    const key = JSON.stringify(updatedArr);
-    try {
-      localStorage.setItem(store, key);
-    } catch {
-      alert("Browser storage full. This edit was not applied.");
-      return;
-    }
-    displayedKey.current = key;
+    if (!latestMenu.current) return;
+    request.current++;
     latestMenu.current = updatedArr;
     setMenu(updatedArr);
-    menuDraft.current = { uid: user.uid, store, key };
+    menuDraft.current = { store, uid: user.uid, items: updatedArr, original: savedKey.current };
     saveId(Math.random());
-    setFoodTypes([...new Set(updatedArr.map(item => item.category))])
   }
 
   const [previewUrl, setPreviewUrl] = useState("https://imagedelivery.net/D2Yu9GcuKDLfOUNdrm2hHQ/b686ebae-7ab0-40ec-9383-4c483dace800/public");
@@ -639,8 +622,7 @@ const Food = ({ store, menuDraft }) => {
       return (response.data.data.translations[0].translatedText)
       //setTranslatedText(response.data.data.translations[0].translatedText);
     } catch (error) {
-      console.error("Translation error:", error);
-      return null;
+      return ('Failed to translate text');
     }
   };
 
@@ -656,8 +638,7 @@ const Food = ({ store, menuDraft }) => {
       return (response.data.data.translations[0].translatedText)
       //setTranslatedText(response.data.data.translations[0].translatedText);
     } catch (error) {
-      console.error("Translation error:", error);
-      return null;
+      return ('Failed to translate text');
     }
   };
   /**scanner */
@@ -666,13 +647,12 @@ const Food = ({ store, menuDraft }) => {
   //Click on the image to change:
   //
   useEffect(() => {
-    const key = localStorage.getItem(store);
-    displayedKey.current = key;
-    // Keep the draft reference across a reload in case the pending save fails.
-    const dirty = hasMenuSave(user.uid, store) || !sameMenu(key, savedMenu(user.uid, store));
-    menuDraft.current = ready && dirty ? { uid: user.uid, store, key } : null;
+    menuDraft.current = null;
     syncData();
-    return () => { requestId.current = null; };
+    return () => {
+      request.current++;
+      latestMenu.current = null;
+    };
   }, []);
   const [ChangeCategoryName, setChangeCategoryName] = useState(false);
   const [globalModal, setGlobalModal] = useState(false);
@@ -684,7 +664,6 @@ const Food = ({ store, menuDraft }) => {
     // Use the categoryName state variable here
     console.log('New category name:', categoryName)
     console.log(SelectChangeCategoryName)
-
     const updatedData = foods.map((item) => {
       if (item.category === SelectChangeCategoryName) {
         return { ...item, category: categoryName };
@@ -824,32 +803,25 @@ const Food = ({ store, menuDraft }) => {
       </link>
       <div className="mr-1 flex justify-between mt-3">
         <div onClick={() => {
-          syncData(true);
+          syncData();
         }}
           className="mb-2 btn d-inline-flex btn-sm btn-neutral">
 
           <span>
             <i class="fa fa-refresh"></i> Refresh Data</span>
         </div>
-        <button type="button" disabled={!ready}
-          onClick={() => {
-            const changes = menuChanges(menuDraft.current);
-            if (changes) saveMenu(user.uid, changes);
-            else alert(pendingSave ? "Menu save pending." : "No menu changes to save.");
-          }}
-          className="mb-2 btn d-inline-flex btn-sm btn-primary">
+        <button type="button" disabled={!ready || saving} onClick={updateKey} className="mb-2 btn d-inline-flex btn-sm btn-primary">
           <span className="pe-2">
             <i class="bi bi-bookmarks"></i>
           </span>
           <span
           >
-            {"Save Changes"}
+            {saving ? "Saving…" : "Save Changes"}
           </span>
         </button>
       </div>
-      {pendingSave && <p role="status">Menu save pending. Sync will resume when connected.</p>}
-      {conflict && <p role="alert">Server menu changed. Copy your edits before using Refresh Data.</p>}
-      {!ready ? <p role="status">Loading menu… If it does not load, select Refresh Data.</p> : <>
+      {loadError && <p role="alert">Could not load the menu. Select Refresh Data to retry.</p>}
+      {!ready ? !loadError && <p role="status">Loading menu…</p> : <>
       <div className="mr-1 flex justify-between mt-1">
 
 
@@ -866,7 +838,7 @@ const Food = ({ store, menuDraft }) => {
         <div className="block">
           <Scanner
               reload={reload}
-              setFoods={setMenu}
+              getItems={() => latestMenu.current}
               store={store}
               t={t} // Pass translation function
               isButton={true} // Render as a button on large screens
@@ -1207,9 +1179,7 @@ const Food = ({ store, menuDraft }) => {
                           }
                           try {
                             const chineseTranslation = await translateToChinese(translatedText);
-                            if (!chineseTranslation) return;
-                            setNewItem(current => current.name === newItem.name && current.CHI === newItem.CHI
-                              ? { ...current, CHI: chineseTranslation } : current);
+                            setNewItem({ ...newItem, CHI: chineseTranslation });
                           } catch (error) {
                             console.error("Translation error:", error);
                           }
@@ -1236,9 +1206,7 @@ const Food = ({ store, menuDraft }) => {
                           }
                           try {
                             const EnglishTranslation = await translateToEnglish(translatedText);
-                            if (!EnglishTranslation) return;
-                            setNewItem(current => current.name === newItem.name && current.CHI === newItem.CHI
-                              ? { ...current, name: EnglishTranslation.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') } : current);
+                            setNewItem({ ...newItem, name: EnglishTranslation.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') });
                           } catch (error) {
                             console.error("Translation error:", error);
                           }
@@ -1893,8 +1861,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                   }
                   try {
                     const ChineseTranslation = await translateToChinese(translatedText);
-                    if (!ChineseTranslation) return;
-                    updateItem(item.id, { CHI: ChineseTranslation }, item)
+                    updateItem(item.id, { ...item, CHI: ChineseTranslation })
 
                   } catch (error) {
                     console.error("Translation error:", error);
@@ -1927,8 +1894,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                   }
                   try {
                     const EnglishTranslation = await translateToEnglish(translatedText);
-                    if (!EnglishTranslation) return;
-                    updateItem(item.id, { name: EnglishTranslation.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') }, item)
+                    updateItem(item.id, { ...item, name: EnglishTranslation.split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') })
 
                   } catch (error) {
                     console.error("Translation error:", error);

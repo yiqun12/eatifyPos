@@ -48,8 +48,6 @@ import files_icon from './files_icon.png';
 import calendar_logo from './calendar_logo.png';
 import store_icon from './store_icon.png';
 import Admin_food from '../components/admin_food'
-import { resumeMenuSaves } from './menuSync';
-import { isCurrentDraft, menuChanges, saveMenu } from './menuDraft';
 import IframeDesk from '../components/iframeDesk'
 import Test_Notification_Page from "../pages/Test_Notification_Page.js";
 import ItemSalesAnalytics from './ItemSalesAnalytics'; // 添加物品销量分析组件
@@ -1413,15 +1411,15 @@ const Account = () => {
 
     const [previousHash, setPreviousHash] = useState(window.location.hash);
     const menuDraft = useRef(null);
-    useEffect(() => user?.uid && resumeMenuSaves(user.uid), [user?.uid]);
     const [alertModal, setAlertModal] = useState(null);
 
     useEffect(() => {
         const handleHashChange = () => {
             const currentHash = window.location.hash;
             if (previousHash.split('?')[0] === '#book' && currentHash.split('?')[0] !== '#book') {
-                setAlertModal(menuChanges(menuDraft.current));
+                const draft = menuDraft.current;
                 menuDraft.current = null;
+                if (draft && JSON.stringify(draft.items) !== draft.original) setAlertModal(draft);
             }
 
             // Update the previous hash state
@@ -1436,6 +1434,19 @@ const Account = () => {
             window.removeEventListener('hashchange', handleHashChange);
         };
     }, [previousHash]);
+
+    const updateKey = async () => {
+        if (!alertModal || alertModal.uid !== user.uid) return;
+        setAlertModal(null);
+        try {
+            const ref = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", alertModal.store);
+            await updateDoc(ref, { key: JSON.stringify(alertModal.items) });
+            alert("Saved Successful");
+        } catch (error) {
+            setAlertModal(alertModal);
+            alert("Menu save failed. Please try again.");
+        }
+    };
 
     // for the hashtage # check in URL and then redirect to correct location
     useEffect(() => {
@@ -2829,10 +2840,7 @@ const Account = () => {
                                 justifyContent: 'space-between',
                             }}>
                                 <button
-                                    onClick={() => {
-                                        if (isCurrentDraft(alertModal)) localStorage.setItem(alertModal.store, alertModal.original);
-                                        setAlertModal(null);
-                                    }}
+                                    onClick={() => setAlertModal(null)}
                                     style={{
                                         background: '#f44336', // Red background for cancel
                                         color: 'white',
@@ -2847,7 +2855,7 @@ const Account = () => {
                                     Discard Changes
                                 </button>
                                 <button
-                                    onClick={() => { setAlertModal(null); saveMenu(user.uid, alertModal); }}
+                                    onClick={updateKey}
                                     style={{
                                         background: '#4CAF50', // Green background for confirm
                                         color: 'white',
