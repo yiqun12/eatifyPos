@@ -1414,15 +1414,18 @@ const Account = () => {
 
     const [previousHash, setPreviousHash] = useState(window.location.hash);
     const [alertModal, setAlertModal] = useState(false);
+    const menuDraft = useRef(null);
 
     useEffect(() => {
         const handleHashChange = () => {
             const currentHash = window.location.hash;
-            // On offline startup either cache key may be absent. The edit warning
-            // only uses the original stored values, not sorted copies of them.
-            if (previousHash.includes('#book') && currentHash !== '#book' &&
-                localStorage.getItem("Old_" + storeID) !== localStorage.getItem(storeID)) {
-                setAlertModal(true);
+            if (previousHash.includes('#book') && currentHash !== '#book') {
+                // Only an edit in this editor can trigger a save prompt.
+                const draft = menuDraft.current;
+                menuDraft.current = null;
+                if (draft && draft.key !== localStorage.getItem("Old_" + draft.store)) {
+                    setAlertModal(draft);
+                }
             }
 
             // Update the previous hash state
@@ -1439,16 +1442,15 @@ const Account = () => {
     }, [previousHash, storeID]);
 
     const updateKey = async () => {
-        console.log("updateKey");
-        // Reference to the specific document
-        const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID);
-
-        // Update the 'key' field to the value retrieved from localStorage
-        await updateDoc(docRef, {
-            key: localStorage.getItem(storeID)
-        });
+        const { store, uid, key } = alertModal;
+        if (uid !== user.uid || localStorage.getItem(store) !== key) {
+            alert("Menu changed. Refresh Data before saving.");
+            return;
+        }
+        const docRef = doc(db, "stripe_customers", uid, "TitleLogoNameContent", store);
+        await updateDoc(docRef, { key });
+        localStorage.setItem("Old_" + store, key);
         alert("Saved Successful");
-
     };
 
     // for the hashtage # check in URL and then redirect to correct location
@@ -2843,7 +2845,12 @@ const Account = () => {
                                 justifyContent: 'space-between',
                             }}>
                                 <button
-                                    onClick={() => { setAlertModal(false); localStorage.setItem(storeID, localStorage.getItem("Old_" + storeID)) }}
+                                    onClick={() => {
+                                        const { store, key } = alertModal;
+                                        const original = localStorage.getItem("Old_" + store);
+                                        if (original && localStorage.getItem(store) === key) localStorage.setItem(store, original);
+                                        setAlertModal(false);
+                                    }}
                                     style={{
                                         background: '#f44336', // Red background for cancel
                                         color: 'white',
@@ -3494,7 +3501,7 @@ const Account = () => {
 
                                                     {showSection === 'menu' ? <div>
 
-                                                        <Admin_food store={data.id} />
+                                                        <Admin_food key={data.id} store={data.id} menuDraft={menuDraft} />
                                                     </div> : <div></div>
                                                     }
                                                     <div style={{ display: showSection === 'qrCode' ? 'block' : 'none' }}>

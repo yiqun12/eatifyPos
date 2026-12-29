@@ -27,7 +27,19 @@ function convertToPinyin(text) {
   }).join('');
 }
 
-const Food = ({ store }) => {
+function parseMenu(key) {
+  const items = JSON.parse(key);
+  if (!Array.isArray(items) || items.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
+    throw new Error('Invalid menu');
+  }
+  return items;
+}
+
+function cacheMenu(key, value) {
+  if (localStorage.getItem(key) !== value) localStorage.setItem(key, value);
+}
+
+const Food = ({ store, menuDraft }) => {
   const initialGlobal = [
     { "type": "外卖", "price": 0, "typeCategory": "要求添加" },
     { "type": "加酱料", "price": 0, "typeCategory": "要求添加" },
@@ -298,12 +310,15 @@ const Food = ({ store }) => {
     console.log(selectedOptions)
   };
 
-  const [data, setData] = useState(JSON.parse(localStorage.getItem(store) || "[]"));
-
-  const [foods, setFoods] = useState(data);
-  if (!localStorage.getItem(store) || localStorage.getItem(store) === "") {
-    localStorage.setItem(store, "[]");
-  }
+  // A cached preview must never authorize a save before this load succeeds.
+  const [arr, setArr] = useState(() => {
+    try { return parseMenu(localStorage.getItem(store)); }
+    catch { return []; }
+  });
+  const [foods, setFoods] = useState(arr);
+  const request = useRef(0);
+  const [loadState, setLoadState] = useState('loading');
+  const ready = loadState === 'ready';
 
 
 
@@ -399,81 +414,47 @@ const Food = ({ store }) => {
         paddingRight: '0px',
         boxSizing: 'border-box',
       };
-  useEffect(() => {
-  }, [id]);
-
-  useEffect(() => {
-    // Get data from localStorage when component mounts
-    const storedData = JSON.parse(localStorage.getItem(store) || "[]");
-    setData(storedData);
-  }, [id]);
-
   const updateKey = async () => {
-    console.log("updateKey");
-    // Reference to the specific document
+    if (!ready) return;
+    const key = JSON.stringify(arr);
+    if (localStorage.getItem(store) !== key) {
+      alert("Menu changed. Refresh Data before saving.");
+      return;
+    }
     const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
-
-    // Update the 'key' field to the value retrieved from localStorage
-    await updateDoc(docRef, {
-      key: localStorage.getItem(store)
-    });
-    localStorage.setItem("Old_" + store, localStorage.getItem(store));
+    await updateDoc(docRef, { key });
+    cacheMenu("Old_" + store, key);
+    if (menuDraft?.current?.store === store && menuDraft.current.key === key) menuDraft.current = null;
     alert("Saved Successful");
-
   };
 
-
   const syncData = async () => {
-    console.log("sync data")
-
-    let sessionData;
-
-
+    const load = ++request.current;
+    setLoadState('loading');
     try {
-      // Get a reference to the specific document with ID equal to store
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
-
-      console.log("syncData1")
-      // Fetch the document
-      const docSnapshot = await getDoc(docRef);
-
-      if (docSnapshot.exists()) {
-        setGlobal(JSON.parse(docSnapshot.data().globalModification || '[]'));
-        // The document exists
-        sessionData = docSnapshot.data()?.key;
-        const { key, ...rest } = docSnapshot.data();
-        JSON.parse(localStorage.getItem(store) || "[]")
-        if (rest === undefined || rest === null) {
-          // If rest is undefined or null, do something else (e.g., set an empty array as the value)
-          localStorage.setItem("TitleLogoNameContent", JSON.stringify([]));
-        } else {
-          // If rest is not undefined or null, proceed with the original operations
-          localStorage.setItem("TitleLogoNameContent", JSON.stringify(rest));
-        }
-        if (sessionData === undefined || sessionData === null) {
-          // If rest is undefined or null, do something else (e.g., set an empty array as the value)
-          localStorage.setItem("Old_" + store, JSON.stringify([]));
-        } else {
-          // If rest is not undefined or null, proceed with the original operations
-          localStorage.setItem("Old_" + store, sessionData);
-        }
-
-        setArr(JSON.parse(sessionData));
-        setFoodTypes([...new Set(JSON.parse(sessionData).map(item => item.category))])
-        setData(JSON.parse(sessionData)); // Update state
-        setFoods(JSON.parse(sessionData))
-        saveId(Math.random());
-        //setArr(JSON.parse(sessionData));
-        setFoodTypes([...new Set(JSON.parse(sessionData).map(item => item.category))])
-
-      } else {
-        console.log("No document found with the given ID.");
-      }
+      const snapshot = await getDoc(docRef);
+      if (load !== request.current) return;
+      if (!snapshot.exists()) throw new Error('Menu document missing');
+      const { key, ...rest } = snapshot.data();
+      const items = parseMenu(key);
+      const value = JSON.stringify(items);
+      setGlobal(JSON.parse(rest.globalModification || '[]'));
+      cacheMenu("TitleLogoNameContent", JSON.stringify(rest));
+      cacheMenu(store, value);
+      cacheMenu("Old_" + store, value);
+      if (menuDraft) menuDraft.current = null;
+      setArr(items);
+      setFoods(items);
+      setFoodTypes([...new Set(items.map(item => item.category))]);
+      saveId(Math.random());
+      setLoadState('ready');
     } catch (error) {
+      if (load !== request.current) return;
+      setLoadState('error');
       console.error("Error fetching the document:", error);
     }
-    console.log("syncData1")
-  }
+  };
 
 
   // timesClicked is an object that stores the number of times a item is clicked
@@ -501,8 +482,7 @@ const Food = ({ store }) => {
   }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
   //const foodTypes = ['burger', 'pizza', 'salad', 'chicken'];
   //      <b style={{fontSize:"20px",color: 'red'}}>ATTENTION: YOU ARE IN ADMIN MODE!</b>
-  const [foodTypes, setFoodTypes] = useState([...new Set(JSON.parse(localStorage.getItem(store) || "[]").map(item => item.category))]);
-  const [foodTypesCHI, setFoodTypesCHI] = useState([...new Set(JSON.parse(localStorage.getItem(store) || "[]").map(item => item.categoryCHI))]);
+  const [foodTypes, setFoodTypes] = useState(() => [...new Set(arr.map(item => item.category))]);
 
   const [expandDetails, setExpandDetails] = useState(false);
   const [expandOptions, setExpandOptions] = useState(false);
@@ -513,7 +493,7 @@ const Food = ({ store }) => {
   }
   const deleteFood_array = async (id) => {
     console.log(id)
-    let updatedArr = deleteById(JSON.parse(localStorage.getItem(store) || "[]"), id)
+    let updatedArr = deleteById(arr, id)
 
     reload(updatedArr)
 
@@ -532,7 +512,6 @@ const Food = ({ store }) => {
   });
 
 
-  const [arr, setArr] = useState(JSON.parse(localStorage.getItem(store) || "[]"));
 
   const handleInputChange = (event) => {
     const { name, value } = event.target;
@@ -604,11 +583,12 @@ const Food = ({ store }) => {
   };
 
   function reload(updatedArr) {
+    if (!ready) return;
+    const key = JSON.stringify(updatedArr);
+    cacheMenu(store, key);
+    if (menuDraft) menuDraft.current = { store, uid: user.uid, key };
     setArr(updatedArr);
-    setData(updatedArr); // Update state
-    setFoods(updatedArr)
-
-    localStorage.setItem(store, JSON.stringify(updatedArr))
+    setFoods(updatedArr);
     saveId(Math.random());
     setFoodTypes([...new Set(updatedArr.map(item => item.category))])
   }
@@ -686,9 +666,9 @@ const Food = ({ store }) => {
   //Click on the image to change:
   //
   useEffect(() => {
-    //console.log("hellooooooooooooooooooooo")
     syncData();
-  }, []);
+    return () => { request.current++; };
+  }, [store, user.uid]);
   const [ChangeCategoryName, setChangeCategoryName] = useState(false);
   const [globalModal, setGlobalModal] = useState(false);
   const [SelectChangeCategoryName, setSelectChangeCategoryName] = useState('');
@@ -699,9 +679,7 @@ const Food = ({ store }) => {
     // Use the categoryName state variable here
     console.log('New category name:', categoryName)
     console.log(SelectChangeCategoryName)
-    console.log(JSON.parse(localStorage.getItem(store)))
-
-    const updatedData = JSON.parse(localStorage.getItem(store)).map((item) => {
+    const updatedData = arr.map((item) => {
       if (item.category === SelectChangeCategoryName) {
         return { ...item, category: categoryName };
       }
@@ -847,7 +825,7 @@ const Food = ({ store }) => {
           <span>
             <i class="fa fa-refresh"></i> Refresh Data</span>
         </div>
-        <div onClick={updateKey} className="mb-2 btn d-inline-flex btn-sm btn-primary">
+        <button type="button" disabled={!ready} onClick={updateKey} className="mb-2 btn d-inline-flex btn-sm btn-primary">
           <span className="pe-2">
             <i class="bi bi-bookmarks"></i>
           </span>
@@ -855,8 +833,12 @@ const Food = ({ store }) => {
           >
             {"Save Changes"}
           </span>
-        </div>
+        </button>
       </div>
+      {!ready && <div role="status">{loadState === 'error'
+        ? 'Menu unavailable. Please retry with Refresh Data.'
+        : 'Loading menu…'}</div>}
+      <div inert={ready ? undefined : ""}>
       <div className="mr-1 flex justify-between mt-1">
 
 
@@ -996,7 +978,7 @@ const Food = ({ store }) => {
           </div>
         </div>
       )}
-
+      </div>
       <div className='m-auto '>
         <div className='hstack gap-2  mt-2'>
           <form className="w-full w-lg-full">
@@ -1155,7 +1137,7 @@ const Food = ({ store }) => {
 
 
           {/* diplay food */}
-          <div style={containerStyle}>
+          <div style={containerStyle} inert={ready ? undefined : ""}>
             <div style={itemStyle}>
 
 
@@ -1530,7 +1512,6 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
   const [showAdjustion, setShowAdjustion] = useState(false);
 
   const {
-    attributes,
     currentAttribute,
     setCurrentAttribute,
     currentVariation,
@@ -1540,28 +1521,9 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
     deleteVariation,
     deleteAttribute,
     toggleMultiSelect,
-    resetAttributes, // Add this function from the hook
-  } = useDynamicAttributes();
-
-  useEffect(() => {
-    //console.log('Attributes updated:', item);
-    updateItem(item.id, { ...item, attributesArr: attributes })
-  }, [attributes]); // Add attributes as a dependency
-
-  const transformJsonToInitialState = (jsonObject) => {
-    const initialState = {};
-
-    for (const attributeName in jsonObject) {
-      if (jsonObject.hasOwnProperty(attributeName)) {
-        initialState[attributeName] = {
-          isSingleSelected: jsonObject[attributeName].isSingleSelected,
-          variations: jsonObject[attributeName].variations
-        };
-      }
-    }
-
-    return initialState;
-  };
+  } = useDynamicAttributes(item.attributesArr, attributesArr => {
+    updateItem(item.id, { attributesArr });
+  });
 
 
   /**
@@ -2196,7 +2158,6 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                     if (!expandOptions) {
                       setExpandOptions(true);
                     } else {
-                      resetAttributes(transformJsonToInitialState(item.attributesArr));// init
                       addOrUpdateAttributeVariation();
                     }
                   }}
@@ -2208,7 +2169,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                 </a>
               </div>
 
-              {Object.entries(item.attributesArr).map(([attributeName, attributeDetails]) => (
+              {Object.entries(item.attributesArr || {}).map(([attributeName, attributeDetails]) => (
                 <div key={attributeName}>
                   <p className="mb-1">
                     <span onClick={() => setCurrentAttribute(attributeName)} className='text-black' style={{ cursor: "pointer", display: "inline-block" }}>
