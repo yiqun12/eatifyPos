@@ -1,3 +1,4 @@
+import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { useUserContext } from "../context/userContext";
@@ -100,11 +101,11 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
     createPaymentButton.className = "loading";
     createPaymentButton.disabled = true;
     setIsPaymentClick(true);
-    console.log(localStorage.getItem(storeID + "-" + selectedTable) !== null ? localStorage.getItem(storeID + "-" + selectedTable) : "[]");
+    console.log(readCart(storeID + "-" + selectedTable) !== null ? readCart(storeID + "-" + selectedTable) : "[]");
 
     try {
       let amount = Math.round(chargeAmount * 100);
-      const paymentIntent = await createPaymentIntent(amount, localStorage.getItem(storeID + "-" + selectedTable) !== null ? localStorage.getItem(storeID + "-" + selectedTable) : "[]");
+      const paymentIntent = await createPaymentIntent(amount, readCart(storeID + "-" + selectedTable) !== null ? readCart(storeID + "-" + selectedTable) : "[]");
       console.log("payment intent: ", paymentIntent);
       paymentIntentId = paymentIntent["id"];
       //const reader = await processPayment(amount);
@@ -246,7 +247,7 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const docData = { product: product, date: date };
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "Table", table_name);
-      await setDoc(docRef, docData);
+      await writeCart(table_name, docRef, docData, setDoc);
 
     } catch (error) {
       console.error("Error adding document: ", error);
