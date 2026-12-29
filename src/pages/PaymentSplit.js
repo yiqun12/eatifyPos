@@ -1,3 +1,4 @@
+import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { useUserContext } from "../context/userContext";
@@ -103,7 +104,7 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
     createPaymentButton.className = "loading";
     createPaymentButton.disabled = true;
     setIsPaymentClick(true);
-    console.log(localStorage.getItem(storeID + "-" + selectedTable) !== null ? localStorage.getItem(storeID + "-" + selectedTable) : "[]");
+    console.log(readCart(storeID + "-" + selectedTable) !== null ? readCart(storeID + "-" + selectedTable) : "[]");
 
     try {
       let amount = Math.round(chargeAmount * 100);
@@ -195,13 +196,13 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
 
         setIsPaidArray((prev) => {
           const updatedArray = [...prev, containerId];
+          const currentProducts = JSON.parse(readCart(`${storeID}-${selectedTable}`) || "[]");
           if (Number(localStorage.getItem("splitSubtotalCurrentPrice")) == Number(localStorage.getItem("splitSubtotalTotalPrice"))) {
             console.log("✅ All groups are paid!");
             SetTableInfo(storeID + "-" + selectedTable, "[]")
             SetTableIsSent(storeID + "-" + selectedTable + "-isSent", "[]")
           }
           // 清理所有开台商品的计时信息
-          const currentProducts = JSON.parse(localStorage.getItem(`${storeID}-${selectedTable}`) || "[]");
           currentProducts.forEach(product => {
             if (product.isTableItem && product.id && product.count) {
               const itemSpecificKeyPrefix = `${storeID}-${product.id}-${product.count}`;
@@ -233,7 +234,7 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const docData = { product: product, date: date };
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "Table", table_name);
-      await setDoc(docRef, docData);
+      await writeCart(table_name, docRef, docData, setDoc);
 
     } catch (error) {
       setError("There was an error with processPayment:", error.message);
