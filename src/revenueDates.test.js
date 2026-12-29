@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { businessToday, revenueDayKey, revenueWindow, OPEN_TIME } from './revenueDates';
+import { isMonthRange, businessToday, revenueDayKey, revenueWindow, OPEN_TIME } from './revenueDates';
 import { format } from 'date-fns';
 
 const LA = 'America/Los_Angeles';
@@ -56,4 +56,15 @@ test.each([
         .reduce((sum, [, amount]) => sum + amount, 0);
     expect(total(revenueWindow(start, end, '10-00', '10-00', LA))).toBe(oldTotal);
     expect(total(window)).toBe(expected);
+});
+
+test.each([
+    [day(2024, 2, 1), day(2024, 3, 1), true],
+    [day(2026, 12, 1), day(2027, 1, 1), true],
+    [day(2026, 1, 1), null, false],
+    [day(2026, 1, 1), day(2026, 4, 1), false],
+    [day(2026, 12, 1), day(2026, 12, 2), false],
+    [day(2026, 12, 2), day(2027, 1, 1), false],
+])('recognizes full month ranges from %s to %s', (start, end, expected) => {
+    expect(isMonthRange(start, end)).toBe(expected);
 });

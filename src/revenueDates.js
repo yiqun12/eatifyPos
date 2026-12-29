@@ -50,3 +50,9 @@ export function watchBusinessDay(zone, update) {
         document.removeEventListener('visibilitychange', check);
     };
 }
+
+// Includes an equivalent range selected manually, but not quarterly reports.
+export function isMonthRange(start, end) {
+    return !!end && start.getDate() === 1 && end.getDate() === 1 &&
+        (end.getFullYear() - start.getFullYear()) * 12 + end.getMonth() - start.getMonth() === 1;
+}

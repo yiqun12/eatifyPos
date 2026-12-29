@@ -64,7 +64,7 @@ import { ReactComponent as Menu_icon } from './menu_icon.svg';
 import file_icon from './file_icon.png';
 import styled from '@emotion/styled';
 import { parseDateUTC } from '../comonFunctions';
-import { OPEN_TIME, businessToday, revenueDayKey, revenueWindow, watchBusinessDay } from '../revenueDates';
+import { OPEN_TIME, businessToday, isMonthRange, revenueDayKey, revenueWindow, watchBusinessDay } from '../revenueDates';
 import { el } from 'date-fns/locale';
 import e from 'cors';
 import { json } from 'react-router-dom';
@@ -268,6 +268,8 @@ const Account = () => {
         { input: "Canceled", output: "取消送厨" },
         { input: "Sales Analytics", output: "销量分析" },
         { input: "Daily Revenue", output: "每日收入" },
+        { input: "Monthly reports require an internet connection.", output: "离线时无法查看月报，请联网后再试。" },
+        { input: "Waiting for monthly sales to sync…", output: "正在等待月报数据同步…" },
         { input: "Show Chart", output: "显示折线图" },
         { input: "Hide Chart", output: "隐藏折线图" },
         { input: "No Business Data On Date Range", output: "所选日期范围内无营业数据" },
@@ -574,7 +576,35 @@ const Account = () => {
     const [isPickerOpenStartDay, setIsPickerOpenStartDay] = useState(false);
     const [isPickerOpenMonth, setIsPickerOpenMonth] = useState(false);
 
+    const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
+    const [monthPending, setMonthPending] = useState(false);
+    const canViewMonth = isOnline && browserOnline;
+    const isMonth = isMonthRange(startDate, endDate);
+    const monthBlocked = isMonth && !canViewMonth;
+
+    useEffect(() => {
+        const update = () => setBrowserOnline(navigator.onLine);
+        window.addEventListener('online', update);
+        window.addEventListener('offline', update);
+        return () => {
+            window.removeEventListener('online', update);
+            window.removeEventListener('offline', update);
+        };
+    }, []);
+
+    React.useLayoutEffect(() => {
+        if (!canViewMonth) setIsPickerOpenMonth(false);
+        if (monthBlocked) {
+            // Never relabel the last monthly totals as today's sales.
+            setOrders([]);
+            setCancelOrder([]);
+            setRevenueData([]);
+            showPeriod(null);
+        }
+    }, [canViewMonth, monthBlocked]);
+
     const showMonths = (year, firstMonth, count = 1) => {
+        if (count === 1 && !canViewMonth) return;
         showPeriod(new Date(year, firstMonth, 1), new Date(year, firstMonth + count, 1));
     };
     const showQuarter = value => {
@@ -659,8 +689,15 @@ const Account = () => {
         setOrders([]);
         setCancelOrder([]);
         setRevenueData([]);
-        if (!activeStoreTab || !user?.uid) return;
+        setMonthPending(isMonth);
+        if (!activeStoreTab || !user?.uid || monthBlocked) return;
         let active = true;
+
+        // Firestore can return a partial cache even after the browser reconnects.
+        // Listen for the server confirmation even if the documents are identical.
+        const listen = (source, receive) => isMonth
+            ? onSnapshot(source, { includeMetadataChanges: true }, receive)
+            : onSnapshot(source, receive);
 
         const paymentsQueryDelete = query(
             collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'DeletedSendToKitchen'),
@@ -668,8 +705,12 @@ const Account = () => {
             where('date', '<', until)
         );
 
-        const unsubscribeDelete = onSnapshot(paymentsQueryDelete, (snapshot) => {
+        const unsubscribeDelete = listen(paymentsQueryDelete, (snapshot) => {
             if (!active) return;
+            if (isMonth && snapshot.metadata.fromCache) {
+                setCancelOrder([]);
+                return;
+            }
             const newData = snapshot.docs.map((doc) => ({
                 ...doc.data(),
                 id: doc.id,
@@ -696,8 +737,16 @@ const Account = () => {
         );
 
 
-        const unsubscribePayments = onSnapshot(paymentsQuery, (snapshot) => {
+        const unsubscribePayments = listen(paymentsQuery, (snapshot) => {
             if (!active) return;
+            if (isMonth) {
+                setMonthPending(snapshot.metadata.fromCache);
+                if (snapshot.metadata.fromCache) {
+                    setOrders([]);
+                    setRevenueData([]);
+                    return;
+                }
+            }
             const newData = snapshot.docs.map(doc => ({
                 ...doc.data(),
                 intent_ID: doc.data().id,
@@ -778,7 +827,7 @@ const Account = () => {
             unsubscribeDelete();
             unsubscribePayments();
         };
-    }, [activeStoreTab, user?.uid, from, until, zone]);
+    }, [activeStoreTab, user?.uid, from, until, zone, isMonth, monthBlocked]);
 
 
     useEffect(() => {
@@ -3869,9 +3918,10 @@ const Account = () => {
                                                                         </div>
 
                                                                     </div>
-                                                                    <div style={{ fontWeight: 'bold' }}>Select Specific Month</div>
+                                                                    {canViewMonth ? <div style={{ fontWeight: 'bold' }}>Select Specific Month</div> :
+                                                                            <div role="status">{fanyi('Monthly reports require an internet connection.')}</div>}
                                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                                                        <button className=" btn btn-sm mt-1 mb-1 mr-2 notranslate " style={{
+                                                                        {canViewMonth && <button className=" btn btn-sm mt-1 mb-1 mr-2 notranslate " style={{
                                                                             border: '1px solid #ccc',
                                                                             display: 'inline-flex',
                                                                             alignItems: 'center',
@@ -3885,7 +3935,7 @@ const Account = () => {
                                                                             &nbsp;
                                                                             {startDate ? format(startDate, "MM/yyyy") : "Month Year"}
 
-                                                                        </button>
+                                                                        </button>}
                                                                         <span style={{ fontSize: '0.75rem', color: '#6c757d', display: 'flex', alignItems: 'center', gap: '4px' }}>
                                                                             <i className="bi bi-info-circle"></i>
                                                                             <span>{
@@ -3946,7 +3996,7 @@ const Account = () => {
 
                                                                             </div>
                                                                         )}
-                                                                        {isPickerOpenMonth && (
+                                                                        {canViewMonth && isPickerOpenMonth && (
                                                                             <div class="notranslate" style={{
                                                                                 position: 'absolute',
                                                                                 zIndex: 1000,
@@ -4305,7 +4355,7 @@ const Account = () => {
                                                                     </button>
                                                                 </div>
 
-                                                                <div className='flex'>
+                                                                {canViewMonth && <div className='flex'>
                                                                     <button
                                                                         onClick={() => showMonths(today.getFullYear(), today.getMonth())}
                                                                         className="btn btn-sm btn-dark d-flex align-items-center mx-1 mt-1 mb-2"
@@ -4331,7 +4381,7 @@ const Account = () => {
                                                                             }</span>
                                                                     </button>
 
-                                                                </div>
+                                                                </div>}
                                                             </div>
 
 
@@ -4349,7 +4399,9 @@ const Account = () => {
                                                                         <svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 16 16"><path fill="currentColor" d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z" /></svg>
                                                                     </button>
                                                                 </div>
-                                                                {sortedData.length > 0 ? (
+                                                                {isMonth && monthPending ? (
+                                                                        <div role="status">{fanyi('Waiting for monthly sales to sync…')}</div>
+                                                                    ) : sortedData.length > 0 ? (
                                                                     <LineChart className="chart" width={chartWidth} height={250} data={sortedData}>
                                                                         <CartesianGrid strokeDasharray="3 3" />
                                                                         <XAxis dataKey="date" />
