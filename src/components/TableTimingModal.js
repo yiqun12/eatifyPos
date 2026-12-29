@@ -17,11 +17,15 @@ export const BILLING_RULES = {
 
 // Exportable utility function for price calculation
 export function customTimerConfig(timer) {
+  const values = [timer?.customFirstBlockDuration, timer?.customInitialSegmentMinutes,
+    timer?.customSubsequentSegmentMinutes];
+  if (!values.every(value => typeof value === 'number' ||
+      (typeof value === 'string' && /^\d+$/.test(value.trim())))) return null;
   const firstBlockDuration = Number(timer.customFirstBlockDuration);
   const initialSegmentMinutes = Number(timer.customInitialSegmentMinutes);
   const subsequentSegmentMinutes = Number(timer.customSubsequentSegmentMinutes);
   if (![30, 60].includes(firstBlockDuration) ||
-      ![initialSegmentMinutes, subsequentSegmentMinutes].every(n => Number.isInteger(n) && n > 0)) {
+      ![initialSegmentMinutes, subsequentSegmentMinutes].every(n => Number.isSafeInteger(n) && n > 0)) {
     return null;
   }
   return { firstBlockDuration, initialSegmentMinutes, subsequentSegmentMinutes };

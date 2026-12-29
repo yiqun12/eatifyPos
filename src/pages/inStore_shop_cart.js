@@ -1,3 +1,4 @@
+import { groupAndSumItems } from '../cartLine';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react'
 import { useState, useRef, useCallback } from 'react';
@@ -1548,28 +1549,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const resetDndTest = () => {
     setDndTestKey(prevKey => prevKey + 1); // increment key to force re-render
   };
-  function groupAndSumItems(items) {
-    const groupedItems = {};
-    items.reverse();
-    items.forEach(item => {
-      // Create a unique key based on id and JSON stringified attributes
-      const key = `${item.id}-${JSON.stringify(item.attributeSelected)}`;
-
-      if (!groupedItems[key]) {
-        // If this is the first item of its kind, clone it (to avoid modifying the original item)
-        groupedItems[key] = { ...item };
-      } else {
-        // If this item already exists, sum up the quantity and itemTotalPrice
-        groupedItems[key].quantity += item.quantity;
-        groupedItems[key].itemTotalPrice = Math.round((groupedItems[key].itemTotalPrice + item.itemTotalPrice) * 100) / 100;
-        // The count remains from the first item
-      }
-    });
-
-    // Convert the grouped items object back to an array
-    return Object.values(groupedItems).reverse();
-  }
-
   const mergeProduct = async (table_name) => {
     ///combine toble
 
