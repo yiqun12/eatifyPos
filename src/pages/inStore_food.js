@@ -1,3 +1,4 @@
+import { writeCart, readCart, cacheCart } from "../cartRevision";
 import React, { useState, useEffect, useRef } from 'react'
 //import { data } from '../data/data.js'
 import { motion, AnimatePresence } from "framer-motion"
@@ -135,7 +136,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     const cartKey = `${store}-${targetTable}`;
     console.log(`[Food.js] handleTableEnd received. Target Table: ${targetTable}, Cart Key: ${cartKey}, Item ID: ${tableItem.id}, Item Count: ${tableItem.count}, Final Price: ${finalPrice}`);
 
-    let products = JSON.parse(localStorage.getItem(cartKey));
+    let products = JSON.parse(readCart(cartKey));
     if (products && products.length > 0) {
       const productIndex = products.findIndex(product =>
         product.id === tableItem.id &&
@@ -177,7 +178,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       const docData = { product: product, date: date };
 
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", table_name);
-      await setDoc(docRef, docData);
+      await writeCart(table_name, docRef, docData, setDoc);
       //localStorage.setItem(table_name, product)
 
     } catch (error) {
@@ -251,7 +252,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       }
     }
     const newTotalPrice = TotalAttributePrice(updatedSelectedAttributes, selectedFoodItem.attributesArr);
-    const products = JSON.parse(localStorage.getItem(store + "-" + selectedTable));
+    const products = JSON.parse(readCart(store + "-" + selectedTable));
     const product = products.find((product) => product.id === id && product.count === count);
 
     if (Math.round(100 * ((parseFloat(newTotalPrice) + parseFloat(product.subtotal)) * parseFloat(product.quantity))) / 100 >= 0) {
@@ -527,7 +528,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
       // Key for checking if item is still in the cart (uses tableName for cart key)
       const cartKeyForTableValidation = `${store}-${tableName}`;
-      const currentCartString = localStorage.getItem(cartKeyForTableValidation);
+      const currentCartString = readCart(cartKeyForTableValidation);
       const currentCart = JSON.parse(currentCartString || "[]");
       const itemStillInCart = currentCart.find(p => p.id === itemId && p.count === itemCount && p.isTableItem);
 
@@ -641,7 +642,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
   }, [products]);
 
   const displayAllProductInfo = () => {
-    return JSON.parse(localStorage.getItem(store + "-" + selectedTable));
+    return JSON.parse(readCart(store + "-" + selectedTable));
   };
 
   /**dorp food */
@@ -755,18 +756,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
   const { user, user_loading } = useUserContext();
   const addSpecialFood = (id, name, subtotal, image, attributeSelected, count, CHI, item, availability, attributesArr, quant, isTableItem = false, tableRemarks = '', originalTotal) => {
 
-    // Check if the array exists in local storage
-    if (localStorage.getItem(store + "-" + selectedTable) === null) {
-      // If it doesn't exist, set the value to an empty array
-      SetTableInfo(store + "-" + selectedTable, JSON.stringify([]))
-    }
-    if (!localStorage.getItem(store + "-" + selectedTable)) {
-      // If it doesn't exist, set the value to an empty array
-      SetTableInfo(store + "-" + selectedTable, JSON.stringify([]))
-    }
-    // Retrieve the array from local storage
-
-    let products = JSON.parse(localStorage.getItem(store + "-" + selectedTable));
+    let products = JSON.parse(readCart(store + "-" + selectedTable) || "[]");
 
     // Find the product with the matching id
     //let product = products.find((product) => product.id === id);
@@ -824,7 +814,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
 
   const deleteSpecialFood = (id, count, attributeSelected, isDelete) => {
-    let products = JSON.parse(localStorage.getItem(store + "-" + selectedTable));
+    let products = JSON.parse(readCart(store + "-" + selectedTable));
     if (products && products.length > 0) {
       // Find the index of the product with the given id
       //const productIndex = products.findIndex((item) => item.id === id);
@@ -868,7 +858,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
   };
   const searchSpeicalFoodQuantity = (id, count) => {
     // Retrieve the array from local storage
-    let products = JSON.parse(localStorage.getItem(store + "-" + selectedTable));
+    let products = JSON.parse(readCart(store + "-" + selectedTable));
     const product = products?.find((product) => product.id === id && product.count === count);
     // If the product is not found or the quantity is less than or equal to 0, return 0
     return product ? product.quantity : 0;
@@ -1082,7 +1072,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
   const hideModal = () => {
     setModalVisibility(false);
     handleRemoveAllCustomVariants();
-    SetTableInfo(store + "-" + selectedTable, JSON.stringify(groupAndSumItems(JSON.parse(localStorage.getItem(store + "-" + selectedTable)))))
+    SetTableInfo(store + "-" + selectedTable, JSON.stringify(groupAndSumItems(JSON.parse(readCart(store + "-" + selectedTable)))))
     saveId(Math.random)
     setRandomNum(null)
   }
@@ -1162,7 +1152,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
     // Assuming 'store', 'selectedTable', 'count', and 'updatedFoodItem' are your variables
     let storeKey = store + "-" + selectedTable;
-    let items = JSON.parse(localStorage.getItem(storeKey)); // Step 1 & 2
+    let items = JSON.parse(readCart(storeKey)); // Step 1 & 2
     console.log(items)
     console.log(updatedFoodItem.attributesArr)
     // Update the item with a specific 'count' ID
@@ -1173,7 +1163,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     });
 
     // Convert the updated array back to a JSON string and save it in local storage
-    localStorage.setItem(storeKey, JSON.stringify(items)); // Step 5 & 6
+    cacheCart(storeKey, JSON.stringify(items)); // Step 5 & 6
     //handleAttributeSelect(category, name, id, count, {}, true)
     //setSelectedFoodItem(updatedFoodItem);
     //setSelectedAttributes(updatedAttributes);
@@ -1242,7 +1232,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
     // Assuming 'store', 'selectedTable', 'count', and 'updatedFoodItem' are your variables
     let storeKey = store + "-" + selectedTable;
-    let items = JSON.parse(localStorage.getItem(storeKey)); // Step 1 & 2
+    let items = JSON.parse(readCart(storeKey)); // Step 1 & 2
     console.log(items)
     console.log(updatedFoodItem.attributesArr)
     // Update the item with a specific 'count' ID
@@ -1253,7 +1243,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     });
 
     // Convert the updated array back to a JSON string and save it in local storage
-    localStorage.setItem(storeKey, JSON.stringify(items)); // Step 5 & 6
+    cacheCart(storeKey, JSON.stringify(items)); // Step 5 & 6
     handleAttributeSelect('Customized Option', name, id, count, {}, true)
     setSelectedFoodItem(updatedFoodItem);
     setSelectedAttributes(updatedAttributes);
@@ -1548,9 +1538,9 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
                       function compareObjects(obj1, obj2) {
                         const sortedObj1 = sortObject(
-                          JSON.parse(localStorage.getItem(store + "-" + selectedTable)).find(product => product.count === selectedFoodItem.count).attributeSelected);
+                          JSON.parse(readCart(store + "-" + selectedTable)).find(product => product.count === selectedFoodItem.count).attributeSelected);
                         const sortedObj2 = sortObject(
-                          JSON.parse(localStorage.getItem(store + "-" + selectedTable)).find(product => product.count === count).attributeSelected);
+                          JSON.parse(readCart(store + "-" + selectedTable)).find(product => product.count === count).attributeSelected);
 
                         const serializedObj1 = JSON.stringify(sortedObj1);
                         const serializedObj2 = JSON.stringify(sortedObj2);
