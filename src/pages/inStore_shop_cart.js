@@ -934,6 +934,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     return Math.round(n * 100) / 100;
   }
   const CashCheckOut = async (extra, tax, total) => {
+    if (!cashAllowed) return;
 
     console.log("CashCheckOut")
     let extra_tip = 0
@@ -1292,6 +1293,13 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const [isChangeTableModal, setChangeTableModal] = useState(false);
 
   const [errorMessage, setErrorMessage] = useState("");
+  // A blank field is the existing exact-cash shortcut. Revalidate after any tip or discount.
+  const tendered = Number(inputValue);
+  const cashAllowed = inputValue === "" || (
+    /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(inputValue) &&
+    Number.isSafeInteger(Math.round(tendered * 100)) &&
+    Math.round(tendered * 100) >= Math.round(finalPrice * 100)
+  );
 
   // Add keypadProps state
   const [keypadProps, setKeypadProps] = useState({
@@ -1947,7 +1955,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               showCloseButton={true}
               numberPadValue={keypadProps.numberPadValue}
               onNumberPadChange={keypadProps.onNumberPadChange}
-              onNumberPadConfirm={keypadProps.onNumberPadConfirm}
+              onNumberPadConfirm={keypadProps.activeInputType === "main" ? calculateResult : keypadProps.onNumberPadConfirm}
               onQuickAmountClick={keypadProps.onQuickAmountClick}
               activeInputType={keypadProps.activeInputType}
               showOneHundred={true}
@@ -1975,9 +1983,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 >
                   {fanyi("Calculate Give Back Cash")}
                 </button>
-                {errorMessage && (
+                {(!cashAllowed || (inputValue === "" && errorMessage)) && (
                   <div className="text-red-500 font-semibold mt-2">
-                    {errorMessage}
+                    {cashAllowed ? errorMessage : "Enter a valid cash amount covering the total."}
                   </div>
                 )}
 
@@ -2044,7 +2052,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 )}
                 <p className="mt-1">{fanyi("Receivable Payment")}: <span className='notranslate'>${finalPrice}</span> </p>
 
-                {result !== null && (
+                {cashAllowed && result !== null && result === tendered && (
                   <div>
                     <p className="mt-1 mb-4 ">
                       {fanyi("Give Back Cash")}: <span className='notranslate'>${Math.round((result - finalPrice) * 100) / 100}</span>
@@ -2071,7 +2079,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 )}
 
                 <button
+                  disabled={!cashAllowed}
                   onClick={() => {
+                    if (!cashAllowed) return;
                     CashCheckOut(
                       extra,
                       stringTofixed((Math.round(100 * totalPrice * (Number(TaxRate) / 100)) / 100)),
