@@ -7,6 +7,7 @@ beforeEach(() => {
   global.localStorage = {
     getItem: key => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
   };
   global.crypto = require("crypto").webcrypto;
   global.window = { alert: jest.fn() };
@@ -67,4 +68,92 @@ test("a rejected write cannot roll back edits made during cache recovery", async
   finish({ exists: () => false });
   await expect(failed).rejects.toThrow("denied");
   expect(readCart("A")).toBe("[2]");
+});
+
+test("a report tab replaying an old edit cannot lower the next quantity", () => {
+  const editor = require("./cartRevision");
+  let reports;
+  jest.isolateModules(() => { reports = require("./cartRevision"); });
+  const writes = [];
+  const tap = () => {
+    const quantity = Number(editor.readCart("A") || 0) + 1;
+    editor.writeCart("A", "A", { product: String(quantity) }, (_, data) => {
+      writes.push(data);
+      return new Promise(() => {});
+    });
+  };
+  tap();
+  tap();
+  editor.applyCartSnapshot("A", writes[1]);
+  expect(reports.applyCartSnapshot("A", writes[0], true)).toBe(false);
+  expect(localStorage.getItem("A")).toBe("2");
+  localStorage.setItem("A", "1"); // Simulate an older client without the cross-tab check.
+  tap();
+  expect(writes.map(w => w.product)).toEqual(["1", "2", "3"]);
+  reports.applyCartSnapshot("A", writes[2]);
+  expect(reports.readCart("A")).toBe("3");
+});
+
+test("an accepted edit from another page replaces local edits, including a clear", async () => {
+  const { writeCart, readCart, applyCartSnapshot, cacheCart } = require("./cartRevision");
+  const send = jest.fn().mockResolvedValue(undefined);
+  await writeCart("A", "A", { product: "[1]" }, send);
+  cacheCart("A", "[2]");
+  expect(readCart("A")).toBe("[2]");
+  applyCartSnapshot("A", { product: "[]", posCartRevision: { writer: "second", seq: 1 } });
+  applyCartSnapshot("A", send.mock.calls[0][1]);
+  expect(readCart("A")).toBe("[]");
+  applyCartSnapshot("A", { product: "[4]" });
+  expect(readCart("A")).toBe("[4]");
+});
+
+test("removing the table discards the page's edit and its pending rollback", async () => {
+  const { writeCart, readCart, forgetCart } = require("./cartRevision");
+  let reject;
+  const pending = writeCart("A", "A", { product: "[1]" }, () => new Promise((_, no) => { reject = no; }));
+  forgetCart("A");
+  localStorage.setItem("A", "[2]");
+  reject(new Error("denied"));
+  await expect(pending).rejects.toThrow("denied");
+  expect(readCart("A")).toBe("[2]");
+});
+
+test("acknowledging an older write cannot clear a newer pending marker", async () => {
+  const { writeCart, applyCartSnapshot } = require("./cartRevision");
+  const sends = [];
+  const send = (_, data) => new Promise(resolve => sends.push({ data, resolve }));
+  const first = writeCart("A", "A", { product: "[1]" }, send);
+  const second = writeCart("A", "A", { product: "[2]" }, send);
+  sends[0].resolve();
+  await first;
+  expect(localStorage.getItem("posCartPending:A")).toBeTruthy();
+  applyCartSnapshot("A", sends[1].data);
+  sends[1].resolve();
+  await second;
+  expect(localStorage.getItem("posCartPending:A")).toBeNull();
+});
+
+test("a stale marker must not hide a server rollback or another writer", () => {
+  const { applyCartSnapshot, readCart } = require("./cartRevision");
+  localStorage.setItem("posCartPending:A", "page1:8");
+  const previous = { product: "[6]", posCartRevision: { writer: "page1", seq: 6 } };
+  expect(applyCartSnapshot("A", previous, true)).toBe(false);
+  expect(applyCartSnapshot("A", previous, false)).toBe(true);
+  expect(readCart("A")).toBe("[6]");
+  expect(applyCartSnapshot("A", { product: "[]", posCartRevision: { writer: "page2", seq: 1 } }, true)).toBe(true);
+  expect(readCart("A")).toBe("[]");
+});
+
+test("a pending editor reads the other page's newer edit during handoff", async () => {
+  const first = require("./cartRevision");
+  let second;
+  jest.isolateModules(() => { second = require("./cartRevision"); });
+  const send = () => new Promise(() => {});
+  first.writeCart("A", "A", { product: "[1]" }, send);
+  second.writeCart("A", "A", { product: "[1,2]" }, send);
+  expect(first.readCart("A")).toBe("[1,2]");
+  first.writeCart("A", "A", { product: "[1,2,3]" }, send);
+  expect(second.readCart("A")).toBe("[1,2,3]");
+  await second.writeCart("A", "A", { product: "[]" }, () => Promise.resolve());
+  expect(first.readCart("A")).toBe("[]");
 });

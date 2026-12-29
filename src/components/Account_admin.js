@@ -1,4 +1,4 @@
-import { applyCartSnapshot } from "../cartRevision";
+import { applyCartSnapshot, forgetCart } from "../cartRevision";
 //import Navbar from './Navbar'
 import 'bootstrap/dist/css/bootstrap.css';
 import React, { useState, useEffect, useRef } from 'react';
@@ -383,10 +383,12 @@ const Account = () => {
                         // Update the state with the new docId, ensuring uniqueness
                         setDocIds(prevDocIds => [...new Set([...prevDocIds, docId])]);
                     }
-                    applyCartSnapshot(doc.id, doc.data());
+                    // On reopen the first snapshot reflects what actually reached IndexedDB.
+                    // A pending marker left by a closed tab must not hide it.
+                    applyCartSnapshot(doc.id, doc.data(), change.type === "modified" && doc.metadata.hasPendingWrites);
                 } else if (change.type === "removed") {
                     setDocIds(prevDocIds => prevDocIds.filter(id => id !== docId));
-                    // localStorage.removeItem(doc.id);
+                    forgetCart(doc.id);
                 }
             });
 

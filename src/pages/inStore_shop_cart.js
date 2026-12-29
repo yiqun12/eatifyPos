@@ -465,65 +465,28 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   }, [products, width, tips, discount, extra]);
 
 
-  const handleDeleteClick = (productId, count) => {
-    // Assuming prevProducts is available in this scope, otherwise, you need to get it from your state
-    // Optional: Logging the product to be deleted
-    const productToDelete = products.find((product) => product.id === productId && product.count === count);
-    if (productToDelete) {
-      console.log('Product before deletion:', productToDelete);
+  const changeQuantity = (productId, count, delta) => {
+    // React may still be displaying the previous cart during a burst of clicks.
+    const key = store + "-" + selectedTable;
+    const cart = JSON.parse(readCart(key) || "[]");
+    const index = cart.findIndex(item => item.id === productId && item.count === count);
+    if (index < 0) return;
+
+    const item = cart[index];
+    if (delta === "delete" || (delta === -1 && item.quantity <= 1)) {
+      cart.splice(index, 1);
+    } else {
+      const quantity = Number(item.quantity) + delta;
+      if (!(item.quantity > 0) || !Number.isFinite(quantity)) return;
+      item.itemTotalPrice = Math.round(100 * item.itemTotalPrice / item.quantity * quantity) / 100;
+      item.quantity = quantity;
     }
-
-    // Filter out the product to be deleted
-    const updatedProducts = products.filter((product) => !(product.id === productId && product.count === count));
-
-    // Update the table information with the new set of products
-    SetTableInfo(store + "-" + selectedTable, JSON.stringify(updatedProducts));
+    SetTableInfo(key, JSON.stringify(cart));
   };
 
-  const handlePlusClick = (productId, targetCount) => {
-    // Assuming prevProducts is available in this scope, otherwise, you need to get it from your state
-    const updatedProducts = products.map((product) => {
-      if (product.id === productId && product.count === targetCount) {
-        const newQuantity = product.quantity + 1;
-        const newTotalPrice = Math.round(100 * product.itemTotalPrice / product.quantity * newQuantity) / 100;
-
-        return {
-          ...product,
-          quantity: newQuantity,
-          itemTotalPrice: newTotalPrice,
-        };
-      }
-      return product;
-    });
-
-    // Call SetTableInfo with updated information
-    SetTableInfo(store + "-" + selectedTable, JSON.stringify(updatedProducts));
-
-  };
-
-
-  const handleMinusClick = (productId, targetCount) => {
-    // Assuming prevProducts is available in this scope, otherwise, you need to get it from your state
-    const updatedProducts = products.map((product) => {
-      if (product.id === productId && product.count === targetCount) {
-        const newQuantity = Math.max(product.quantity - 1, 0);
-        const newTotalPrice = newQuantity > 0 ? Math.round(100 * product.itemTotalPrice / product.quantity * newQuantity) / 100 : 0;
-
-        return {
-          ...product,
-          quantity: newQuantity,
-          itemTotalPrice: newTotalPrice,
-        };
-      }
-      return product;
-    });
-
-    // Call SetTableInfo with updated information
-    SetTableInfo(store + "-" + selectedTable, JSON.stringify(updatedProducts));
-  };
-
-
-
+  const handleDeleteClick = (productId, count) => changeQuantity(productId, count, "delete");
+  const handlePlusClick = (productId, count) => changeQuantity(productId, count, 1);
+  const handleMinusClick = (productId, count) => changeQuantity(productId, count, -1);
 
   // for translations sake
   const t = useMemo(() => {
@@ -1827,11 +1790,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                         <div className="quantity-control flex-shrink-0">
                           <button className="minus-btn" type="button" name="button"
                             onClick={() => {
-                              if (product.quantity === 1) {
-                                handleDeleteClick(product.id, product.count);
-                              } else {
-                                handleMinusClick(product.id, product.count)
-                              }
+                              handleMinusClick(product.id, product.count);
                             }}>
                             <MinusSvg style={{ width: '12px', height: '12px' }} alt="" />
                           </button>
