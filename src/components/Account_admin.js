@@ -575,6 +575,7 @@ const Account = () => {
 
     const [isPickerOpenStartDay, setIsPickerOpenStartDay] = useState(false);
     const [isPickerOpenMonth, setIsPickerOpenMonth] = useState(false);
+    const [isItemAnalyticsModalOpen, setItemAnalyticsModalOpen] = useState(false);
 
     const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
     const [monthPending, setMonthPending] = useState(false);
@@ -596,6 +597,7 @@ const Account = () => {
         if (!canViewMonth) setIsPickerOpenMonth(false);
         if (monthBlocked) {
             // Never relabel the last monthly totals as today's sales.
+            setItemAnalyticsModalOpen(false);
             setOrders([]);
             setCancelOrder([]);
             setRevenueData([]);
@@ -1638,9 +1640,6 @@ const Account = () => {
     const [modalTotal, setModalTotal] = useState('');
     const [modalSubtotal, setModalSubtotal] = useState('');
 
-    // 添加物品销量分析模态框状态
-    const [isItemAnalyticsModalOpen, setItemAnalyticsModalOpen] = useState(false);
-
     const [isVisible, setIsVisible] = useState(!isMobile);
 
     const toggleVisibility = () => {
@@ -2274,6 +2273,9 @@ const Account = () => {
         checkPasswordStatus();
     }, [storeID, showSection, user?.uid]); // Rerun if store, section, or user changes
 
+    const renderItemAnalytics = () => isMonth && monthPending
+        ? <div role="status" className="p-6">{fanyi('Waiting for monthly sales to sync…')}</div>
+        : <ItemSalesAnalytics orders={paidOrders} dateRange={{ startDate, endDate }} />;
 
     return (
         <div>
@@ -4076,10 +4078,7 @@ const Account = () => {
                                                                                 </button>
                                                                             </div>
                                                                             <div className="h-[calc(95vh-80px)] overflow-auto">
-                                                                                <ItemSalesAnalytics
-                                                                                    orders={paidOrders}
-                                                                                    dateRange={{ startDate, endDate }}
-                                                                                />
+                                                                                {renderItemAnalytics()}
                                                                             </div>
                                                                         </div>
                                                                     </div>
@@ -4779,10 +4778,7 @@ const Account = () => {
 
                                                     {/* 添加物品销量分析section */}
                                                     {showSection === 'itemAnalytics' ? <div>
-                                                        <ItemSalesAnalytics
-                                                            orders={paidOrders}
-                                                            dateRange={{ startDate, endDate }}
-                                                        />
+                                                        {renderItemAnalytics()}
                                                     </div> : <div></div>
                                                     }
 
