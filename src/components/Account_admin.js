@@ -48,7 +48,7 @@ import barchar_logo from './file_barchar.png';
 import files_icon from './files_icon.png';
 import calendar_logo from './calendar_logo.png';
 import store_icon from './store_icon.png';
-import Admin_food from '../components/admin_food'
+import Admin_food, { hasMenuChanges, saveMenuDraft } from '../components/admin_food'
 import IframeDesk from '../components/iframeDesk'
 import Test_Notification_Page from "../pages/Test_Notification_Page.js";
 import ItemSalesAnalytics from './ItemSalesAnalytics'; // 添加物品销量分析组件
@@ -1414,15 +1414,18 @@ const Account = () => {
 
     const [previousHash, setPreviousHash] = useState(window.location.hash);
     const [alertModal, setAlertModal] = useState(false);
+    const menuDraft = useRef(null);
 
     useEffect(() => {
         const handleHashChange = () => {
             const currentHash = window.location.hash;
-            // On offline startup either cache key may be absent. The edit warning
-            // only uses the original stored values, not sorted copies of them.
-            if (previousHash.includes('#book') && currentHash !== '#book' &&
-                localStorage.getItem("Old_" + storeID) !== localStorage.getItem(storeID)) {
-                setAlertModal(true);
+            if (previousHash.includes('#book') && currentHash !== '#book') {
+                // Only an edit in this editor can trigger a save prompt.
+                const draft = menuDraft.current;
+                menuDraft.current = null;
+                if (draft && hasMenuChanges(draft)) {
+                    setAlertModal(draft);
+                }
             }
 
             // Update the previous hash state
@@ -1439,16 +1442,9 @@ const Account = () => {
     }, [previousHash, storeID]);
 
     const updateKey = async () => {
-        console.log("updateKey");
-        // Reference to the specific document
-        const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID);
-
-        // Update the 'key' field to the value retrieved from localStorage
-        await updateDoc(docRef, {
-            key: localStorage.getItem(storeID)
-        });
-        alert("Saved Successful");
-
+        if (await saveMenuDraft(alertModal, user.uid, () => setAlertModal(false))) {
+            alert("Saved Successful");
+        }
     };
 
     // for the hashtage # check in URL and then redirect to correct location
@@ -2843,7 +2839,12 @@ const Account = () => {
                                 justifyContent: 'space-between',
                             }}>
                                 <button
-                                    onClick={() => { setAlertModal(false); localStorage.setItem(storeID, localStorage.getItem("Old_" + storeID)) }}
+                                    onClick={() => {
+                                        const { store, key } = alertModal;
+                                        const original = alertModal.session.pending?.key ?? alertModal.session.confirmed;
+                                        if (original && localStorage.getItem(store) === key) localStorage.setItem(store, original);
+                                        setAlertModal(false);
+                                    }}
                                     style={{
                                         background: '#f44336', // Red background for cancel
                                         color: 'white',
@@ -2858,7 +2859,7 @@ const Account = () => {
                                     Discard Changes
                                 </button>
                                 <button
-                                    onClick={() => { setAlertModal(false); updateKey() }}
+                                    onClick={updateKey}
                                     style={{
                                         background: '#4CAF50', // Green background for confirm
                                         color: 'white',
@@ -3494,7 +3495,7 @@ const Account = () => {
 
                                                     {showSection === 'menu' ? <div>
 
-                                                        <Admin_food store={data.id} />
+                                                        <Admin_food key={data.id} store={data.id} menuDraft={menuDraft} />
                                                     </div> : <div></div>
                                                     }
                                                     <div style={{ display: showSection === 'qrCode' ? 'block' : 'none' }}>
