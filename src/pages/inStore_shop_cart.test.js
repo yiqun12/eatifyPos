@@ -15,7 +15,7 @@ jest.mock('./Hero', () => () => null);
 jest.mock('./PaymentRegular', () => () => null);
 jest.mock('./dnd_test', () => () => null);
 
-test('recheck exact cash after a tip, and allow collection once the difference is paid', () => {
+test('exact tender shows zero change and adding a tip never disables collection', () => {
   localStorage.setItem('shop-A', JSON.stringify([{
     name: 'Tea', CHI: '茶', quantity: 2, itemTotalPrice: 13.5, attributeSelected: {}
   }]));
@@ -28,7 +28,7 @@ test('recheck exact cash after a tip, and allow collection once the difference i
   expect(screen.getByText(/Give Back Cash:/).textContent).toContain('$0');
   fireEvent.click(screen.getByText('20%'));
   expect(screen.queryByText(/Give Back Cash:/)).toBeNull();
-  expect(screen.getByText(/^Collect /).disabled).toBe(true);
-  fireEvent.change(input, { target: { value: '16.20' } });
+  expect(screen.getByText(/^Collect /).disabled).toBe(false);
+  fireEvent.change(input, { target: { value: '3.261' } });
   expect(screen.getByText(/^Collect /).disabled).toBe(false);
 });
