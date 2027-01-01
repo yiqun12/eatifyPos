@@ -48,7 +48,7 @@ import barchar_logo from './file_barchar.png';
 import files_icon from './files_icon.png';
 import calendar_logo from './calendar_logo.png';
 import store_icon from './store_icon.png';
-import Admin_food from '../components/admin_food'
+import Admin_food, { hasMenuChanges, saveMenuDraft } from '../components/admin_food'
 import IframeDesk from '../components/iframeDesk'
 import Test_Notification_Page from "../pages/Test_Notification_Page.js";
 import ItemSalesAnalytics from './ItemSalesAnalytics'; // 添加物品销量分析组件
@@ -63,7 +63,8 @@ import { ReactComponent as Todo_icon } from './todo_icon.svg';
 import { ReactComponent as Menu_icon } from './menu_icon.svg';
 import file_icon from './file_icon.png';
 import styled from '@emotion/styled';
-import { format12Oclock, addOneDayAndFormat, convertDateFormat, parseDate, parseDateUTC, format5Oclock, getMonthStart5Oclock, getMonthEnd5Oclock } from '../comonFunctions';
+import { parseDateUTC } from '../comonFunctions';
+import { OPEN_TIME, businessToday, isMonthRange, revenueDayKey, revenueWindow, watchBusinessDay } from '../revenueDates';
 import { el } from 'date-fns/locale';
 import e from 'cors';
 import { json } from 'react-router-dom';
@@ -267,6 +268,8 @@ const Account = () => {
         { input: "Canceled", output: "取消送厨" },
         { input: "Sales Analytics", output: "销量分析" },
         { input: "Daily Revenue", output: "每日收入" },
+        { input: "Monthly reports require an internet connection.", output: "离线时无法查看月报，请联网后再试。" },
+        { input: "Waiting for monthly sales to sync…", output: "正在等待月报数据同步…" },
         { input: "Show Chart", output: "显示折线图" },
         { input: "Hide Chart", output: "隐藏折线图" },
         { input: "No Business Data On Date Range", output: "所选日期范围内无营业数据" },
@@ -533,13 +536,31 @@ const Account = () => {
     const [showSection, setShowSection] = useState('');
 
 
-    const [revenueData, setRevenueData] = useState([
-        { date: '1/1/1900', revenue: 1 }
-    ]);
-    const epochDate = parseDate(format12Oclock((new Date("2023-11-30T00:00:00")).toLocaleString("en-US", { timeZone: AmericanTimeZone })), AmericanTimeZone);
-    const [startDate, setStartDate] = useState(parseDate(format5Oclock((new Date(Date.now())).toLocaleString("en-US", { timeZone: AmericanTimeZone })), AmericanTimeZone));
+    const [revenueData, setRevenueData] = useState([]);
+    const [cancelOrder, setCancelOrder] = useState([]);
+    const zone = AmericanTimeZone || 'America/Los_Angeles';
+    const [today, setToday] = useState(() => businessToday(zone));
+    // A null selection follows today. Explicit ranges remain fixed across rollovers.
+    const [pinnedStart, setStartDate] = useState(null);
+    const startDate = pinnedStart || today;
     const [endDate, setEndDate] = useState(null);
-    const [cancelOrder, setCancelOrder] = useState(null);
+    const [selectedTime, setSelectedTime] = useState(OPEN_TIME);
+    const [currentTime, setCurrentTime] = useState(OPEN_TIME);
+
+    useEffect(() => watchBusinessDay(zone, day => {
+        setToday(prev => prev.getTime() === day.getTime() ? prev : day);
+    }), [zone]);
+
+    const { from, until } = React.useMemo(() =>
+        revenueWindow(startDate, endDate, selectedTime, currentTime, zone),
+        [startDate, endDate, selectedTime, currentTime, zone]);
+
+    const showPeriod = (start, end = null) => {
+        setStartDate(start);
+        setEndDate(end);
+        setSelectedTime(OPEN_TIME);
+        setCurrentTime(OPEN_TIME);
+    };
 
     useEffect(() => {
         // Ensure endDate is defined and startDate is before endDate
@@ -550,216 +571,63 @@ const Account = () => {
         }
     }, [startDate, endDate]); // Depend on both startDate and endDate
 
-    // useEffect(() => {
-    //   getMonthDates(((format12Oclock((new Date(Date.now())).toLocaleString("en-US", { timeZone: "America/Los_Angeles" })))))
-    // }, []);
     const [isPickerOpenEndDay, setIsPickerOpenEndDay] = useState(false);
 
     const [isPickerOpenStartDay, setIsPickerOpenStartDay] = useState(false);
     const [isPickerOpenMonth, setIsPickerOpenMonth] = useState(false);
+    const [isItemAnalyticsModalOpen, setItemAnalyticsModalOpen] = useState(false);
 
-    const getMonthDates = (inputDate) => {
-        function formatDate_(year, month, day) {
-            const date = new Date(year, month, day);
-            const formattedYear = date.getFullYear();
-            const formattedMonth = (date.getMonth() + 1).toString().padStart(2, '0');
-            const formattedDay = date.getDate().toString().padStart(2, '0');
-            const hours = '00';
-            const minutes = '00';
-            const seconds = '00';
-            // Parse the custom date format
-            const date_ = moment.tz(`${formattedYear}${formattedMonth}${formattedDay}${hours}${minutes}${seconds}`, "YYYYMMDDHHmmss", AmericanTimeZone);
+    const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
+    const [monthPending, setMonthPending] = useState(false);
+    const canViewMonth = isOnline && browserOnline;
+    const isMonth = isMonthRange(startDate, endDate);
+    const monthBlocked = isMonth && !canViewMonth;
 
-            // Format the date in the desired output
-            const losAngelesDate = date_.format('ddd MMM DD YYYY HH:mm:ss [GMT]Z (zz)');
-            // console.log(new Date(losAngelesDate))
-            return new Date(losAngelesDate);
+    useEffect(() => {
+        const update = () => setBrowserOnline(navigator.onLine);
+        window.addEventListener('online', update);
+        window.addEventListener('offline', update);
+        return () => {
+            window.removeEventListener('online', update);
+            window.removeEventListener('offline', update);
+        };
+    }, []);
+
+    React.useLayoutEffect(() => {
+        if (!canViewMonth) setIsPickerOpenMonth(false);
+        if (monthBlocked) {
+            // Never relabel the last monthly totals as today's sales.
+            setItemAnalyticsModalOpen(false);
+            setOrders([]);
+            setCancelOrder([]);
+            setRevenueData([]);
+            showPeriod(null);
         }
-        // Parse the input date string
-        const year = parseInt(inputDate.substring(0, 4), 10);
-        const month = parseInt(inputDate.substring(5, 7), 10) - 1; // Subtract 1 because months are 0-indexed in JavaScript Date
-        // console.log("getMonthDates")
-        // console.log(formatDate_(year, month, 1))
-        // console.log(formatDate_(year, month + 1, 0))
-        // console.log(year, month, 1)
+    }, [canViewMonth, monthBlocked]);
 
-        // Create a new date object for the first day of the month
-        const firstDayOfMonth = new Date(year, month, 1);
-
-        // Create a new date object for the last day of the month
-        const lastDayOfMonth = new Date(year, month + 1, 0);
-        //2024-01-31T05:00:00.000Z
-
-        setStartDate(formatDate_(year, month, 1).toISOString());
-        //console.log(firstDayOfMonth.toISOString())
-        setEndDate(formatDate_(year, month + 1, 0).toISOString());
-        //console.log(lastDayOfMonth.toISOString())
+    const showMonths = (year, firstMonth, count = 1) => {
+        if (count === 1 && !canViewMonth) return;
+        showPeriod(new Date(year, firstMonth, 1), new Date(year, firstMonth + count, 1));
     };
-
-    // New function: Use 5:00 AM as the month boundary
-    const getMonthDates5Oclock = (inputDate) => {
-        function formatDate5_(year, month, day) {
-            const date = new Date(year, month, day);
-            const formattedYear = date.getFullYear();
-            const formattedMonth = (date.getMonth() + 1).toString().padStart(2, '0');
-            const formattedDay = date.getDate().toString().padStart(2, '0');
-            const hours = '05'; // Set to 5:00 AM
-            const minutes = '00';
-            const seconds = '00';
-            // Parse the custom date format
-            const date_ = moment.tz(`${formattedYear}${formattedMonth}${formattedDay}${hours}${minutes}${seconds}`, "YYYYMMDDHHmmss", AmericanTimeZone);
-
-            // Format the date in the desired output
-            const losAngelesDate = date_.format('ddd MMM DD YYYY HH:mm:ss [GMT]Z (zz)');
-            return new Date(losAngelesDate);
-        }
-        // Parse the input date string
-        const year = parseInt(inputDate.substring(0, 4), 10);
-        const month = parseInt(inputDate.substring(5, 7), 10) - 1; // Subtract 1 because months are 0-indexed in JavaScript Date
-
-        // Set start date to 5:00 AM on the 1st of the month
-        setStartDate(formatDate5_(year, month, 1).toISOString());
-        
-        // Set end date to 5:00 AM on the 1st of next month
-        setEndDate(formatDate5_(year, month + 1, 1).toISOString());
+    const showQuarter = value => {
+        const year = today.getFullYear() - (value.startsWith('last') ? 1 : 0);
+        showMonths(year, 3 * (Number(value.slice(-1)) - 1), 3);
     };
-
-    const getSeason = (inputDate, quarter) => {
-        function formatDate_(year, month, day) {
-            const date = new Date(year, month, day);
-            const formattedYear = date.getFullYear();
-            const formattedMonth = (date.getMonth() + 1).toString().padStart(2, '0');
-            const formattedDay = date.getDate().toString().padStart(2, '0');
-            const hours = '00';
-            const minutes = '00';
-            const seconds = '00';
-            // Parse the custom date format
-            const date_ = moment.tz(`${formattedYear}${formattedMonth}${formattedDay}${hours}${minutes}${seconds}`, "YYYYMMDDHHmmss", AmericanTimeZone);
-
-            // Format the date in the desired output
-            const losAngelesDate = date_.format('ddd MMM DD YYYY HH:mm:ss [GMT]Z (zz)');
-            // console.log(new Date(losAngelesDate))
-            return new Date(losAngelesDate);
-        }
-        // Parse the input date string
-        const year = parseInt(inputDate.substring(0, 4), 10);
-        const month = parseInt(inputDate.substring(5, 7), 10) - 1; // Subtract 1 because months are 0-indexed in JavaScript Date
-
-        //2024-01-31T05:00:00.000Z
-        if (quarter === "Q1") {
-            setStartDate(formatDate_(year, 0, 1).toISOString());
-            setEndDate(formatDate_(year, 2, 31).toISOString());
-        } else if (quarter === "Q2") {
-            setStartDate(formatDate_(year, 3, 1).toISOString());
-            setEndDate(formatDate_(year, 5, 30).toISOString());
-        } else if (quarter === "Q3") {
-            setStartDate(formatDate_(year, 6, 1).toISOString());
-            setEndDate(formatDate_(year, 8, 30).toISOString());
-        } else if (quarter === "Q4") {
-            setStartDate(formatDate_(year, 9, 1).toISOString());
-            setEndDate(formatDate_(year, 11, 31).toISOString());
-        } else if (quarter === "lastQ1") {
-            setStartDate(formatDate_(year - 1, 0, 1).toISOString());
-            setEndDate(formatDate_(year - 1, 2, 31).toISOString());
-        } else if (quarter === "lastQ2") {
-            setStartDate(formatDate_(year - 1, 3, 1).toISOString());
-            setEndDate(formatDate_(year - 1, 5, 30).toISOString());
-        } else if (quarter === "lastQ3") {
-            setStartDate(formatDate_(year - 1, 6, 1).toISOString());
-            setEndDate(formatDate_(year - 1, 8, 30).toISOString());
-        } else if (quarter === "lastQ4") {
-            setStartDate(formatDate_(year - 1, 9, 1).toISOString());
-            setEndDate(formatDate_(year - 1, 11, 31).toISOString());
-        }
-
-
-        //console.log(lastDayOfMonth.toISOString())
-    };
-
-    // New function: Use 5:00 AM as the quarter boundary
-    const getSeason5Oclock = (inputDate, quarter) => {
-        function formatDate5_(year, month, day) {
-            const date = new Date(year, month, day);
-            const formattedYear = date.getFullYear();
-            const formattedMonth = (date.getMonth() + 1).toString().padStart(2, '0');
-            const formattedDay = date.getDate().toString().padStart(2, '0');
-            const hours = '05'; // Set to 5:00 AM
-            const minutes = '00';
-            const seconds = '00';
-            // Parse the custom date format
-            const date_ = moment.tz(`${formattedYear}${formattedMonth}${formattedDay}${hours}${minutes}${seconds}`, "YYYYMMDDHHmmss", AmericanTimeZone);
-
-            // Format the date in the desired output
-            const losAngelesDate = date_.format('ddd MMM DD YYYY HH:mm:ss [GMT]Z (zz)');
-            return new Date(losAngelesDate);
-        }
-        
-        // Helper function to get the first day after quarter ends (first day of next quarter)
-        function getQuarterEndDate(year, endMonth, endDay) {
-            const date = new Date(year, endMonth, endDay);
-            date.setDate(date.getDate() + 1); // Move to next day
-            return formatDate5_(date.getFullYear(), date.getMonth(), date.getDate());
-        }
-
-        // Parse the input date string
-        const year = parseInt(inputDate.substring(0, 4), 10);
-        const month = parseInt(inputDate.substring(5, 7), 10) - 1; // Subtract 1 because months are 0-indexed in JavaScript Date
-
-        // Set quarter start and end dates (both using 5:00 AM)
-        if (quarter === "Q1") {
-            setStartDate(formatDate5_(year, 0, 1).toISOString());
-            setEndDate(getQuarterEndDate(year, 2, 31).toISOString()); // April 1st 05:00
-        } else if (quarter === "Q2") {
-            setStartDate(formatDate5_(year, 3, 1).toISOString());
-            setEndDate(getQuarterEndDate(year, 5, 30).toISOString()); // July 1st 05:00
-        } else if (quarter === "Q3") {
-            setStartDate(formatDate5_(year, 6, 1).toISOString());
-            setEndDate(getQuarterEndDate(year, 8, 30).toISOString()); // October 1st 05:00
-        } else if (quarter === "Q4") {
-            setStartDate(formatDate5_(year, 9, 1).toISOString());
-            setEndDate(getQuarterEndDate(year, 11, 31).toISOString()); // Next year January 1st 05:00
-        } else if (quarter === "lastQ1") {
-            setStartDate(formatDate5_(year - 1, 0, 1).toISOString());
-            setEndDate(getQuarterEndDate(year - 1, 2, 31).toISOString());
-        } else if (quarter === "lastQ2") {
-            setStartDate(formatDate5_(year - 1, 3, 1).toISOString());
-            setEndDate(getQuarterEndDate(year - 1, 5, 30).toISOString());
-        } else if (quarter === "lastQ3") {
-            setStartDate(formatDate5_(year - 1, 6, 1).toISOString());
-            setEndDate(getQuarterEndDate(year - 1, 8, 30).toISOString());
-        } else if (quarter === "lastQ4") {
-            setStartDate(formatDate5_(year - 1, 9, 1).toISOString());
-            setEndDate(getQuarterEndDate(year - 1, 11, 31).toISOString());
-        }
-    };
-
 
     const wrapperRef = useRef(null);
 
     const handleChangeStartDay = (date) => {
-        setStartDate(date);
+        if (date) setStartDate(date);
     };
 
     const handleChangeEndDay = (date) => {
+        setStartDate(startDate);
         setEndDate(date);
     };
 
     const handleMonthChange = (date) => {
-        getMonthDates5Oclock(((format5Oclock((new Date(date.getFullYear(), date.getMonth(), 2)).toLocaleString("en-US", { timeZone: AmericanTimeZone })))))
+        if (date) showMonths(date.getFullYear(), date.getMonth());
     };
-
-    const formatDate = (date) => {
-        if (!date) return '';
-        return format(date, "yyyy-MM-dd'-00-00-00-00'");
-    };
-
-    const getOutput = () => {
-        const formattedStartDate = formatDate(startDate);
-        const formattedEndDate = endDate ? formatDate(addDays(endDate, 1)) : formatDate(addDays(startDate, 1));
-        //setEndDate(endDate ? addDays(endDate, 1) : addDays(startDate, 1))
-        return `from ${formattedStartDate} to ${formattedEndDate}`;
-    };
-
     // Click outside logic
     useEffect(() => {
         function handleClickOutside(event) {
@@ -775,26 +643,10 @@ const Account = () => {
         };
     }, [wrapperRef]);
 
-    const moment = require('moment');
+    // The context recreates saveId on every update. Keep it out of query dependencies.
+    const notifyCart = useRef(saveId);
+    useEffect(() => { notifyCart.current = saveId; }, [saveId]);
     const [storelist, setStorelist] = useState([]);
-    // console.log(orders)
-
-    function subtractHours(dateStr, hours) {
-        let parts = dateStr.split('-');
-        let date = new Date(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], parts[5]);
-        date.setHours(date.getHours() - hours);
-
-        return date.getFullYear() + '-' +
-            ('0' + (date.getMonth() + 1)).slice(-2) + '-' +
-            ('0' + date.getDate()).slice(-2) + '-' +
-            ('0' + date.getHours()).slice(-2) + '-' +
-            ('0' + date.getMinutes()).slice(-2) + '-' +
-            ('0' + date.getSeconds()).slice(-2) + '-00';
-    }
-
-
-    const [selectedTime, setSelectedTime] = useState("05-00"); // Default value as 05-00
-
     // Generate time options with a 30-minute interval
     const generateTimeOptions = () => {
         const times = [];
@@ -814,7 +666,6 @@ const Account = () => {
 
     const timeOptions = generateTimeOptions();
 
-    const [currentTime, setCurrentTime] = useState("05-00"); // Default value as 05-00
 
     // Generate an array of time strings with 30-minute intervals
     const createTimeOptions = () => {
@@ -836,19 +687,19 @@ const Account = () => {
     const timeIntervalOptions = createTimeOptions();
 
 
-    const fetchPostAll = () => {
-        if (activeStoreTab !== '') {
-            console.log(activeStoreTab)
-            console.log(user.uid)
-        } else {
-            return () => {};
-        }
-        const from = addTimeToDateTime(convertDateFormat(startDate), selectedTime);
-        const until = addTimeToDateTime(convertDateFormat(endDate || addDays(startDate, 1)), currentTime);
-        let active = true;
+    useEffect(() => {
         setOrders([]);
         setCancelOrder([]);
         setRevenueData([]);
+        setMonthPending(isMonth);
+        if (!activeStoreTab || !user?.uid || monthBlocked) return;
+        let active = true;
+
+        // Firestore can return a partial cache even after the browser reconnects.
+        // Listen for the server confirmation even if the documents are identical.
+        const listen = (source, receive) => isMonth
+            ? onSnapshot(source, { includeMetadataChanges: true }, receive)
+            : onSnapshot(source, receive);
 
         const paymentsQueryDelete = query(
             collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'DeletedSendToKitchen'),
@@ -856,8 +707,12 @@ const Account = () => {
             where('date', '<', until)
         );
 
-        const unsubscribeDelete = onSnapshot(paymentsQueryDelete, async (snapshot) => {
+        const unsubscribeDelete = listen(paymentsQueryDelete, (snapshot) => {
             if (!active) return;
+            if (isMonth && snapshot.metadata.fromCache) {
+                setCancelOrder([]);
+                return;
+            }
             const newData = snapshot.docs.map((doc) => ({
                 ...doc.data(),
                 id: doc.id,
@@ -866,77 +721,17 @@ const Account = () => {
                 total: Math.round(doc.data().data.reduce((acc, item) => acc + parseFloat(item.itemTotalPrice), 0) * 100) / 100
             }));
 
-            newData.sort(
-                (a, b) =>
-                    moment(b.date, "YYYY-MM-DD-HH-mm-ss-SS").valueOf() -
-                    moment(a.date, "YYYY-MM-DD-HH-mm-ss-SS").valueOf()
-            );
-            console.log("new added");
-
             const newItems = newData.map((item) => {
-                const formattedDate = parseDateUTC(item.date, AmericanTimeZone);
+                const formattedDate = parseDateUTC(item.date, zone);
                 return {
                     ...item,
-                    dateTime: item.date,
                     date: formattedDate,
+                    timestamp: item.date,
                     status: "Canceled"
                 };
             });
-            console.log("cancelOrder")
-            console.log(newItems)
             setCancelOrder(newItems)
-            //setOrders(newItems);
         });
-        function addTimeToDateTime(datetimeStr, timeStr) {
-
-            // Parse the datetime string
-            function parseCustomDateTime(input) {
-                const parts = input.split('-');
-                const year = parseInt(parts[0], 10);
-                const month = parseInt(parts[1], 10) - 1; // JavaScript months are 0-indexed
-                const day = parseInt(parts[2], 10);
-                const hours = parseInt(parts[3], 10);
-                const minutes = parseInt(parts[4], 10);
-                const seconds = parseInt(parts[5], 10);
-                return new Date(year, month, day, hours, minutes, seconds);
-            }
-
-            // Format the Date object into the custom datetime string
-            function formatCustomDateTime(date, timeStr) {
-                console.log("addTimeToDateTime")
-                console.log(timeStr === "23-59")
-
-                const year = date.getFullYear();
-                const month = (date.getMonth() + 1).toString().padStart(2, '0');
-                const day = date.getDate().toString().padStart(2, '0');
-                const hours = date.getHours().toString().padStart(2, '0');
-                const minutes = date.getMinutes().toString().padStart(2, '0');
-                const seconds = date.getSeconds().toString().padStart(2, '0');
-                if (timeStr === "23-59") {
-                    return `${year}-${month}-${day}-${hours}-${minutes}-59-99`;
-                }
-                return `${year}-${month}-${day}-${hours}-${minutes}-${seconds}-00`;
-            }
-
-            // Parse the time string
-            const timeParts = timeStr.split('-');
-            const additionalHours = parseInt(timeParts[0], 10);
-            const additionalMinutes = parseInt(timeParts[1], 10);
-
-            // Get the datetime object from the datetime string
-            const date = parseCustomDateTime(datetimeStr);
-
-            // Add the time from the time string
-            date.setHours(date.getHours() + additionalHours);
-            date.setMinutes(date.getMinutes() + additionalMinutes);
-
-            // Return the formatted new datetime string
-            return formatCustomDateTime(date, timeStr);
-        }
-
-        console.log("bbbbbbbbbbbbb")
-
-        // Construct query
         const paymentsQuery = query(
             collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'success_payment'),
             where('dateTime', '>=', from),
@@ -944,50 +739,27 @@ const Account = () => {
         );
 
 
-        console.log(addTimeToDateTime(convertDateFormat(endDate ? addDays(endDate, 0) : addDays(startDate, 1)), currentTime))
-        console.log(addTimeToDateTime(convertDateFormat(startDate), selectedTime))
-        const unsubscribePayments = onSnapshot(paymentsQuery, async (snapshot) => {
+        const unsubscribePayments = listen(paymentsQuery, (snapshot) => {
             if (!active) return;
-            console.log("new adde2");
+            if (isMonth) {
+                setMonthPending(snapshot.metadata.fromCache);
+                if (snapshot.metadata.fromCache) {
+                    setOrders([]);
+                    setRevenueData([]);
+                    return;
+                }
+            }
             const newData = snapshot.docs.map(doc => ({
                 ...doc.data(),
                 intent_ID: doc.data().id,
                 id: doc.id,
             }));
-            // console.log("new added");
-            // console.log(newData)
 
-            newData.sort((a, b) => moment(b.dateTime, "YYYY-MM-DD-HH-mm-ss-SS").valueOf() - moment(a.dateTime, "YYYY-MM-DD-HH-mm-ss-SS").valueOf());
-
+            newData.sort((a, b) => b.dateTime.localeCompare(a.dateTime));
             const newItems = [];
-
-
-
-            // const balancePromises = newData.map(async item => {
-            //   let balanceResult = null;
-            //   if (item.latest_charge !== "ch_none") {
-            //     balanceResult = await fetchSingleBalance(item.latest_charge, item.stripe_store_acct);
-            //   }
-            //   return { ...item, balanceResult };
-            // });
-
-            // const itemsWithBalances = await Promise.all(balancePromises);
-
-            // for (const item of itemsWithBalances) {
-            //   if (item.latest_charge !== "ch_none") {
-            //     console.log("FetchSingleBalance result:", item.balanceResult,
-            //       item.id, item.stripe_store_acct, item.dateTime,
-            //       item.latest_charge
-            //     );
-            //   }
-            // }
-
-
+            const dailyRevenue = {};
             newData.forEach(item => {
-                // console.log("sawsssssssss")
-                // console.log(item.dateTime)
-                const formattedDate = parseDateUTC(item.dateTime, AmericanTimeZone)
-                console.log(item.metadata)
+                const formattedDate = parseDateUTC(item.dateTime, zone)
                 if (item.id.length) if (item && item.id && item.id.length === 36) {
                     item.metadata.total = parseFloat(item.metadata.total) - item.metadata.service_fee
                     item.metadata.tip = 0
@@ -997,8 +769,8 @@ const Account = () => {
                 const newItem = {
                     id: item.id,
                     receiptData: item.receiptData,
-                    dateTime: item.dateTime,
                     date: formattedDate,
+                    timestamp: item.dateTime,
                     email: item.user_email,
                     dineMode: item.metadata.isDine,
                     status: item.powerBy,
@@ -1036,28 +808,12 @@ const Account = () => {
                         });
                     }
                     newItems.push(newItem);
+                    const day = revenueDayKey(item.dateTime, zone);
+                    dailyRevenue[day] = (dailyRevenue[day] ?? 0) + newItem.total;
                 }
             });
             setOrders(newItems);
-            console.log(123123123213)
-            console.log(newItems)
-            saveId(Math.random());
-            // console.log(cancelOrder)
-            const dailyRevenue = {};
-            newItems.forEach(receipt => {
-                const date = receipt.date.split(' ')[0];
-                const revenue = receipt.total;
-                // console.log(receipt)
-                // console.log(receipt.total)
-                // console.log(revenue)
-                if (dailyRevenue[date]) {
-                    dailyRevenue[date] += revenue;
-                } else {
-                    dailyRevenue[date] = revenue;
-                }
-                console.log(dailyRevenue[date])
-            });
-
+            notifyCart.current(Math.random());
             const dailyRevenueArray = Object.keys(dailyRevenue).map(date => ({
                 date: date,
                 revenue: Math.round(dailyRevenue[date] * 100) / 100
@@ -1073,14 +829,7 @@ const Account = () => {
             unsubscribeDelete();
             unsubscribePayments();
         };
-    };
-
-    useEffect(() => {
-        if (activeStoreTab === '') {
-            return undefined;
-        }
-        return fetchPostAll();
-    }, [activeStoreTab, endDate, startDate, currentTime, selectedTime])
+    }, [activeStoreTab, user?.uid, from, until, zone, isMonth, monthBlocked]);
 
 
     useEffect(() => {
@@ -1414,15 +1163,18 @@ const Account = () => {
 
     const [previousHash, setPreviousHash] = useState(window.location.hash);
     const [alertModal, setAlertModal] = useState(false);
+    const menuDraft = useRef(null);
 
     useEffect(() => {
         const handleHashChange = () => {
             const currentHash = window.location.hash;
-            // On offline startup either cache key may be absent. The edit warning
-            // only uses the original stored values, not sorted copies of them.
-            if (previousHash.includes('#book') && currentHash !== '#book' &&
-                localStorage.getItem("Old_" + storeID) !== localStorage.getItem(storeID)) {
-                setAlertModal(true);
+            if (previousHash.includes('#book') && currentHash !== '#book') {
+                // Only an edit in this editor can trigger a save prompt.
+                const draft = menuDraft.current;
+                menuDraft.current = null;
+                if (draft && hasMenuChanges(draft)) {
+                    setAlertModal(draft);
+                }
             }
 
             // Update the previous hash state
@@ -1439,16 +1191,9 @@ const Account = () => {
     }, [previousHash, storeID]);
 
     const updateKey = async () => {
-        console.log("updateKey");
-        // Reference to the specific document
-        const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID);
-
-        // Update the 'key' field to the value retrieved from localStorage
-        await updateDoc(docRef, {
-            key: localStorage.getItem(storeID)
-        });
-        alert("Saved Successful");
-
+        if (await saveMenuDraft(alertModal, user.uid, () => setAlertModal(false))) {
+            alert("Saved Successful");
+        }
     };
 
     // for the hashtage # check in URL and then redirect to correct location
@@ -1891,9 +1636,6 @@ const Account = () => {
     const [modalTotal, setModalTotal] = useState('');
     const [modalSubtotal, setModalSubtotal] = useState('');
 
-    // 添加物品销量分析模态框状态
-    const [isItemAnalyticsModalOpen, setItemAnalyticsModalOpen] = useState(false);
-
     const [isVisible, setIsVisible] = useState(!isMobile);
 
     const toggleVisibility = () => {
@@ -2292,19 +2034,21 @@ const Account = () => {
         return () => unsubscribe();
     }, [storeID]); // Dependencies for useEffect
     // Function to generate chunks of data
-    // Derive the visible page from the current snapshots, including an empty result.
     const [orderLimit, setOrderLimit] = useState(100);
-    const items = React.useMemo(() => {
-        const rows = orders.concat(cancelOrder || []).filter(order =>
-            order.status?.includes(order_status) && String(order.tableNum ?? "").includes(order_table));
-        return rows.sort((a, b) => b.dateTime.localeCompare(a.dateTime)).slice(0, orderLimit);
-    }, [orders, cancelOrder, order_status, order_table, orderLimit]);
+    const { paidOrders, displayedOrders } = React.useMemo(() => {
+        const matches = order =>
+            (!order_status || order.status === order_status) &&
+            (!order_table || String(order.tableNum ?? "") === order_table);
+        const paidOrders = orders.filter(matches);
+        const displayedOrders = paidOrders.concat(cancelOrder.filter(matches))
+            .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+        return { paidOrders, displayedOrders };
+    }, [orders, order_status, order_table, cancelOrder]);
 
-    useEffect(() => {
-        setOrderLimit(100);
-    }, [activeStoreTab, startDate, endDate, selectedTime, currentTime, order_status, order_table]);
-
-    const handleLoadMore = () => setOrderLimit(limit => limit + 100);
+    // Live snapshots must not collapse pages that the cashier has already loaded.
+    useEffect(() => setOrderLimit(100), [activeStoreTab, user?.uid, from, until, order_status, order_table]);
+    const items = displayedOrders.slice(0, orderLimit);
+    const handleLoadMore = () => setOrderLimit(n => n + 100);
 
     useEffect(() => {
         // Ensure the user is defined
@@ -2400,7 +2144,7 @@ const Account = () => {
         // Cleanup subscription on unmount
         return () => unsubscribe();
     }, [storeID]); // Dependencies for useEffect
-    let displayIndex = 1;
+    let displayIndex = paidOrders.length;
     const [selectedTableIframe, setSelectedTableIframe] = useState("null");
     const [isModalOpenIframe, setModalOpenIframe] = useState(false);
 
@@ -2525,6 +2269,9 @@ const Account = () => {
         checkPasswordStatus();
     }, [storeID, showSection, user?.uid]); // Rerun if store, section, or user changes
 
+    const renderItemAnalytics = () => isMonth && monthPending
+        ? <div role="status" className="p-6">{fanyi('Waiting for monthly sales to sync…')}</div>
+        : <ItemSalesAnalytics orders={paidOrders} dateRange={{ startDate, endDate }} />;
 
     return (
         <div>
@@ -2791,7 +2538,12 @@ const Account = () => {
                                 justifyContent: 'space-between',
                             }}>
                                 <button
-                                    onClick={() => { setAlertModal(false); localStorage.setItem(storeID, localStorage.getItem("Old_" + storeID)) }}
+                                    onClick={() => {
+                                        const { store, key } = alertModal;
+                                        const original = alertModal.session.pending?.key ?? alertModal.session.confirmed;
+                                        if (original && localStorage.getItem(store) === key) localStorage.setItem(store, original);
+                                        setAlertModal(false);
+                                    }}
                                     style={{
                                         background: '#f44336', // Red background for cancel
                                         color: 'white',
@@ -2806,7 +2558,7 @@ const Account = () => {
                                     Discard Changes
                                 </button>
                                 <button
-                                    onClick={() => { setAlertModal(false); updateKey() }}
+                                    onClick={updateKey}
                                     style={{
                                         background: '#4CAF50', // Green background for confirm
                                         color: 'white',
@@ -3442,7 +3194,7 @@ const Account = () => {
 
                                                     {showSection === 'menu' ? <div>
 
-                                                        <Admin_food store={data.id} />
+                                                        <Admin_food key={data.id} store={data.id} menuDraft={menuDraft} />
                                                     </div> : <div></div>
                                                     }
                                                     <div style={{ display: showSection === 'qrCode' ? 'block' : 'none' }}>
@@ -4069,16 +3821,6 @@ const Account = () => {
                                                                                     alignItems: 'center',
                                                                                     // Add other styles as needed
                                                                                 }} onClick={() => {
-                                                                                    setStartDate(parseDate(format12Oclock((new Date(startDate)).toLocaleString("en-US", { timeZone: AmericanTimeZone })), AmericanTimeZone)
-
-                                                                                    );
-                                                                                    if (endDate === null) {
-                                                                                        setEndDate(null);
-                                                                                    } else {
-                                                                                        setEndDate(parseDate((format12Oclock((new Date(endDate)).toLocaleString("en-US", { timeZone: AmericanTimeZone }))), AmericanTimeZone)
-
-                                                                                        );
-                                                                                    }
                                                                                     setIsPickerOpenMonth(false);
                                                                                     setIsPickerOpenEndDay(false);
                                                                                     setIsPickerOpenStartDay(!isPickerOpenStartDay);
@@ -4118,9 +3860,8 @@ const Account = () => {
                                                                                         alignItems: 'center',
                                                                                         // Add other styles as needed
                                                                                  }} onClick={() => {
-                                                                                     const tomorrow = new Date(startDate);
-                                                                                     tomorrow.setDate(startDate.getDate() + 1);
-                                                                                     setEndDate(parseDate(format12Oclock(tomorrow.toLocaleString("en-US", { timeZone: AmericanTimeZone })), AmericanTimeZone));
+                                                                                     setStartDate(startDate);
+                                                                                     setEndDate(addDays(startDate, 1));
                                                                                      setIsPickerOpenEndDay(!isPickerOpenEndDay);
                                                                                     }}>
                                                                                     <i className="bi bi-calendar-plus"></i>
@@ -4135,12 +3876,6 @@ const Account = () => {
                                                                                             alignItems: 'center',
                                                                                             // Add other styles as needed
                                                                                         }} onClick={() => {
-                                                                                            setStartDate(parseDate(format12Oclock((new Date(startDate)).toLocaleString("en-US", { timeZone: AmericanTimeZone })), AmericanTimeZone));
-                                                                                            if (endDate === null) {
-                                                                                                setEndDate(parseDate((format12Oclock((new Date(startDate)).toLocaleString("en-US", { timeZone: AmericanTimeZone }))), AmericanTimeZone));
-                                                                                            } else {
-                                                                                                setEndDate(parseDate((format12Oclock((new Date(endDate)).toLocaleString("en-US", { timeZone: AmericanTimeZone }))), AmericanTimeZone));
-                                                                                            }
                                                                                             setIsPickerOpenMonth(false);
                                                                                             setIsPickerOpenStartDay(false);
                                                                                             setIsPickerOpenEndDay(!isPickerOpenEndDay);
@@ -4170,7 +3905,7 @@ const Account = () => {
                                                                                                     </option>
                                                                                                 ))}
                                                                                             </select>
-                                                                                            <button onClick={() => setEndDate(null)} className="btn btn-sm btn-danger mt-1 mb-1 notranslate" style={{
+                                                                                            <button onClick={() => { setEndDate(null); setCurrentTime(OPEN_TIME); }} className="btn btn-sm btn-danger mt-1 mb-1 notranslate" style={{
                                                                                                 border: '1px solid #ccc',
                                                                                                 display: 'inline-flex',
                                                                                                 alignItems: 'center',
@@ -4186,15 +3921,15 @@ const Account = () => {
                                                                         </div>
 
                                                                     </div>
-                                                                    <div style={{ fontWeight: 'bold' }}>Select Specific Month</div>
+                                                                    {canViewMonth ? <div style={{ fontWeight: 'bold' }}>Select Specific Month</div> :
+                                                                            <div role="status">{fanyi('Monthly reports require an internet connection.')}</div>}
                                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                                                        <button className=" btn btn-sm mt-1 mb-1 mr-2 notranslate " style={{
+                                                                        {canViewMonth && <button className=" btn btn-sm mt-1 mb-1 mr-2 notranslate " style={{
                                                                             border: '1px solid #ccc',
                                                                             display: 'inline-flex',
                                                                             alignItems: 'center',
                                                                             // Add other styles as needed
                                                                         }} onClick={() => {
-                                                                            getMonthDates(((format12Oclock((new Date(startDate)).toLocaleString("en-US", { timeZone: AmericanTimeZone })))))
                                                                             setIsPickerOpenStartDay(false)
                                                                             setIsPickerOpenEndDay(false)
                                                                             setIsPickerOpenMonth(!isPickerOpenMonth);
@@ -4203,7 +3938,7 @@ const Account = () => {
                                                                             &nbsp;
                                                                             {startDate ? format(startDate, "MM/yyyy") : "Month Year"}
 
-                                                                        </button>
+                                                                        </button>}
                                                                         <span style={{ fontSize: '0.75rem', color: '#6c757d', display: 'flex', alignItems: 'center', gap: '4px' }}>
                                                                             <i className="bi bi-info-circle"></i>
                                                                             <span>{
@@ -4264,7 +3999,7 @@ const Account = () => {
 
                                                                             </div>
                                                                         )}
-                                                                        {isPickerOpenMonth && (
+                                                                        {canViewMonth && isPickerOpenMonth && (
                                                                             <div class="notranslate" style={{
                                                                                 position: 'absolute',
                                                                                 zIndex: 1000,
@@ -4294,7 +4029,7 @@ const Account = () => {
 
                                                                     <div className={`mt-3 ${!isMobile ? 'flex flex-wrap items-start' : ''}`}> {/* MODIFIED: Added responsive flex layout for PC */}
                                                                     {!isMobile && <button
-                                                                        onClick={() => { setStartDate(epochDate); setEndDate(parseDate((format12Oclock((new Date(Date.now())).toLocaleString("en-US", { timeZone: AmericanTimeZone }))), AmericanTimeZone)) }}
+                                                                        onClick={() => showPeriod(new Date(2023, 10, 30), addDays(today, 1))}
                                                                             className="btn btn-sm btn-secondary d-flex align-items-center mx-1 mt-1 mb-2"
                                                                     >
                                                                         <i className="bi bi-calendar pe-2"></i>
@@ -4344,10 +4079,7 @@ const Account = () => {
                                                                                 </button>
                                                                             </div>
                                                                             <div className="h-[calc(95vh-80px)] overflow-auto">
-                                                                                <ItemSalesAnalytics
-                                                                                    orders={orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table))}
-                                                                                    dateRange={{ startDate, endDate }}
-                                                                                />
+                                                                                {renderItemAnalytics()}
                                                                             </div>
                                                                         </div>
                                                                     </div>
@@ -4407,7 +4139,7 @@ const Account = () => {
                                                                             cx={80} // Move the pie to the left by adjusting the cx value
                                                                             data={[
                                                                                 {
-                                                                                    name: fanyi('Subtotal'), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                    name: fanyi('Subtotal'), value: Math.round(paidOrders.reduce(
                                                                                         (accumulator, receipt) => {
                                                                                             accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                             accumulator.service_fee += parseFloat(receipt.metadata.service_fee);
@@ -4421,7 +4153,7 @@ const Account = () => {
                                                                                     ).subtotal * 100) / 100
                                                                                 },
                                                                                 {
-                                                                                    name: fanyi('Tax'), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                    name: fanyi('Tax'), value: Math.round(paidOrders.reduce(
                                                                                         (accumulator, receipt) => {
                                                                                             accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                             accumulator.service_fee += parseFloat(receipt.metadata.service_fee);
@@ -4434,7 +4166,7 @@ const Account = () => {
                                                                                         { tips: 0, service_fee: 0, tax: 0, subtotal: 0, total: 0, discount: 0 }
                                                                                     ).tax * 100) / 100
                                                                                 }, {
-                                                                                    name: order_status === "POS Machine" ? fanyi('Cash Gratuity') : fanyi("Cash Gratuity"), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                    name: order_status === "POS Machine" ? fanyi('Cash Gratuity') : fanyi("Cash Gratuity"), value: Math.round(paidOrders.reduce(
                                                                                         (accumulator, receipt) => {
                                                                                             accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                             accumulator.service_fee += parseFloat(receipt.metadata.service_fee);
@@ -4448,7 +4180,7 @@ const Account = () => {
                                                                                     ).tips * 100) / 100
                                                                                 },
                                                                                 {
-                                                                                    name: fanyi('Service Fee'), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                    name: fanyi('Service Fee'), value: Math.round(paidOrders.reduce(
                                                                                         (accumulator, receipt) => {
                                                                                             accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                             accumulator.service_fee += parseFloat(receipt.metadata.service_fee);
@@ -4462,7 +4194,7 @@ const Account = () => {
                                                                                     ).service_fee * 100) / 100
                                                                                 },
                                                                                 {
-                                                                                    name: fanyi('Discount'), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                    name: fanyi('Discount'), value: Math.round(paidOrders.reduce(
                                                                                         (accumulator, receipt) => {
                                                                                             accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                             accumulator.service_fee += parseFloat(receipt.metadata.service_fee);
@@ -4485,7 +4217,7 @@ const Account = () => {
                                                                             {
                                                                                 [
                                                                                     {
-                                                                                        name: order_status === "POS Machine" ? fanyi('Cash Gratuity') : fanyi("Cash Gratuity"), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                        name: order_status === "POS Machine" ? fanyi('Cash Gratuity') : fanyi("Cash Gratuity"), value: Math.round(paidOrders.reduce(
                                                                                             (accumulator, receipt) => {
                                                                                                 accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                                 accumulator.tax += parseFloat(receipt.metadata.tax);
@@ -4499,7 +4231,7 @@ const Account = () => {
                                                                                         ).tips * 100) / 100
                                                                                     },
                                                                                     {
-                                                                                        name: fanyi('Service Fee'), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                        name: fanyi('Service Fee'), value: Math.round(paidOrders.reduce(
                                                                                             (accumulator, receipt) => {
                                                                                                 accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                                 accumulator.tax += parseFloat(receipt.metadata.tax);
@@ -4513,7 +4245,7 @@ const Account = () => {
                                                                                         ).service_fee * 100) / 100
                                                                                     },
                                                                                     {
-                                                                                        name: fanyi('Tax'), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                        name: fanyi('Tax'), value: Math.round(paidOrders.reduce(
                                                                                             (accumulator, receipt) => {
                                                                                                 accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                                 accumulator.tax += parseFloat(receipt.metadata.tax);
@@ -4527,7 +4259,7 @@ const Account = () => {
                                                                                         ).tax * 100) / 100
                                                                                     },
                                                                                     {
-                                                                                        name: fanyi('Subtotal'), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                        name: fanyi('Subtotal'), value: Math.round(paidOrders.reduce(
                                                                                             (accumulator, receipt) => {
                                                                                                 accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                                 accumulator.service_fee += parseFloat(receipt.metadata.service_fee);
@@ -4541,7 +4273,7 @@ const Account = () => {
                                                                                         ).subtotal * 100) / 100
                                                                                     },
                                                                                     {
-                                                                                        name: fanyi('Discount'), value: Math.round(orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).reduce(
+                                                                                        name: fanyi('Discount'), value: Math.round(paidOrders.reduce(
                                                                                             (accumulator, receipt) => {
                                                                                                 accumulator.tips += parseFloat(receipt.metadata.tips);
                                                                                                 accumulator.service_fee += parseFloat(receipt.metadata.service_fee);
@@ -4591,11 +4323,12 @@ const Account = () => {
                                                         <div>
 
                                                             <select
-                                                                onChange={(e) => getSeason5Oclock(format5Oclock(new Date(Date.now()).toLocaleString("en-US", { timeZone: AmericanTimeZone })), e.target.value)}
+                                                                value="" onChange={e => showQuarter(e.target.value)}
                                                                 className="btn btn-sm border-black d-flex align-items-center mx-1 mb-2"
                                                             >
 
-                                                                <option value="Q1">Show First Quarter of This Year</option>
+                                                                <option value="" disabled>Select Quarter</option>
+                                                                    <option value="Q1">Show First Quarter of This Year</option>
                                                                 <option value="Q2">Show Second Quarter of This Year</option>
                                                                 <option value="Q3">Show Third Quarter of This Year</option>
                                                                 <option value="Q4">Show Fourth Quarter of This Year</option>
@@ -4608,61 +4341,47 @@ const Account = () => {
 
                                                                 <div className='flex'>
                                                                     <button
-                                                                        onClick={() => { 
-                                                                            // Use 5:00 AM as business day boundary
-                                                                            setStartDate(parseDate(format5Oclock((new Date(Date.now())).toLocaleString("en-US", { timeZone: AmericanTimeZone })), AmericanTimeZone)); 
-                                                                            setEndDate(null) 
-                                                                        }}
+                                                                        onClick={() => showPeriod(null)}
                                                                         className="btn btn-sm btn-primary d-flex align-items-center mx-1 mt-1 mb-2"
                                                                     >
 
                                                                         <span>Today's Orders</span>
                                                                     </button>
                                                                     <button
-                                                                        onClick={() => { 
-                                                                            // Get yesterday's business day (previous day's 5:00 AM)
-                                                                            const yesterday = new Date(Date.now());
-                                                                            yesterday.setDate(yesterday.getDate() - 1);
-                                                                            setStartDate(parseDate(format5Oclock(yesterday.toLocaleString("en-US", { timeZone: AmericanTimeZone })), AmericanTimeZone)); 
-                                                                            setEndDate(null) 
-                                                                        }}
+                                                                        onClick={() => showPeriod(addDays(today, -1))}
                                                                         className="btn btn-sm btn-outline-primary d-flex align-items-center mx-1 mt-1 mb-2"
                                                                     >
                                                                         <span>Yesterday Orders</span>
                                                                     </button>
                                                                 </div>
 
-                                                                <div className='flex'>
+                                                                {canViewMonth && <div className='flex'>
                                                                     <button
-                                                                        onClick={() => { getMonthDates5Oclock(((format5Oclock((new Date(Date.now())).toLocaleString("en-US", { timeZone: AmericanTimeZone }))))) }}
+                                                                        onClick={() => showMonths(today.getFullYear(), today.getMonth())}
                                                                         className="btn btn-sm btn-dark d-flex align-items-center mx-1 mt-1 mb-2"
                                                                     >
                                                                         <span>
                                                                             {
                                                                                 (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
-                                                                                    ["一月订单", "二月订单", "三月订单", "四月订单", "五月订单", "六月订单", "七月订单", "八月订单", "九月订单", "十月订单", "十一月订单", "十二月订单"][new Date(new Date().toLocaleString("en-US", { timeZone: AmericanTimeZone })).getMonth()] :
-                                                                                    ["January Orders", "February Orders", "March Orders", "April Orders", "May Orders", "June Orders", "July Orders", "August Orders", "September Orders", "October Orders", "November Orders", "December Orders"][new Date(new Date().toLocaleString("en-US", { timeZone: AmericanTimeZone })).getMonth()])
+                                                                                    ["一月订单", "二月订单", "三月订单", "四月订单", "五月订单", "六月订单", "七月订单", "八月订单", "九月订单", "十月订单", "十一月订单", "十二月订单"][today.getMonth()] :
+                                                                                    ["January Orders", "February Orders", "March Orders", "April Orders", "May Orders", "June Orders", "July Orders", "August Orders", "September Orders", "October Orders", "November Orders", "December Orders"][today.getMonth()])
                                                                             }
                                                                         </span>
                                                                     </button>
 
                                                                     <button
-                                                                        onClick={() => { 
-                                                                            const lastMonth = new Date();
-                                                                            lastMonth.setMonth(lastMonth.getMonth() - 1);
-                                                                            getMonthDates5Oclock(((format5Oclock(lastMonth.toLocaleString("en-US", { timeZone: AmericanTimeZone }))))) 
-                                                                        }}
+                                                                        onClick={() => showMonths(today.getFullYear(), today.getMonth() - 1)}
                                                                         className="btn btn-sm btn-outline-dark d-flex align-items-center mx-1 mt-1 mb-2"
                                                                     >
                                                                         <span>
                                                                             {
                                                                                 (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
-                                                                                    ["十二月订单", "一月订单", "二月订单", "三月订单", "四月订单", "五月订单", "六月订单", "七月订单", "八月订单", "九月订单", "十月订单", "十一月订单"][new Date(new Date().toLocaleString("en-US", { timeZone: AmericanTimeZone })).getMonth()] :
-                                                                                    ["December Orders", "January Orders", "February Orders", "March Orders", "April Orders", "May Orders", "June Orders", "July Orders", "August Orders", "September Orders", "October Orders", "November Orders"][new Date(new Date().toLocaleString("en-US", { timeZone: AmericanTimeZone })).getMonth()])
+                                                                                    ["十二月订单", "一月订单", "二月订单", "三月订单", "四月订单", "五月订单", "六月订单", "七月订单", "八月订单", "九月订单", "十月订单", "十一月订单"][today.getMonth()] :
+                                                                                    ["December Orders", "January Orders", "February Orders", "March Orders", "April Orders", "May Orders", "June Orders", "July Orders", "August Orders", "September Orders", "October Orders", "November Orders"][today.getMonth()])
                                                                             }</span>
                                                                     </button>
 
-                                                                </div>
+                                                                </div>}
                                                             </div>
 
 
@@ -4680,7 +4399,9 @@ const Account = () => {
                                                                         <svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 16 16"><path fill="currentColor" d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z" /></svg>
                                                                     </button>
                                                                 </div>
-                                                                {sortedData.length > 0 ? (
+                                                                {isMonth && monthPending ? (
+                                                                        <div role="status">{fanyi('Waiting for monthly sales to sync…')}</div>
+                                                                    ) : sortedData.length > 0 ? (
                                                                     <LineChart className="chart" width={chartWidth} height={250} data={sortedData}>
                                                                         <CartesianGrid strokeDasharray="3 3" />
                                                                         <XAxis dataKey="date" />
@@ -4767,21 +4488,12 @@ const Account = () => {
                                                                         <th className="order-date" >Date</th>
                                                                     </tr>
                                                                 </thead>
-                                                                {/* {!loading && (
-                                  <button className="btn btn-primary btn-block" onClick={handleLoadMore}>
-                                    Next
-                                  </button>
-                                )} */}
 
                                                                 <tbody
                                                                 >
 
                                                                     {items?.map((order, index) => {
-                                                                        if (order.status === "Canceled") {
-                                                                        } else {
-                                                                            displayIndex++;
-
-                                                                        }
+                                                                        const orderNumber = order.status === "Canceled" ? null : displayIndex--;
 
                                                                         return (
                                                                             <>
@@ -4825,7 +4537,7 @@ const Account = () => {
                                                                                         {isMobile ? null :
                                                                                             (
                                                                                                 (order.status !== "Canceled") ?
-                                                                                                    <td className='notranslate'># {orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).length - displayIndex}</td>
+                                                                                                    <td className='notranslate'># {orderNumber}</td>
                                                                                                     : <span className='notranslate'><FontAwesomeIcon icon={faTriangleExclamation} style={{ color: 'red' }} /> </span>
 
                                                                                             )
@@ -4844,7 +4556,7 @@ const Account = () => {
                                                                                             {isMobile ?
                                                                                                 (
                                                                                                     (order.status !== "Canceled") ?
-                                                                                                        <span className='notranslate'>#{orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table)).length - displayIndex} </span>
+                                                                                                        <span className='notranslate'>#{orderNumber} </span>
                                                                                                         :
                                                                                                         <span className='notranslate'><FontAwesomeIcon icon={faTriangleExclamation} style={{ color: 'red' }} /> </span>
                                                                                                 )
@@ -5067,10 +4779,7 @@ const Account = () => {
 
                                                     {/* 添加物品销量分析section */}
                                                     {showSection === 'itemAnalytics' ? <div>
-                                                        <ItemSalesAnalytics
-                                                            orders={orders?.filter(order => order?.status.includes(order_status)).filter(order => order?.tableNum.includes(order_table))}
-                                                            dateRange={{ startDate, endDate }}
-                                                        />
+                                                        {renderItemAnalytics()}
                                                     </div> : <div></div>
                                                     }
 

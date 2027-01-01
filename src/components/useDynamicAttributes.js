@@ -1,26 +1,13 @@
 import { useState } from 'react';
 
-const useDynamicAttributes = () => {
+const useDynamicAttributes = (value, onChange) => {
+    // Existing dishes use their menu values. New dishes keep a local draft.
+    const [draft, setDraft] = useState({});
+    const attributes = onChange ? value || {} : draft;
+    const setAttributes = onChange
+        ? next => onChange(typeof next === 'function' ? next(attributes) : next)
+        : setDraft;
 
-    // Initialize a variable with your JSON object
-
-
-    const initialAttributesJson = {};
-    const transformJsonToInitialState = (jsonObject) => {
-        const initialState = {};
-
-        for (const attributeName in jsonObject) {
-            if (jsonObject.hasOwnProperty(attributeName)) {
-                initialState[attributeName] = {
-                    isSingleSelected: jsonObject[attributeName].isSingleSelected,
-                    variations: jsonObject[attributeName].variations
-                };
-            }
-        }
-        return initialState;
-    };
-
-    const [attributes, setAttributes] = useState(transformJsonToInitialState(initialAttributesJson));
     const [currentAttribute, setCurrentAttribute] = useState('');
     const [currentVariation, setCurrentVariation] = useState({ type: '', price: '' });
     const [priceFormatError, setPriceFormatError] = useState(null);
@@ -53,18 +40,15 @@ const useDynamicAttributes = () => {
             const updatedAttributes = { ...prev };
             const newVariation = { type: trimmedVariationType, price: parseFloat(enteredPrice) };
 
-            if (!updatedAttributes[trimmedAttribute]) {
-                updatedAttributes[trimmedAttribute] = {
-                    isSingleSelected: false,
-                    variations: []
-                };
-            }
+            const group = prev[trimmedAttribute] || { isSingleSelected: false, variations: [] };
+            const variations = [...group.variations];
+            updatedAttributes[trimmedAttribute] = { ...group, variations };
 
-            const variationIndex = updatedAttributes[trimmedAttribute].variations.findIndex(v => v.type === trimmedVariationType);
+            const variationIndex = variations.findIndex(v => v.type === trimmedVariationType);
             if (variationIndex === -1) {
-                updatedAttributes[trimmedAttribute].variations.push(newVariation);//push
+                variations.push(newVariation);//push
             } else {
-                updatedAttributes[trimmedAttribute].variations[variationIndex] = newVariation;//set new
+                variations[variationIndex] = newVariation;//set new
             }
 
             return updatedAttributes;
@@ -80,8 +64,10 @@ const useDynamicAttributes = () => {
         setAttributes(prev => {
             const updatedAttributes = { ...prev };
             if (updatedAttributes[attributeName]) {
-                updatedAttributes[attributeName].variations.splice(index, 1);
-                if (updatedAttributes[attributeName].variations.length === 0) {
+                const group = prev[attributeName];
+                const variations = group.variations.filter((_, i) => i !== index);
+                updatedAttributes[attributeName] = { ...group, variations };
+                if (variations.length === 0) {
                     delete updatedAttributes[attributeName];
                 }
             }
@@ -104,7 +90,7 @@ const useDynamicAttributes = () => {
         setAttributes(prev => {
             const updatedAttributes = { ...prev };
             if (updatedAttributes[attributeName]) {
-                updatedAttributes[attributeName].isSingleSelected = singleSelect;
+                updatedAttributes[attributeName] = { ...prev[attributeName], isSingleSelected: singleSelect };
             }
             return updatedAttributes;
         });
