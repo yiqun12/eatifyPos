@@ -52,7 +52,16 @@ test('an item removed during editing is not restored on confirm', () => {
   const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
   localStorage.setItem('shop-A', '[]');
   fireEvent.click(screen.getByText('Confirm'));
-  expect(alert).toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
   expect(writeCart).not.toHaveBeenCalled();
   alert.mockRestore();
+});
+
+test('confirming an option after a quantity change uses the latest count', () => {
+  fireEvent.click(screen.getByText('Small'));
+  localStorage.setItem('shop-A', JSON.stringify([{ ...row, quantity: 3, itemTotalPrice: 20.25 }]));
+  fireEvent.click(screen.getByText('Confirm'));
+  expect(JSON.parse(writeCart.mock.calls[0][2].product)[0]).toMatchObject({
+    quantity: 3, itemTotalPrice: 16.5, attributeSelected: { Size: 'Small' }
+  });
 });

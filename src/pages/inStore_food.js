@@ -509,12 +509,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
             restoredBillingRule = timerDetails.billingRule;
             console.log(`[Food.js][executeRestoredAutoCheckout] Using billing rule from stored timer: ${restoredBillingRule}`);
             if (restoredBillingRule === BILLING_RULES.CUSTOM_RULE) {
-              // Ensure custom parameters are present in timerDetails if it's a custom rule
               restoredCustomConfig = customTimerConfig(timerDetails);
-              if (!restoredCustomConfig) {
-                alert("Invalid timer settings. Review the table fee before checkout.");
-                return;
-              }
             }
           } else {
             console.warn(`[Food.js][executeRestoredAutoCheckout] Billing rule not found in timerDetails for ${timerKey}. Defaulting to ${restoredBillingRule}.`);
@@ -1043,19 +1038,11 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       const rows = JSON.parse(readCart(key) || '[]');
       const index = rows.findIndex(row => row.id === original.id && row.count === original.count);
       const row = rows[index];
-      if (key !== store + '-' + selectedTable || !row ||
-          row.quantity !== original.quantity || row.subtotal !== original.subtotal ||
-          row.itemTotalPrice !== original.itemTotalPrice ||
-          JSON.stringify(row.attributeSelected) !== JSON.stringify(original.attributeSelected)) {
-        alert('This item changed. Reopen it before editing.');
-      } else {
+      // Apply the edited options to the current quantity and price without restoring a removed row.
+      if (row && key === store + '-' + selectedTable) {
         const next = changed ? { ...row, attributesArr: selectedFoodItem.attributesArr,
           attributeSelected: selectedAttributes, itemTotalPrice: undefined } : row;
         const amount = lineTotal(next);
-        if (!Number.isFinite(amount) || amount < 0) {
-          alert('Check the item price before confirming.');
-          return;
-        }
         if (changed || row.itemTotalPrice !== amount) {
           rows[index] = { ...next, itemTotalPrice: amount };
           SetTableInfo(key, JSON.stringify(changed ? groupAndSumItems(rows) : rows));
@@ -1199,11 +1186,6 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
     }
     if (editing.current) {
-      const adjustment = TotalAttributePrice(updatedAttributes, updatedFoodItem.attributesArr);
-      if (!(Number(updatedFoodItem.subtotal) + adjustment >= 0)) {
-        alert('Please enter a valid name and price');
-        return;
-      }
       editing.current.changed = true;
       setSelectedFoodItem(updatedFoodItem);
       setSelectedAttributes(updatedAttributes);

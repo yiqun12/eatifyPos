@@ -17,18 +17,16 @@ export const BILLING_RULES = {
 
 // Exportable utility function for price calculation
 export function customTimerConfig(timer) {
-  const values = [timer?.customFirstBlockDuration, timer?.customInitialSegmentMinutes,
-    timer?.customSubsequentSegmentMinutes];
-  if (!values.every(value => typeof value === 'number' ||
-      (typeof value === 'string' && /^\d+$/.test(value.trim())))) return null;
-  const firstBlockDuration = Number(timer.customFirstBlockDuration);
-  const initialSegmentMinutes = Number(timer.customInitialSegmentMinutes);
-  const subsequentSegmentMinutes = Number(timer.customSubsequentSegmentMinutes);
-  if (![30, 60].includes(firstBlockDuration) ||
-      ![initialSegmentMinutes, subsequentSegmentMinutes].every(n => Number.isSafeInteger(n) && n > 0)) {
-    return null;
-  }
-  return { firstBlockDuration, initialSegmentMinutes, subsequentSegmentMinutes };
+  // Fall back per field to the same defaults used when opening a new table.
+  const segment = value => {
+    const n = typeof value === 'string' ? Number(value) : value;
+    return Number.isSafeInteger(n) && n > 0 ? n : 15;
+  };
+  return {
+    firstBlockDuration: Number(timer?.customFirstBlockDuration) === 30 ? 30 : 60,
+    initialSegmentMinutes: segment(timer?.customInitialSegmentMinutes),
+    subsequentSegmentMinutes: segment(timer?.customSubsequentSegmentMinutes)
+  };
 }
 
 export function clearBillingRule(prefix) {
@@ -824,10 +822,6 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
           console.log(`[TableTimingModal][handleAutoCheckout] Using billing rule from timer: ${autoCheckoutBillingRule}`);
           if (autoCheckoutBillingRule === BILLING_RULES.CUSTOM_RULE) {
             autoCustomParams = customTimerConfig(timerDetails);
-            if (!autoCustomParams) {
-              alert("Invalid timer settings. Review the table fee before checkout.");
-              return;
-            }
           }
         }
       } catch (e) {

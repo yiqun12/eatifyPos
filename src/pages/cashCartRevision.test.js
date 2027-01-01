@@ -51,7 +51,7 @@ test('reads the updated table on open even without a quantity button click', () 
   expect(payments()[0].amount_received).toBe(300);
 });
 
-test.each(['regular', 'gratuity'])('a stale %s confirmation cannot charge or clear the table', mode => {
+test.each(['regular', 'gratuity'])('%s collection recalculates from the latest cart without reopening', mode => {
   const warning = jest.spyOn(window, 'alert').mockImplementation(() => {});
   fireEvent.click(screen.getByText('Cash Pay'));
   if (mode === 'gratuity') {
@@ -61,8 +61,26 @@ test.each(['regular', 'gratuity'])('a stale %s confirmation cannot charge or cle
   }
   storeRows([tea]);
   fireEvent.click(screen.getByText(mode === 'regular' ? /^Collect \$8.50/ : /^Collect \$20.00/));
-  expect(warning).toHaveBeenCalled();
+  expect(warning).not.toHaveBeenCalled();
   warning.mockRestore();
+  expect(payments()).toHaveLength(1);
+  const [receipt] = payments();
+  expect(receipt.amount_received).toBe(mode === 'regular' ? 300 : 2000);
+  expect(receipt.metadata).toMatchObject({ subtotal: 3, tips: mode === 'regular' ? 0 : 17 });
+  expect(JSON.parse(receipt.receiptData)).toMatchObject([{ id: 'b', itemTotalPrice: 3 }]);
+});
+
+test.each(['0', '2.123', ''])('cash input "%s" does not gate the regular Collect button', value => {
+  fireEvent.click(screen.getByText('Cash Pay'));
+  const input = screen.getByText('Enter the Cash Received').parentElement.querySelector('input');
+  fireEvent.change(input, { target: { value } });
+  fireEvent.click(screen.getByText(/^Collect /));
+  expect(payments()[0].amount_received).toBe(850);
+});
+
+test('clearing the table before confirmation still produces no receipt', () => {
+  fireEvent.click(screen.getByText('Cash Pay'));
+  storeRows([]);
+  fireEvent.click(screen.getByText(/^Collect /));
   expect(payments()).toHaveLength(0);
-  expect(JSON.parse(localStorage.getItem('shop-A'))).toEqual([tea]);
 });

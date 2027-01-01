@@ -12,8 +12,10 @@ test.each([[1, 1.5], [15, 1.5], [16, 3], [60, 6], [61, 7]])(
   }
 );
 
-test.each([undefined, null, true, false, [1], ' ', 0, -1, '2.5', 'bad'].map(x => [x]))('rejects an invalid custom segment %p', value => {
-  expect(customTimerConfig({ ...timer, customInitialSegmentMinutes: value })).toBeNull();
+test.each([undefined, null, true, false, [1], ' ', 0, -1, '2.5', 'bad'].map(x => [x]))('uses the default only for the invalid custom segment %p', value => {
+  expect(customTimerConfig({ ...timer, customInitialSegmentMinutes: value })).toEqual({
+    firstBlockDuration: 60, initialSegmentMinutes: 15, subsequentSegmentMinutes: 10
+  });
 });
 
 test('ending one timed item clears only its own settings', () => {

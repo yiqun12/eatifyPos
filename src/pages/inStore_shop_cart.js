@@ -48,6 +48,8 @@ import NumberPad from '../components/NumberPad'; // Import NumberPad component
 import KeypadModal from '../components/KeypadModal'; // Import KeypadModal component
 import TableTimingModal from '../components/TableTimingModal';
 
+const subtotalFor = rows => (Array.isArray(rows) ? rows : []).reduce((sum, item) => sum + (item ? lineTotal(item) : 0), 0);
+
 const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAllowed, isAllowed, store, selectedTable, acct, openSplitPaymentModal, TaxRate }) => {
   // Removed startTime prop as it's read from localStorage now
   // startTime = 1744625303617 // Removed hardcoded value
@@ -209,7 +211,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "Tips", output: "小费" },
     { input: "Gratuity", output: "小费" },
     { input: "Revise", output: "修订" },
-    { input: "Order changed. Review the table before collecting cash.", output: "订单有变化，请核对桌单后重新收款。" },
     { input: "Cash Pay", output: "现金支付" },
     { input: "Enter the Cash Received", output: "输入收到的现金" },
     { input: "Calculate Give Back Cash", output: "计算返还现金" },
@@ -366,10 +367,10 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const [extra, setExtra] = useState(0);
 
   // Keep the displayed price and rows in the same render, including offline edits.
-  const totalPrice = useMemo(() => (Array.isArray(products) ? products : [])
-    .reduce((sum, item) => sum + (item ? lineTotal(item) : 0), 0), [products]);
-  const finalPrice = roundToTwoDecimals(totalPrice * (1 + Number(TaxRate) / 100)
+  const totalFor = subtotal => roundToTwoDecimals(subtotal * (1 + Number(TaxRate) / 100)
     + (parseFloat(tips) || 0) + (parseFloat(extra) || 0) - (parseFloat(discount) || 0));
+  const totalPrice = useMemo(() => subtotalFor(products), [products]);
+  const finalPrice = totalFor(totalPrice);
 
   // Effect to calculate and update dining duration
   useEffect(() => {
@@ -918,23 +919,25 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   function roundToTwoDecimals(n) {
     return Math.round(n * 100) / 100;
   }
-  const CashCheckOut = async (extra, tax, total) => {
-    if (!cashAllowed) return;
-
-    // Recheck both cash buttons before any receipt or table-clear writes.
-    const latest = JSON.parse(readCart(cartKey) || "[]");
-    const snapshot = JSON.stringify(latest);
-    if (!products.length || cashOrder?.key !== cartKey || cashOrder.snapshot !== snapshot ||
-        JSON.stringify(products) !== snapshot || checkUnfinishedTables(products) ||
-        !Number.isFinite(finalPrice)) {
-      setProducts(latest);
+  const CashCheckOut = async (keepChange = false) => {
+    // Use one current cart for both the receipt and the amount, even before React gets the update.
+    const rows = JSON.parse(readCart(cartKey) || "[]");
+    if (!rows.length) {
+      setProducts([]);
       setExtra(0);
       setInputValue("");
+      setDiscount("");
+      setTips("");
       setResult(null);
-      alert(fanyi("Order changed. Review the table before collecting cash."));
+      localStorage.removeItem(cartKey + "-isSent_startTime");
       return;
     }
-    const extra_tip = roundToTwoDecimals(extra || 0);
+    const subtotal = subtotalFor(rows);
+    const due = totalFor(subtotal);
+    const changeTip = keepChange ? Math.max(0, roundToTwoDecimals(Number(inputValue) - due)) : 0;
+    const extra_tip = roundToTwoDecimals((parseFloat(extra) || 0) + changeTip);
+    const total = roundToTwoDecimals(due + changeTip);
+    const tax = stringTofixed(subtotal * Number(TaxRate) / 100);
 
     try {
       const dateTime = new Date().toISOString();
@@ -967,7 +970,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           discount: discount === "" ? 0 : discount,
           isDine: true,
           service_fee: 0,
-          subtotal: Math.round(100 * totalPrice) / 100,
+          subtotal: roundToTwoDecimals(subtotal),
           tax: tax,
           tips: roundToTwoDecimals
             (roundToTwoDecimals(extra_tip) + roundToTwoDecimals(tips === "" ? 0 : tips)),
@@ -985,7 +988,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         payment_method_types: ["Paid_by_Cash"],
         powerBy: "Paid by Cash",
         processing: null,
-        receiptData: JSON.stringify(cleanProductData(products)),
+        receiptData: JSON.stringify(cleanProductData(rows)),
         receipt_email: null,
         review: null,
         setup_future_usage: null,
@@ -1260,8 +1263,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const [received, setReceived] = useState(false)
   const [isPaymentClick, setIsPaymentClick] = useState(false)
 
-  const [cashOrder, setCashOrder] = useState(null);
-  const isUniqueModalOpen = cashOrder !== null;
+  const [isUniqueModalOpen, setUniqueModalOpen] = useState(false);
   const [inputValue, setInputValue] = useState("");
   const [customAmount, setCustomAmount] = useState("");
   const [result, setResult] = useState(null);
@@ -1269,13 +1271,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const [isChangeTableModal, setChangeTableModal] = useState(false);
 
   const [errorMessage, setErrorMessage] = useState("");
-  // A blank field is the existing exact-cash shortcut. Revalidate after any tip or discount.
-  const tendered = Number(inputValue);
-  const cashAllowed = inputValue === "" || (
-    /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(inputValue) &&
-    Number.isSafeInteger(Math.round(tendered * 100)) &&
-    Math.round(tendered * 100) >= Math.round(finalPrice * 100)
-  );
 
   // Add keypadProps state
   const [keypadProps, setKeypadProps] = useState({
@@ -1348,11 +1343,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     };
   }, [inputValue]);
 
-  const openUniqueModal = rows => {
-    setCashOrder({ key: cartKey, snapshot: JSON.stringify(rows) });
+  const openUniqueModal = () => {
+    setUniqueModalOpen(true);
     resetKeypadProps(); // Reset keypadProps to default values
   };
-  const closeUniqueModal = () => setCashOrder(null);
+  const closeUniqueModal = () => setUniqueModalOpen(false);
 
   // 检查是否有未结台的桌子
   const checkUnfinishedTables = (currentProducts = products || []) => {
@@ -1369,26 +1364,23 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   // 处理支付前的检查
   const handlePaymentClick = (paymentAction) => {
     const current = paymentAction === 'cash' ? JSON.parse(readCart(cartKey) || "[]") : products;
-    if (paymentAction === 'cash') {
-      setProducts(current);
-      if (!current.length) return;
-    }
+    if (paymentAction === 'cash') setProducts(current);
     if (checkUnfinishedTables(current)) {
       setPendingPaymentAction(paymentAction);
       setShowUnfinishedTableWarning(true);
     } else {
       // 直接执行支付
-      executePayment(paymentAction, current);
+      executePayment(paymentAction);
     }
   };
 
   // 执行支付操作
-  const executePayment = (paymentAction, current) => {
+  const executePayment = (paymentAction) => {
     if (paymentAction === 'card') {
       setMyModalVisible(true);
       SendToKitchen();
     } else if (paymentAction === 'cash') {
-      openUniqueModal(current);
+      openUniqueModal();
       SendToKitchen();
       setInputValue("");
       setResult(null);
@@ -1895,7 +1887,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
             <KeypadModal
               isOpen={isUniqueModalOpen}
               onClose={() => {
-                setCashOrder(null);
+                setUniqueModalOpen(false);
                 setInputValue("");
                 setResult(null);
                 setExtra(0);
@@ -1940,9 +1932,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 >
                   {fanyi("Calculate Give Back Cash")}
                 </button>
-                {(!cashAllowed || (inputValue === "" && errorMessage)) && (
+                {errorMessage && (
                   <div className="text-red-500 font-semibold mt-2">
-                    {cashAllowed ? errorMessage : "Enter a valid cash amount covering the total."}
+                    {errorMessage}
                   </div>
                 )}
 
@@ -2009,18 +2001,14 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 )}
                 <p className="mt-1">{fanyi("Receivable Payment")}: <span className='notranslate'>${finalPrice}</span> </p>
 
-                {cashAllowed && result !== null && result === tendered && (
+                {result !== null && result === Number(inputValue) && result >= finalPrice && (
                   <div>
                     <p className="mt-1 mb-4 ">
                       {fanyi("Give Back Cash")}: <span className='notranslate'>${Math.round((result - finalPrice) * 100) / 100}</span>
                     </p>
                     <button
                       onClick={() => {
-                        CashCheckOut(
-                          Math.round((result - finalPrice + extra) * 100) / 100,
-                          stringTofixed((Math.round(100 * totalPrice * (Number(TaxRate) / 100)) / 100)),
-                          inputValue
-                        );
+                        CashCheckOut(true);
                         closeUniqueModal();
                       }}
                       style={uniqueModalStyles.buttonStyle}
@@ -2034,14 +2022,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 )}
 
                 <button
-                  disabled={!cashAllowed}
                   onClick={() => {
-                    if (!cashAllowed) return;
-                    CashCheckOut(
-                      extra,
-                      stringTofixed((Math.round(100 * totalPrice * (Number(TaxRate) / 100)) / 100)),
-                      finalPrice
-                    );
+                    CashCheckOut();
                     closeUniqueModal();
                   }}
                   style={uniqueModalStyles.buttonStyle}
