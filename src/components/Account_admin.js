@@ -438,10 +438,14 @@ const Account = () => {
                 const doc = change.doc;
                 if (change.type === "added" || change.type === "modified") {
                     console.log("Document changed:", doc.data().product);
-                    localStorage.setItem(doc.id, doc.data().product);
+                    const { product, orderId } = doc.data();
+                    localStorage.setItem(doc.id, product);
+                    if (orderId) localStorage.setItem(doc.id + '-order', orderId);
+                    else localStorage.removeItem(doc.id + '-order');
                 } else if (change.type === "removed") {
                     console.log("Document removed:", doc.id);
                     localStorage.removeItem(doc.id);
+                    localStorage.removeItem(doc.id + '-order');
                 }
             });
             // Uncomment the following line if necessary
@@ -808,6 +812,7 @@ const Account = () => {
                     date: formattedDate,
                     timestamp: item.dateTime,
                     posOrder: item.posOrder,
+                    additionalCards: item.additionalCards,
                     email: item.user_email,
                     dineMode: item.metadata.isDine,
                     status: item.powerBy,

@@ -60,7 +60,7 @@ function renderOrder() {
 
 afterEach(() => jest.useRealTimers());
 
-test('only a deliberate unpaid confirmation sends the order and clears the table', () => {
+test('only a deliberate unpaid confirmation sends the order and clears the table', async () => {
   jest.useFakeTimers();
   const { container } = renderOrder();
   const dialog = container.querySelector('dialog');
@@ -87,6 +87,9 @@ test('only a deliberate unpaid confirmation sends the order and clears the table
   expect(mockCashSet).not.toHaveBeenCalled();
   act(() => { jest.advanceTimersByTime(450); });
   fireEvent.click(confirm);
+  expect(dialog.hasAttribute('open')).toBe(true);
+  expect(confirm.disabled).toBe(true);
+  await act(async () => { await Promise.resolve(); });
   expect(dialog.hasAttribute('open')).toBe(false);
   expect(mockCashSet).toHaveBeenCalledTimes(1);
   expect(mockCashSet.mock.calls[0][1]).toMatchObject({ powerBy: 'Unpaid', tableNum: 'A', amount: 1100 });

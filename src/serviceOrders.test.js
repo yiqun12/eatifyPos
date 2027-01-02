@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { newOrder, orderLabel } from './serviceOrders';
+import { newOrder, orderLabel, readKitchen } from './serviceOrders';
 import { openingPayments } from './openingRevenue';
 import { orderReport } from './orderReport';
 
@@ -108,4 +108,68 @@ test('numbers sort descending inside the opening day without moving legacy recei
   const legacy = { id: 'legacy', status: 'Cash', timestamp: '2027-01-02-12-55-00-00' };
   const { displayedOrders } = report([legacy], [], [later, b, earlier]);
   expect(displayedOrders.map(o => o.id)).toEqual(['b', 'a', 'legacy', 'later']);
+});
+
+describe('full card receipt after closing the same table', () => {
+  const session = {
+    id: 'opening', openedAt: '2026-12-31-23-59-00-00',
+    intents: ['reader', 'split', 'retry'], fullCardIntents: ['reader', 'retry']
+  };
+  const cash = {
+    posOrder: session, dateTime: session.openedAt, powerBy: 'Paid by Cash',
+    status: 'succeeded', fullCheckout: true, metadata: { total: 5 }, id: 'pi_none'
+  };
+  const card = {
+    id: 'reader', dateTime: '2027-01-01-13-02-00-00', powerBy: 'POS Machine',
+    status: 'succeeded', metadata: { total: '5.00' }
+  };
+  const revenue = (rows, orders = [session]) =>
+    openingPayments(new Map(rows.map((p, i) => ['doc' + i, p])), orders, '2026', '2027');
+
+  test.each(['Paid by Cash', 'Unpaid'])('keeps %s and exposes the extra receipt in either arrival order', powerBy => {
+    const payment = { ...cash, powerBy };
+    for (const rows of [[payment, card], [card, payment]]) {
+      const result = revenue(rows);
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ powerBy, metadata: { total: 5 },
+        additionalCards: [{ intent_ID: 'reader', dateTime: card.dateTime }] });
+      expect(openingPayments(new Map([['p', card]]), [session], '2027', '2028')).toEqual([]);
+    }
+    expect(payment.additionalCards).toBeUndefined();
+  });
+
+  test('two full reader successes remain auditable without doubling sales', () => {
+    const result = revenue([{ ...card, id: 'retry' }, card]);
+    expect(result).toHaveLength(1);
+    expect(result[0].additionalCards).toHaveLength(1);
+  });
+
+  test('legacy and split payments, another party and different totals are never folded into a full payment', () => {
+    expect(revenue([cash, card], [{ ...session, fullCardIntents: [] }])).toHaveLength(2);
+    expect(revenue([cash, { ...card, id: 'split' }])).toHaveLength(2);
+    expect(revenue([{ ...cash, fullCheckout: false }, card])).toHaveLength(2);
+    expect(revenue([cash, { ...card, posOrder: { ...session, id: 'other' } }])).toHaveLength(2);
+    expect(revenue([cash, { ...card, metadata: { total: 6 } }])).toHaveLength(2);
+    expect(revenue([cash, { ...card, status: 'pending' }])).toHaveLength(2);
+    expect(revenue([{ ...cash, currency: 'cad' }, { ...card, currency: 'usd' }])).toHaveLength(2);
+    expect(revenue([cash, { ...card, id: 'split' }, card])).toHaveLength(2);
+  });
+});
+
+test('only compare a kitchen snapshot with its own party, keeping legacy baselines', () => {
+  const prior = global.localStorage;
+  const data = new Map([['shop-A-isSent', '[1]']]);
+  global.localStorage = { getItem: key => data.get(key) || null };
+  try {
+    expect(readKitchen('shop-A')).toBe('[1]');
+    data.set('shop-A-isSent-order', 'a');
+    data.set('posOrder:shop-A', JSON.stringify({ id: 'a' }));
+    expect(readKitchen('shop-A')).toBe('[1]');
+    data.set('posOrder:shop-A', JSON.stringify({ nextId: 'b' }));
+    expect(readKitchen('shop-A')).toBe('[]');
+    data.set('posOrder:shop-A', JSON.stringify({ id: 'b' }));
+    expect(readKitchen('shop-A')).toBe('[]');
+  } finally {
+    global.localStorage = prior;
+  }
 });

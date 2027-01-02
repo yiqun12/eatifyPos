@@ -1,10 +1,10 @@
-import { orderFields, currentOrder, orderLabel, recoverNumber } from "../serviceOrders";
+import { writeKitchenEvent, readKitchen, orderFields, currentOrder, orderLabel, recoverNumber } from "../serviceOrders";
 import { createSeatLayoutSync, saveSeatLayout, SeatLayoutError } from '../seatLayout';
 import { prepareTableCart, readCart, writeCart } from "../cartRevision";
 import React from 'react';
 import './style.css';
 import { useCallback, useState, useEffect } from 'react';
-import { collection, doc, getDoc, addDoc, setDoc } from "firebase/firestore";
+import { collection, doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from '../firebase/index';
 import { useMyHook } from '../pages/myHook';
 import Button from '@mui/material/Button';
@@ -564,7 +564,8 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             }
             const dateTime = new Date().toISOString();
             const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-            const docData = { product: product, date: date };
+            const owner = product !== '[]' && currentOrder(store + "-" + selectedTable)?.id;
+            const docData = { product, date, ...(owner && { orderId: owner }) };
             const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "TableIsSent", table_name);
             await setDoc(docRef, docData);
 
@@ -584,19 +585,11 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             console.log(`Saved start time for ${selectedTable}: ${startTimeKey}`);
         }
         try {
-            if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
-                if (localStorage.getItem(store + "-" + selectedTable + "-isSent") === null || localStorage.getItem(store + "-" + selectedTable + "-isSent") === "[]") {
-                    console.log("//no item in the array no item isSent.")
-                    return //no item in the array no item isSent.
-                } else {//delete all items
-                }
-            }
-            const isSentData = JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent") || '[]');
-            const currentData = JSON.parse(readCart(store + "-" + selectedTable) || '[]');
-            compareArrays(cleanProductData(isSentData), cleanProductData(currentData))
-
-            const cartForSetTable = readCart(store + "-" + selectedTable) !== null ? readCart(store + "-" + selectedTable) : "[]";
-            SetTableIsSent(store + "-" + selectedTable + "-isSent", JSON.stringify(cleanProductData(JSON.parse(cartForSetTable))))
+            const sent = JSON.parse(readKitchen(store + "-" + selectedTable));
+            const currentData = JSON.parse(currentCart || "[]");
+            if (!sent.length && !currentData.length) return;
+            compareArrays(cleanProductData(sent), cleanProductData(currentData));
+            SetTableIsSent(store + "-" + selectedTable + "-isSent", JSON.stringify(cleanProductData(currentData)));
 
         } catch (e) {
             console.error("Error adding document: ", e);
@@ -655,7 +648,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         if (add_array.length !== 0) {
             const dateTime = new Date().toISOString();
             const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-            const addPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
+            const addPromise = writeKitchenEvent(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
                 ...orderFields(store + "-" + selectedTable),
                 date: date,
                 data: add_array,
@@ -669,7 +662,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         if (delete_array.length !== 0) {
             const dateTime = new Date().toISOString();
             const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-            const deletePromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
+            const deletePromise = writeKitchenEvent(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
                 ...orderFields(store + "-" + selectedTable),
                 date: date,
                 data: delete_array,

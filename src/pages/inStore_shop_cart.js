@@ -1,5 +1,5 @@
 import { settleCash } from "../cashSettlement";
-import { orderFields, currentOrder } from "../serviceOrders";
+import { writeKitchenEvent, readKitchen, orderFields, currentOrder } from "../serviceOrders";
 import { moveTableTimers, tableRunning } from '../tableTimer';
 import { groupAndSumItems, lineTotal } from '../cartLine';
 import { writeCart, readCart, commitCarts } from "../cartRevision";
@@ -63,6 +63,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const unpaidDialog = useRef(null);
   const unpaidOrderId = useRef(null);
   const unpaidDelay = useRef(null);
+  const [savingCheckout, setSavingCheckout] = useState(false);
   const [canConfirmUnpaid, setCanConfirmUnpaid] = useState(false);
 
   useEffect(() => () => clearTimeout(unpaidDelay.current), []);
@@ -225,6 +226,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "Mark as Unpaid", output: "未付款" },
     { input: "Mark as unpaid?", output: "确认标记为未付款？" },
     { input: "This will clear the table without collecting payment.", output: "确认后将清空本桌订单，不收取款项。" },
+    { input: "Saving payment…", output: "正在保存收款记录…" },
     { input: "Confirm Unpaid", output: "确认未付款" },
     { input: "Card Pay", output: "信用卡支付" },
     { input: "Cash Pay", output: "现金支付" },
@@ -656,7 +658,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       }
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      const docData = { product: product, date: date };
+      const owner = product !== '[]' && currentOrder(cartKey)?.id;
+      const docData = { product, date, ...(owner && { orderId: owner }) };
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "TableIsSent", table_name);
       await setDoc(docRef, docData);
 
@@ -674,16 +677,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       console.log(`Saved start time for ${selectedTable}: ${startTimeKey}`);
     }
     try {
-
-      if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
-        if (localStorage.getItem(store + "-" + selectedTable + "-isSent") === null || localStorage.getItem(store + "-" + selectedTable + "-isSent") === "[]") {
-          console.log("//no item in the array no item isSent.")
-          return //no item in the array no item isSent.
-        } else {//delete all items
-        }
-      }
-      compareArrays(JSON.parse(localStorage.getItem(cartKey + "-isSent") || "[]"), JSON.parse(readCart(cartKey) || "[]"))
-      SetTableIsSent(store + "-" + selectedTable + "-isSent", readCart(store + "-" + selectedTable) !== null ? readCart(store + "-" + selectedTable) : "[]")
+      const sent = JSON.parse(readKitchen(cartKey));
+      const currentData = JSON.parse(currentCart || "[]");
+      if (!sent.length && !currentData.length) return;
+      compareArrays(sent, currentData);
+      SetTableIsSent(store + "-" + selectedTable + "-isSent", currentCart || "[]");
 
     } catch (e) {
       console.error("Error adding document: ", e);
@@ -785,7 +783,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       // 清理商品数据
       const cleanedAddArray = cleanProductData(add_array);
       
-      const addPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
+      const addPromise = writeKitchenEvent(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
         ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedAddArray, // 使用清理后的数据
@@ -803,7 +801,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       // 清理商品数据
       const cleanedDeleteArray = cleanProductData(delete_array);
       
-      const deletePromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
+      const deletePromise = writeKitchenEvent(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
         ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedDeleteArray, // 使用清理后的数据
@@ -861,7 +859,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         // setIsTaxExempt(false); // 重置免税状态
         return
       }
-      settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
+      setSavingCheckout(true);
+      const accepted = await settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
         ...orderFields(store + "-" + selectedTable),
         amount: Math.round(Math.round((Math.round(100 * finalPrice) / 100 + Math.round(100 * extra_tip) / 100) * 100) / 100 * 100),
         amount_capturable: 0,
@@ -905,6 +904,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         request_incremental_authorization_support: false,
         payment_method_types: ["Mark_as_Unpaid"],
         powerBy: "Unpaid",
+        fullCheckout: true,
         processing: null,
         receiptData: JSON.stringify(cleanProductData(readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [])),
         receipt_email: null,
@@ -924,7 +924,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         uid: user.uid,
         user_email: user.email,
       }, "Unpaid");
-      setProducts([]);
+      if (!accepted) return;
+      setProducts(JSON.parse(readCart(cartKey) || "[]"));
       setExtra(0)
       setInputValue("")
       setTips("")
@@ -935,6 +936,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
     } catch (e) {
       console.error("Error adding document: ", e);
+    } finally {
+      setSavingCheckout(false);
+      unpaidDialog.current?.close();
     }
   }
   // console.logg(tips)
@@ -975,7 +979,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       setErrorMessage(fanyi("Total changed. Check the new amount and tap Collect again."));
       return;
     }
-    closeUniqueModal();
     const changeTip = keepChange ? Math.max(0, roundToTwoDecimals(Number(inputValue) - due)) : 0;
     const extra_tip = roundToTwoDecimals((parseFloat(extra) || 0) + changeTip);
     const total = roundToTwoDecimals(due + changeTip);
@@ -984,7 +987,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
+      setSavingCheckout(true);
+      const accepted = await settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
         ...order,
         amount: Math.round(total * 100),
         amount_capturable: 0,
@@ -1029,6 +1033,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         request_incremental_authorization_support: false,
         payment_method_types: ["Paid_by_Cash"],
         powerBy: "Paid by Cash",
+        fullCheckout: true,
         processing: null,
         receiptData: JSON.stringify(cleanProductData(rows)),
         receipt_email: null,
@@ -1048,7 +1053,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         uid: user.uid,
         user_email: user.email,
       }, "Closed");
-      setProducts([]);
+      if (!accepted) return;
+      setProducts(JSON.parse(readCart(cartKey) || "[]"));
       setExtra(0)
       setInputValue("")
       setDiscount("")
@@ -1059,6 +1065,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
     } catch (e) {
       console.error("Error adding document: ", e);
+    } finally {
+      setSavingCheckout(false);
+      closeUniqueModal();
     }
   }
 
@@ -1574,8 +1583,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     const sourceRows = JSON.parse(readCart(cartKey) || '[]');
     if (!sourceRows.length) return;
     const combined = groupAndSumItems([...sourceRows, ...rows]);
-    const sent = groupAndSumItems([...JSON.parse(localStorage.getItem(cartKey + "-isSent") || "[]"),
-      ...JSON.parse(localStorage.getItem(targetKey + "-isSent") || "[]")]);
+    const sent = groupAndSumItems([...JSON.parse(readKitchen(cartKey)),
+      ...JSON.parse(readKitchen(targetKey))]);
     const date = new Date().toISOString().slice(0, 22).replace(/[T:.]/g, '-');
     try {
       const pendingMove = commitCarts(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), date, [
@@ -1951,7 +1960,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                   <span>Open Cash Drawer</span>
                 </a>
               }
-              showCloseButton={true}
+              showCloseButton={!savingCheckout}
               numberPadValue={keypadProps.numberPadValue}
               onNumberPadChange={keypadProps.onNumberPadChange}
               onNumberPadConfirm={keypadProps.activeInputType === "main" ? calculateResult : keypadProps.onNumberPadConfirm}
@@ -2057,7 +2066,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                       {fanyi("Give Back Cash")}: <span className='notranslate'>${Math.round((result - finalPrice) * 100) / 100}</span>
                     </p>
                     {Math.round(result * 100) > Math.round(finalPrice * 100) && <button
-                      onClick={() => CashCheckOut(true)}
+                      disabled={savingCheckout} onClick={() => CashCheckOut(true)}
                       style={uniqueModalStyles.buttonStyle}
                       className="notranslate mt-2 mb-2 bg-gray-500 text-white px-4 py-2 rounded-md w-full"
                     >
@@ -2069,11 +2078,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 )}
 
                 <button
-                  onClick={() => CashCheckOut()}
+                  disabled={savingCheckout} onClick={() => CashCheckOut()}
                   style={uniqueModalStyles.buttonStyle}
                   className="notranslate mt-2 mb-2 bg-blue-500 text-white px-4 py-2 rounded-md w-full"
                 >
-                  {fanyi("Collect")} ${stringTofixed(finalPrice)},
+                  {fanyi(savingCheckout ? "Saving payment…" : "Collect")} ${stringTofixed(finalPrice)},
                   {fanyi("including")} ${Math.round((extra) * 100) / 100}
                   {fanyi("Gratuity")}.
                 </button>
@@ -2521,6 +2530,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       />
 
       <dialog key={cartKey} ref={unpaidDialog} className="cart-unpaid-dialog notranslate select-none"
+            onCancel={event => { if (savingCheckout) event.preventDefault(); }}
         aria-label={fanyi("Mark as unpaid?")}>
         <h3 className="text-lg font-semibold text-danger mb-3">{fanyi("Mark as unpaid?")}</h3>
         <div className="flex flex-wrap justify-between gap-2 font-semibold mb-2">
@@ -2529,21 +2539,24 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         </div>
         <p className="text-sm text-secondary mb-4">{fanyi("This will clear the table without collecting payment.")}</p>
         <div className="flex justify-end gap-3">
-          <button type="button" className="btn btn-outline-secondary" onClick={() => unpaidDialog.current.close()}>
+          <button type="button" className="btn btn-outline-secondary" disabled={savingCheckout} onClick={() => unpaidDialog.current.close()}>
             {fanyi("Cancel")}
           </button>
-          <button type="button" className="btn btn-danger bg-danger" disabled={!canConfirmUnpaid} onClick={() => {
-            unpaidDialog.current.close();
+          <button type="button" className="btn btn-danger bg-danger" disabled={!canConfirmUnpaid || savingCheckout} onClick={() => {
             const raw = readCart(cartKey);
-            if (checkUnfinishedTables(JSON.parse(raw || "[]"))) return;
+            if (checkUnfinishedTables(JSON.parse(raw || "[]"))) {
+              unpaidDialog.current.close();
+              return;
+            }
             if (raw !== paymentSource || currentOrder(cartKey)?.id !== unpaidOrderId.current) {
+              unpaidDialog.current.close();
               window.alert('Table changed. Review the order before marking it unpaid.');
               return;
             }
             SendToKitchen();
             MarkAsUnPaid();
           }}>
-            {fanyi("Confirm Unpaid")}
+            {fanyi(savingCheckout ? "Saving payment…" : "Confirm Unpaid")}
           </button>
         </div>
       </dialog>

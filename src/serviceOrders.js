@@ -1,5 +1,5 @@
 // Table is mutable. A service order survives a move, partial payments and the 05:00 boundary.
-import { arrayUnion, doc, getDoc, getDocFromCache, updateDoc, writeBatch } from 'firebase/firestore';
+import { arrayUnion, doc, setDoc, getDoc, getDocFromCache, updateDoc, writeBatch } from 'firebase/firestore';
 import moment from 'moment-timezone';
 import { revenueDayKey } from './revenueDates';
 import { assignNumber, observeNumber } from './orderCounter';
@@ -31,6 +31,22 @@ export function keepOrder(key, order, data) {
     else localStorage.removeItem(slot(key));
     volatile.delete(key);
   } catch { volatile.set(key, order || null); }
+}
+
+// A reconnect can replay an already committed kitchen message. Use the
+// same generated ID for that write without a create-only precondition.
+export async function writeKitchenEvent(events, data) {
+  const ref = doc(events);
+  await setDoc(ref, data, { merge: true });
+  return ref;
+}
+
+// Table and TableIsSent have independent listeners. An old kitchen snapshot
+// can arrive after checkout or after a new party has already taken the table.
+export function readKitchen(key) {
+  const owner = localStorage.getItem(key + '-isSent-order');
+  if (owner && owner !== currentOrder(key)?.id) return '[]';
+  return localStorage.getItem(key + '-isSent') || '[]';
 }
 
 export function orderFields(key) {
@@ -77,7 +93,7 @@ export function persistCart(ref, data, previous, write, action = {}) {
     opening = order;
     summary = { ...order, tableNum, state: 'Open' };
   } else if (empty && old) {
-    const sent = localStorage.getItem(key + '-isSent');
+    const sent = readKitchen(key);
     // Keep the identity until the last kitchen cancellation has been emitted.
     if (action.close || !sent || sent === '[]') {
       if (action.close !== 'Moved') {
@@ -104,9 +120,12 @@ export function persistCart(ref, data, previous, write, action = {}) {
   return result;
 }
 
-export function linkIntent(store, order, intent) {
+export function linkIntent(store, order, intent, full = false) {
   if (!order || !intent) return;
-  updateDoc(orderRef(store, order), { intents: arrayUnion(intent) }).catch(warn);
+  updateDoc(orderRef(store, order), {
+    intents: arrayUnion(intent),
+    ...(full && { fullCardIntents: arrayUnion(intent) })
+  }).catch(warn);
 }
 
 // Seed the register from cached summaries without renumbering old tickets.

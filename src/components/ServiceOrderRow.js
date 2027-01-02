@@ -37,6 +37,8 @@ export default function ServiceOrderRow({ row, zone, store, mobile, expanded, to
       {!mobile && <td className="order-number notranslate">{(payments[0]?.id || ticket.id).slice(0, 4)}</td>}
       <td className="order-name notranslate">{mobile && label + ' · '}{row.tableNum || 'Takeout'}</td>
       <td className="order-status">{status}
+        {payments.some(p => p.additionalCards?.length) &&
+          <div className="text-danger font-weight-bold">Extra card payment · Check details</div>}
         {voids.length > 0 && <div className="text-danger">Canceled × {voids.length}</div>}
       </td>
       <td className="order-total notranslate">{payments.length ? '$' + total.toFixed(2) : '—'}
@@ -57,6 +59,11 @@ export default function ServiceOrderRow({ row, zone, store, mobile, expanded, to
       {payments.map(part => <div className="receipt" key={part.id}>
         <strong>{part.status} · {part.date} · ${part.total.toFixed(2)}</strong>
         <div>Order ID: {part.id}</div>
+        {part.additionalCards?.map(card => <div key={card.id} className="alert alert-warning">
+          Also paid by card · ${Number(card.metadata.total).toFixed(2)} · {parseDateUTC(card.dateTime, zone)}
+          <div>Payment ID: {card.intent_ID}</div>
+          Counted once in sales. Check the reader and cash drawer. No automatic refund.
+        </div>)}
         <Lines data={part.receiptData} />
         <div>{['subtotal','discount','service_fee','tax','tips','total'].map(key =>
           <span key={key} className="mr-2">{key} ${Number(part.metadata?.[key] || 0).toFixed(2)}</span>)}</div>
