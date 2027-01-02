@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 //import {data} from '../data/data.js'
 import React, { useState, useEffect, useRef } from 'react';
 import ReactShadow from 'react-shadow'; // Use default export
@@ -186,6 +187,7 @@ const cartData = [
 
 
 const Card = () => {
+    const { isChinese } = useLanguage();
     const [generatedCode, setGeneratedCode] = useState(null);
 
     const handleSendSMS = async () => {
@@ -310,7 +312,7 @@ const Card = () => {
 
     function fanyi(input) {
 
-        return localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")
+        return isChinese
             ? input
             : translate(input);
     }

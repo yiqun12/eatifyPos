@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { useState, useEffect, useRef } from 'react';
@@ -6,6 +7,7 @@ import { db } from '../firebase/index';
 import { useUserContext } from "../context/userContext";
 
 function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
+  const { t, isChinese } = useLanguage();
   const { user } = useUserContext();
   const [press, setPress] = useState(null);
   const pending = useRef(new Set());
@@ -50,7 +52,7 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
       await updateDoc(ref, { isConfirm: true });
     } catch (error) {
       console.error('Could not confirm order', orderId, error);
-      window.alert('Could not confirm order ' + orderId + '. Please check the order and try again.');
+      window.alert(t("Could not confirm order {id}. Please check the order and try again.").replace('{id}', () => orderId));
     } finally {
       pending.current.delete(orderId);
     }
@@ -64,7 +66,7 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
         onPointerDown={event => holdOrder(event, orderId)}
         onClick={() => confirmOrder(orderId)}
       >
-        Confirm
+        {t("Confirm")}
       </button>
     );
   }
@@ -107,7 +109,7 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
       <div class="">
         <div class="card-header">
           <div className="d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Notification&nbsp;<span
+            <h5 class="mb-0">{t("Notification")}&nbsp;<span
               style={{
                 display: 'inline-flex', // changed from 'flex' to 'inline-flex'
                 alignItems: 'center',
@@ -139,11 +141,11 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
 
             <thead>
               <tr>
-                <th style={{ "font-size": "16px" }} scope="col">Order ID</th>
+                <th style={{ "font-size": "16px" }} scope="col">{t("Order ID")}</th>
                 {/* <th style={{ "font-size": "16px" }} scope="col">Name</th> */}
-                <th style={{ "font-size": "16px" }} scope="col">Dining Table</th>
+                <th style={{ "font-size": "16px" }} scope="col">{t("Dining Table")}</th>
                 {/* <th style={{ "font-size": "16px" }} scope="col">Date</th> */}
-                <th style={{ "font-size": "16px" }} scope="col">Time</th>
+                <th style={{ "font-size": "16px" }} scope="col">{t("Time")}</th>
               </tr>
             </thead>
             <tbody>
@@ -159,7 +161,7 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
                     {/* <td className="order-status notranslate" data-title="status" style={{ whiteSpace: "nowrap" }}> {order.Status}</td> */}
                     {/* <td className="order-name notranslate" data-title="name" style={{ whiteSpace: "nowrap" }}>{order.username}</td> */}
                     <td className="order-Table notranslate" data-title="Dining Table" style={{ whiteSpace: "nowrap" }}>
-                      {order.table ? order.table : "no table"}
+                      {order.table ? order.table : t("no table")}
                     </td>
                     <td className="order-Total notranslate" data-title="Total" style={{ whiteSpace: "nowrap" }}>
                       {order.date}
@@ -173,7 +175,7 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
                     <td colSpan={8} style={{ padding: "10px" }}>
                       <div className="receipt">
                         <div className='flex'>
-                          <span>Order ID:</span>
+                          <span>{t("Order ID:")}</span>
 
                           <span className='notranslate'>{order.orderId}</span>
                         </div>
@@ -181,7 +183,7 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
 
                           {order.Status === "Delivery" ?
                             <div>
-                              <div>Reference Tag: Order Number is {order.orderId.substring(0, 2)}</div>
+                              <div>{t("Reference Tag: Order Number is")} {order.orderId.substring(0, 2)}</div>
                             </div>
                             : null
                           }
@@ -190,7 +192,7 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
                         {order.items && order.items.map(item => (
                           <div key={item.id}>
                             <p className='notranslate'>
-                              {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? (item?.CHI) : (item?.name)}
+                              {(isChinese && item?.CHI) || item?.name || item?.CHI}
 
                               {item.attributeSelected && Object.keys(item.attributeSelected).map(attributeKey => (
                                 <span>
@@ -202,7 +204,7 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
                                   )
                                 </span>
                               ))}
-                              &nbsp;x {item.quantity} @ ${roundToTwoDecimalsTofix(item.subtotal)} each = ${roundToTwoDecimalsTofix(item.itemTotalPrice)}
+                              &nbsp;x {item.quantity} @ ${roundToTwoDecimalsTofix(item.subtotal)} {t("each = $")}{roundToTwoDecimalsTofix(item.itemTotalPrice)}
                             </p>
 
 
@@ -225,7 +227,7 @@ function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
         {rows.length <= 0
           ?
           <div class="card-footer border-0 py-5">
-            <span class="text-muted text-sm">There is no pending dine in order at this moment.</span>
+            <span class="text-muted text-sm">{t("There is no pending dine in order at this moment.")}</span>
           </div> :
           null
 

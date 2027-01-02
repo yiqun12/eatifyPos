@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import { createSeatLayoutSync, saveSeatLayout, SeatLayoutError } from '../seatLayout';
 import { prepareTableCart, readCart } from "../cartRevision";
 import React from 'react';
@@ -47,6 +48,7 @@ const Iframe = forwardRef(({ src, width, height, layoutSync, seatActive }, ref) 
 });
 
 function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate, seatActive = true }) {
+    const { t, isChinese } = useLanguage();
 
     const [divWidth, setDivWidth] = useState(0);
     const divRef = useRef();
@@ -158,25 +160,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         }
     }, [id]); // id来自useMyHook，会在localStorage变化时更新
 
-    // for translate
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = (text) => {
-        // const trans = sessionStorage.getItem("translations")
-        //console.log(trans)
-        //console.log(sessionStorage.getItem("translationsMode"))
 
-        if (trans != null) {
-            if (sessionStorage.getItem("translationsMode") != null) {
-                // return the translated text with the right mode
-                if (trans[text] != null) {
-                    if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-                        return trans[text][sessionStorage.getItem("translationsMode")]
-                }
-            }
-        }
-        // base case to just return the text if no modes/translations are found
-        return text
-    }
 
     if (!sessionStorage.getItem("tableMode")) {
         sessionStorage.setItem("tableMode", "table-NaN");
@@ -506,8 +490,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                             const hours = date.getHours().toString().padStart(2, '0');
                             const minutes = date.getMinutes().toString().padStart(2, '0');
                             const formattedTime = `${hours}:${minutes}`;
-                            const lang = localStorage.getItem("Google-language");
-                            if (lang?.includes("Chinese") || lang?.includes("中")) {
+                            if (isChinese) {
                                 return `开台时间: ${formattedTime}`;
                             } else {
                                 return `Start Time: ${formattedTime}`;
@@ -718,7 +701,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                                                     setView(true)
                                                                 }}
                                                                 className="btn btn-sm btn-outline-secondary mx-1 text-black border-black ">
-                                                                View Orders
+                                                                {t("View Orders")}
                                                             </button>
                                                         )}
                                                         <button
@@ -733,7 +716,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
 
                                                             }}
                                                             className="btn btn-sm btn-primary mx-1" style={{ backgroundColor: '#007bff', borderColor: '#007bff' }}>
-                                                            Print and Back
+                                                            {t("Print and Back")}
                                                         </button>
                                                     </div>
                                                 </div>

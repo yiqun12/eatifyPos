@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { updateDoc } from 'firebase/firestore';
+import { LanguageProvider, LanguageSelector } from '../Language';
 import Notifications from './Test_Notification_Page';
 
 jest.mock('../firebase/index', () => ({ db: {} }));
@@ -49,6 +50,30 @@ test.each([390, 1366])('a new first row cannot take a press at width %i', screen
     { isConfirm: true }
   );
   expect(confirm()).not.toBe(target);
+});
+
+test.each([390, 1366])('language changes keep the pressed order when a new row arrives at width %i', screenWidth => {
+  window.innerWidth = screenWidth;
+  jest.spyOn(navigator, 'language', 'get').mockReturnValue('zh-TW');
+  const view = orders => (
+    <LanguageProvider><LanguageSelector />{list(orders)}</LanguageProvider>
+  );
+  const { rerender } = render(view([original]));
+  const target = screen.getByRole('button', { name: '确认' });
+  pointer(target, 'pointerdown');
+  rerender(view([incoming, original]));
+  const language = screen.getByRole('combobox');
+  fireEvent.change(language, { target: { value: 'en' } });
+  expect(confirm()).toBe(target);
+  fireEvent.change(language, { target: { value: 'auto' } });
+  expect(screen.getByRole('button', { name: '确认' })).toBe(target);
+  pointer(target, 'pointerup');
+  fireEvent.click(target);
+  expect(updateDoc).toHaveBeenCalledTimes(1);
+  expect(updateDoc).toHaveBeenCalledWith(
+    'stripe_customers/tester/TitleLogoNameContent/shop/PendingDineInOrder/first-order',
+    { isConfirm: true }
+  );
 });
 
 test.each(['cancel', 'blur', 'drag away'])('release the list without confirming on %s', action => {

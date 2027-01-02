@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { useState, useEffect } from 'react';
@@ -7,6 +8,7 @@ import { doc, updateDoc, arrayUnion, collection, setDoc, getDoc } from 'firebase
 import firebase from 'firebase/compat/app';
 
 const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, storeID, connected_stripe_account_id }) => {
+  const { t } = useLanguage();
   const country = 'US'
   // the three variables we keep track of for payment
   // TODO: Save these two values to somewhere so no need to
@@ -279,15 +281,15 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
   return (
     <div>
 
-      <div className='mb-1' style={{ fontWeight: 'bold' }}>Available Front Desk Payment Terminal:</div>
+      <div className='mb-1' style={{ fontWeight: 'bold' }}>{t("Available Front Desk Payment Terminal:")}</div>
       {items?.map((item, index) => (
         <div key={item.id}>
           <label className='flex'>
-            POS Machine( {item.id}) No.{items.length - index} --- Added in&nbsp;{formatDate(item.date)}
+            {t("POS Machine(")} {item.id}{t(") No.")}{items.length - index} {t("--- Added in")}&nbsp;{formatDate(item.date)}
           </label>
         </div>
       ))}
-      <div className='mb-1' ><span style={{ fontWeight: 'bold' }}>Available Kiosk Payment Terminal:</span><span>(Tap to navigate to the kiosk page)</span></div>
+      <div className='mb-1' ><span style={{ fontWeight: 'bold' }}>{t("Available Kiosk Payment Terminal:")}</span><span>{t("(Tap to navigate to the kiosk page)")}</span></div>
 
       {itemsKiosk?.map((item, index) => (
         <div key={item.id}>
@@ -295,7 +297,7 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
             style={{ color: 'blue', "text-underline-offset": "4px", textDecoration: 'underline', cursor: 'pointer' }}
             onClick={() => window.location.href = `/store?store=${storeID}#${item.id}`}
           >
-            POS Machine( {item.id}) No.{itemsKiosk.length - index} --- Added in {formatDate(item.date)}
+            {t("POS Machine(")} {item.id}{t(") No.")}{itemsKiosk.length - index} {t("--- Added in")} {formatDate(item.date)}
           </label>
         </div>
       ))}
@@ -311,7 +313,7 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
               onClick={() => setIsExpanded(true)}
             >
               <i className="bi bi-arrows-expand me-2"></i>
-              Register New POS Machine
+              {t("Register New POS Machine")}
             </button>
           )}
         </div>
@@ -321,7 +323,7 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
             <div className="flex flex-wrap -mx-3 mb-6">
               <div className="w-full px-3">
                 <label className="text-gray-700 mt-3 mb-2" htmlFor="streetAddress">
-                  Store Display Name
+                  {t("Store Display Name")}
                 </label>
                 <input
                   className="form-control appearance-none block w-full bg-gray-200 text-gray-700 border border-red-500 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white"
@@ -333,7 +335,7 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
               </div>
               <div className="w-full px-3">
                 <label className="text-gray-700 mt-3 mb-2">
-                  Store Location Address:
+                  {t("Store Location Address:")}
                 </label>
                 <input
                   className="form-control appearance-none block w-full bg-gray-200 text-gray-700 border border-red-500 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white"
@@ -345,7 +347,7 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
               </div>
               <div className="w-full px-3">
                 <label className="text-gray-700 mt-3 mb-2">
-                  City:
+                  {t("City:")}
                 </label>
                 <input
                   className="form-control appearance-none block w-full bg-gray-200 text-gray-700 border border-gray-200 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white focus:border-gray-500"
@@ -357,7 +359,7 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
               </div>
               <div className="w-full px-3">
                 <label className="text-gray-700 mt-3 mb-2">
-                  State:
+                  {t("State:")}
                 </label>
                 <input
                   className="form-control appearance-none block w-full bg-gray-200 text-gray-700 border border-gray-200 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white focus:border-gray-500"
@@ -369,7 +371,7 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
               </div>
               <div className="w-full px-3">
                 <label className="text-gray-700 mt-3 mb-2">
-                  Zip Code:
+                  {t("Zip Code:")}
                 </label>
                 <input
                   className="form-control appearance-none block w-full bg-gray-200 text-gray-700 border border-gray-200 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white focus:border-gray-500"
@@ -381,13 +383,13 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
               </div>
               <div className="w-full px-3">
                 <label className="text-gray-700 mt-3 mb-2">
-                  Unique Stripe Terminal Registration code:
+                  {t("Unique Stripe Terminal Registration code:")}
                 </label>
                 <input
                   className="form-control appearance-none block w-full bg-gray-200 text-gray-700 border border-gray-200 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white focus:border-gray-500"
                   id="stripeTerminalRegistrationCode"
                   type="text"
-                  placeholder="Registration code from POS machine."
+                  placeholder={t("Registration code from POS machine.")}
                   value={registrationCode}
                   translate="no"
                   onChange={e => setRegistrationCode(e.target.value)}
@@ -397,7 +399,7 @@ const PaymentComponent = ({ City, Address, State, ZipCode, storeDisplayName, sto
             <div style={{ color: 'red' }}>{error_}</div>
             <div className="flex justify-end" >
               <button id="register-terminal-button" onClick={() => registerTerminal_()}
-                className="ml-2 bg-gray-400 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded" >Register Cashier POS Machine</button>
+                className="ml-2 bg-gray-400 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded" >{t("Register Cashier POS Machine")}</button>
             </div>
           </div>
         </form>

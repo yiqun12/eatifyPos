@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React from 'react';
 import { motion } from 'framer-motion';
 import { PlayIcon } from '@heroicons/react/24/solid';
@@ -30,6 +31,7 @@ const videos = [
 ];
 
 const VideoTutorials = () => {
+  const { t } = useLanguage();
   const openVideoLink = (url) => {
     window.open(url, '_blank');
   };
@@ -45,7 +47,7 @@ const VideoTutorials = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5 }}
           >
-            Video Tutorials
+            {t("Video Tutorials")}
           </motion.h2>
           <motion.p
             className="section-subtitle"
@@ -54,7 +56,7 @@ const VideoTutorials = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5, delay: 0.2 }}
           >
-            Watch our demonstration videos to see the system in action
+            {t("Watch our demonstration videos to see the system in action")}
           </motion.p>
         </div>
 
@@ -74,7 +76,7 @@ const VideoTutorials = () => {
               >
                 <img
                   src={video.thumbnail}
-                  alt={video.title}
+                  alt={t(video.title)}
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-black bg-opacity-10 flex items-center justify-center group-hover:bg-opacity-20 transition-all duration-300">
@@ -87,15 +89,15 @@ const VideoTutorials = () => {
                 </div>
               </div>
               <div className="p-6">
-                <h3 className="text-lg font-medium text-gray-900">{video.title}</h3>
-                <p className="mt-2 text-sm text-gray-500">{video.description}</p>
+                <h3 className="text-lg font-medium text-gray-900">{t(video.title)}</h3>
+                <p className="mt-2 text-sm text-gray-500">{t(video.description)}</p>
                 <a
                   href={video.videoUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-4 inline-block text-orange-500 font-medium text-sm hover:text-orange-500-dark transition-colors duration-300"
                 >
-                  Watch Video
+                  {t("Watch Video")}
                 </a>
               </div>
             </motion.div>

@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React from 'react'
 import "react-responsive-carousel/lib/styles/carousel.min.css";
 import { useState } from 'react';
@@ -6,6 +7,7 @@ import { useMyHook } from './myHook';
 import { useMemo } from 'react';
 
 const Hero = ({ isKiosk, directoryType, isDineIn, setIsDineIn }) => {
+  const { isChinese } = useLanguage();
   /**listen to localtsorage */
   const { id, saveId } = useMyHook(null);
   useEffect(() => {
@@ -16,22 +18,6 @@ const Hero = ({ isKiosk, directoryType, isDineIn, setIsDineIn }) => {
   // console.log("sbaijwos")
   // console.log(directoryType)
 
-  // for translations sake
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-
-    return (text) => {
-      if (trans != null && translationsMode != null) {
-        if (trans[text] != null && trans[text][translationsMode] != null) {
-          return trans[text][translationsMode];
-        }
-      }
-
-      return text;
-    };
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
 
   return (
     <div style={{ display: 'flex' }} className='max-w-[1000px]'>
@@ -63,13 +49,13 @@ const Hero = ({ isKiosk, directoryType, isDineIn, setIsDineIn }) => {
           } else {
             if (sessionStorage.getItem('table') === null || sessionStorage.getItem('table') === "") {
 
-              alert(localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
+              alert(isChinese ?
                 "您需要扫描餐桌上的二维码来选取堂食" : "You need to scan the qr code from the table to switch to dine in mode");
             } else {
               if (!directoryType) {
                 setIsDineIn(!isDineIn)
               } else {
-                alert(localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
+                alert(isChinese ?
                   "请先结清已有订单后再进行外卖点单。"
                   : "Please settle your existing order before placing a new delivery order.");
               }
@@ -78,20 +64,20 @@ const Hero = ({ isKiosk, directoryType, isDineIn, setIsDineIn }) => {
 
         }
         }
-          style={{ "fontSize": "14px" }}>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? "外卖" : "ToGo"}</label>
+          style={{ "fontSize": "14px" }}>{isChinese ? "外卖" : "ToGo"}</label>
         <label htmlFor="switchDineIn" onClick={() => {
           if (isKiosk) {
             setIsDineIn(!isDineIn)
 
           } else {
             if (sessionStorage.getItem('table') === null || sessionStorage.getItem('table') === "") {
-              alert(localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
+              alert(isChinese ?
                 "您需要扫描餐桌上的二维码来选取堂食" : "You need to scan the qr code from the table to switch to dine in mode");
             } else {
               if (!directoryType) {
                 setIsDineIn(!isDineIn)
               } else {
-                alert(localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
+                alert(isChinese ?
                   "请先结清已有订单后再进行外卖点单。"
                   : "Please settle your existing order before placing a new delivery order.");
               }
@@ -100,11 +86,11 @@ const Hero = ({ isKiosk, directoryType, isDineIn, setIsDineIn }) => {
 
         }
         }
-          style={{ "fontSize": "14px" }}>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? "堂食" : "DineIn"}</label>
+          style={{ "fontSize": "14px" }}>{isChinese ? "堂食" : "DineIn"}</label>
         <div className="switch-wrapper">
           <div className="switch">
-            <div style={{ "fontSize": "14px" }}>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? "外卖" : "ToGo"}</div>
-            <div style={{ "fontSize": "14px" }}>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? "堂食" : "DineIn"}</div>
+            <div style={{ "fontSize": "14px" }}>{isChinese ? "外卖" : "ToGo"}</div>
+            <div style={{ "fontSize": "14px" }}>{isChinese ? "堂食" : "DineIn"}</div>
           </div>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 /**
 * Use the CSS tab above to style your Element's container.
 */
@@ -12,6 +13,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faTrash } from '@fortawesome/free-solid-svg-icons';
 
 function Checkout(props) {
+  const { t } = useLanguage();
   // Format amount for diplay in the UI
 
   const { user, user_loading} = useUserContext();
@@ -103,24 +105,6 @@ const handleMouseLeave = () => {
 
 
             // for translation
-            const trans = JSON.parse(sessionStorage.getItem("translations"))
-            const t = (text) => {
-              // const trans = sessionStorage.getItem("translations")
-             // console.log(trans)
-             // console.log(sessionStorage.getItem("translationsMode"))
-          
-              if (trans != null) {
-                if (sessionStorage.getItem("translationsMode") != null) {
-                  // return the translated text with the right mode
-                  if (trans[text] != null) {
-                      if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-                        return trans[text][sessionStorage.getItem("translationsMode")]
-                  }
-                }
-              } 
-              // base case to just return the text if no modes/translations are found
-              return text
-            }
 
     document
       .querySelector('#payment-form')
@@ -201,24 +185,6 @@ const handleMouseLeave = () => {
   //console.log(selectedOption)
 
           // for translation
-          const trans = JSON.parse(sessionStorage.getItem("translations"))
-          const t = (text) => {
-            // const trans = sessionStorage.getItem("translations")
-          //  console.log(trans)
-          //  console.log(sessionStorage.getItem("translationsMode"))
-        
-            if (trans != null) {
-              if (sessionStorage.getItem("translationsMode") != null) {
-                // return the translated text with the right mode
-                if (trans[text] != null) {
-                    if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-                      return trans[text][sessionStorage.getItem("translationsMode")]
-                }
-              }
-            } 
-            // base case to just return the text if no modes/translations are found
-            return text
-          }
 
   return (
     <div>

@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 /**
 * Use the CSS tab above to style your Element's container.
 */
@@ -299,24 +300,6 @@ function Checkout(props) {
   //     });
 
   //   // for translation
-  //   const trans = JSON.parse(sessionStorage.getItem("translations"))
-  //   const t = (text) => {
-  //     // const trans = sessionStorage.getItem("translations")
-  //     // console.log(trans)
-  //     // console.log(sessionStorage.getItem("translationsMode"))
-
-  //     if (trans != null) {
-  //       if (sessionStorage.getItem("translationsMode") != null) {
-  //         // return the translated text with the right mode
-  //         if (trans[text] != null) {
-  //           if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-  //             return trans[text][sessionStorage.getItem("translationsMode")]
-  //         }
-  //       }
-  //     }
-  //     // base case to just return the text if no modes/translations are found
-  //     return text
-  //   }
 
   //   document
   //     .querySelector('#payment-form')
@@ -417,24 +400,6 @@ function Checkout(props) {
   //console.log(selectedOption)
 
   // for translation
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = (text) => {
-    // const trans = sessionStorage.getItem("translations")
-    // console.log(trans)
-    // console.log(sessionStorage.getItem("translationsMode"))
-
-    if (trans != null) {
-      if (sessionStorage.getItem("translationsMode") != null) {
-        // return the translated text with the right mode
-        if (trans[text] != null) {
-          if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-            return trans[text][sessionStorage.getItem("translationsMode")]
-        }
-      }
-    }
-    // base case to just return the text if no modes/translations are found
-    return text
-  }
   const [isKiosk, setIsKiosk] = useState(false);
   const [kioskHash, setkioskHash] = useState("");
 
@@ -560,6 +525,7 @@ function Checkout(props) {
   );
 };
 function CardSection(props) {
+  const { t } = useLanguage();
 
   const params = new URLSearchParams(window.location.search);
 
@@ -597,24 +563,6 @@ function CardSection(props) {
   const elements = useElements();
 
   // for translation
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = (text) => {
-    // const trans = sessionStorage.getItem("translations")
-    // console.log(trans)
-    // console.log(sessionStorage.getItem("translationsMode"))
-
-    if (trans != null) {
-      if (sessionStorage.getItem("translationsMode") != null) {
-        // return the translated text with the right mode
-        if (trans[text] != null) {
-          if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-            return trans[text][sessionStorage.getItem("translationsMode")]
-        }
-      }
-    }
-    // base case to just return the text if no modes/translations are found
-    return text
-  }
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -911,6 +859,7 @@ function CardSection(props) {
 
 
 function PayHistory(props) {
+  const { t } = useLanguage();
   const params = new URLSearchParams(window.location.search);
 
   const store = params.get('store') ? params.get('store').toLowerCase() : "";
@@ -1140,24 +1089,6 @@ function PayHistory(props) {
   }, [props.receiptToken]); // empty dependency array to run once on mount
   //console.log(elements.getElement(CardElement))
 
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = (text) => {
-    // const trans = sessionStorage.getItem("translations")
-    //console.log(trans)
-    //console.log(sessionStorage.getItem("translationsMode"))
-
-    if (trans != null) {
-      if (sessionStorage.getItem("translationsMode") != null) {
-        // return the translated text with the right mode
-        if (trans[text] != null) {
-          if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-            return trans[text][sessionStorage.getItem("translationsMode")]
-        }
-      }
-    }
-    // base case to just return the text if no modes/translations are found
-    return text
-  }
 
   // Extract the client secret from the query string params.
   const query = new URLSearchParams(useLocation().search);

@@ -34,12 +34,14 @@ test('offline account navigation, seat iframe resources and interrupted update',
   const origin = 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch({channel:'chrome'});
   t.after(() => browser.close());
-  const ctx = await browser.newContext({serviceWorkers:'allow'});
+  const ctx = await browser.newContext({serviceWorkers:'allow', locale:'zh-TW'});
   await ctx.route('**/*', route => new URL(route.request().url()).origin === origin
     ? route.continue() : route.abort());
   const p = await ctx.newPage();
   await p.goto(origin + '/account');
   await p.locator('#password').waitFor();
+  assert.equal(await p.locator('html').getAttribute('lang'), 'zh-Hans');
+  await p.locator('button[value="en"]').click();
   await p.waitForFunction(() => navigator.serviceWorker.controller !== null);
   const assets = await p.evaluate(async () => {
     const name = (await caches.keys()).find(k => k.startsWith('eatify-pos-shell-'));
@@ -65,10 +67,14 @@ test('offline account navigation, seat iframe resources and interrupted update',
   await ctx.setOffline(true);
   assert((await p.reload()).fromServiceWorker());
   await p.locator('#password').waitFor();
+  assert.equal(await p.locator('html').getAttribute('lang'), 'en');
+  await p.locator('button[value="auto"]').click();
+  await p.getByText('一次性登录', { exact: true }).waitFor();
   const next = await ctx.newPage();
   await p.close();
   assert((await next.goto(origin + '/account#charts')).fromServiceWorker());
   await next.locator('#password').waitFor();
+  assert.equal(await next.locator('html').getAttribute('lang'), 'zh-Hans');
   for (const file of fs.readdirSync(path.join(root, 'static/media'))) {
     if (!file.endsWith('.map')) assert(assets.includes('/static/media/' + file), file);
   }

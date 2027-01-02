@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React from 'react';
 import { motion } from 'framer-motion';
 
@@ -23,6 +24,7 @@ const testimonials = [
 ];
 
 const Testimonials = () => {
+  const { t } = useLanguage();
   return (
     <div id="testimonials" className="bg-white py-8 sm:py-12 md:py-16 lg:py-24">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -35,7 +37,7 @@ const Testimonials = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5 }}
           >
-            <h2 className="section-title">What Our Customers Say</h2>
+            <h2 className="section-title">{t("What Our Customers Say")}</h2>
 
 
           </motion.h2>
@@ -46,7 +48,7 @@ const Testimonials = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5, delay: 0.2 }}
           >
-            <p className="section-subtitle"> Hear from our customers and their success stories.</p>
+            <p className="section-subtitle"> {t("Hear from our customers and their success stories.")}</p>
 
           </motion.p>
         </div>

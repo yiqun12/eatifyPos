@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import '../css/LogoSlider.css';
@@ -16,6 +17,7 @@ const partnerLogos = [
 ];
 
 const LogoSlider = () => {
+  const { t } = useLanguage();
   const [logos, setLogos] = useState([...partnerLogos, ...partnerLogos]);
   const [position, setPosition] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -89,7 +91,7 @@ const LogoSlider = () => {
           viewport={{ once: true }}
           transition={{ duration: 0.5 }}
         >
-          Trusted by Leading Restaurants
+          {t("Trusted by Leading Restaurants")}
         </motion.h2>
 
         <div
