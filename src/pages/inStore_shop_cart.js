@@ -243,6 +243,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "Cash Pay", output: "现金支付" },
     { input: "Enter the Cash Received", output: "输入收到的现金" },
     { input: "Calculate Give Back Cash", output: "计算返还现金" },
+    { input: "Total changed. Check the new amount and tap Collect again.", output: "应收金额已更新，请核对后再次点击现收。" },
     { input: "Receivable Payment", output: "应收付款" },
     { input: "Give Back Cash", output: "返还现金" },
     { input: "Add return cash as a gratuity", output: "添加返还现金作为小费" },
@@ -953,6 +954,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     // Use one current cart for both the receipt and the amount, even before React gets the update.
     const rows = JSON.parse(readCart(cartKey) || "[]");
     if (!rows.length) {
+      closeUniqueModal();
       setProducts([]);
       setExtra(0);
       setInputValue("");
@@ -964,6 +966,20 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     }
     const subtotal = subtotalFor(rows);
     const due = totalFor(subtotal);
+    // A local edit can reach the cache before React receives the cart update.
+    if (checkUnfinishedTables(rows)) {
+      setProducts(rows);
+      closeUniqueModal();
+      setPendingPaymentAction('cash');
+      setShowUnfinishedTableWarning(true);
+      return;
+    }
+    if (due !== finalPrice) {
+      setProducts(rows);
+      setErrorMessage(fanyi("Total changed. Check the new amount and tap Collect again."));
+      return;
+    }
+    closeUniqueModal();
     const changeTip = keepChange ? Math.max(0, roundToTwoDecimals(Number(inputValue) - due)) : 0;
     const extra_tip = roundToTwoDecimals((parseFloat(extra) || 0) + changeTip);
     const total = roundToTwoDecimals(due + changeTip);
@@ -1373,7 +1389,19 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     };
   }, [inputValue]);
 
+  useEffect(() => {
+    if (!isUniqueModalOpen) return;
+    const refreshCash = event => {
+      if (event.key === cartKey || event.key === null) {
+        setProducts(JSON.parse(readCart(cartKey) || "[]"));
+      }
+    };
+    window.addEventListener('storage', refreshCash);
+    return () => window.removeEventListener('storage', refreshCash);
+  }, [isUniqueModalOpen, cartKey]);
+
   const openUniqueModal = () => {
+    setErrorMessage("");
     setUniqueModalOpen(true);
     resetKeypadProps(); // Reset keypadProps to default values
   };
@@ -2028,10 +2056,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                       {fanyi("Give Back Cash")}: <span className='notranslate'>${Math.round((result - finalPrice) * 100) / 100}</span>
                     </p>
                     {Math.round(result * 100) > Math.round(finalPrice * 100) && <button
-                      onClick={() => {
-                        CashCheckOut(true);
-                        closeUniqueModal();
-                      }}
+                      onClick={() => CashCheckOut(true)}
                       style={uniqueModalStyles.buttonStyle}
                       className="notranslate mt-2 mb-2 bg-gray-500 text-white px-4 py-2 rounded-md w-full"
                     >
@@ -2043,10 +2068,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 )}
 
                 <button
-                  onClick={() => {
-                    CashCheckOut();
-                    closeUniqueModal();
-                  }}
+                  onClick={() => CashCheckOut()}
                   style={uniqueModalStyles.buttonStyle}
                   className="notranslate mt-2 mb-2 bg-blue-500 text-white px-4 py-2 rounded-md w-full"
                 >
