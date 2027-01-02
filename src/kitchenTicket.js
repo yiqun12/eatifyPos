@@ -9,7 +9,8 @@ function kitchenKey(row) {
   const choices = Object.entries(row.attributeSelected || {}).sort().map(([name, values]) => [
     name, [].concat(values).filter(v => v != null && v !== '' && !(name === 'Customized Option' && v === '改价')).sort()
   ]).filter(([, values]) => values.length);
-  return JSON.stringify([row.id || row.count, choices, row.tableRemarks || '']);
+  const id = row.id == null || row.id === '' ? ['legacy', row.count] : String(row.id);
+  return JSON.stringify([id, choices, row.tableRemarks || '']);
 }
 
 // Recreating an ordinary row changes its ID, but does not change the kitchen order.
@@ -40,7 +41,13 @@ export function ticketChanges(sent, current) {
 export function queueTicket(db, uid, store, table, cart, clean, cancelled) {
   const key = store + '-' + table + '-isSent';
   const previous = localStorage.getItem(key);
-  const sent = JSON.parse(previous || '[]');
+  let sent;
+  try { sent = JSON.parse(previous ?? '[]'); }
+  catch { /* Never interpret a corrupt ticket as an empty table. */ }
+  if (!Array.isArray(sent)) {
+    window.alert('Kitchen history is invalid. Check this table before sending again.');
+    return;
+  }
   // Removing an open timer must not send unrelated pending food.
   const current = cancelled
     ? sent.filter(row => row.id !== cancelled.id || row.count !== cancelled.count)
@@ -63,5 +70,7 @@ export function queueTicket(db, uid, store, table, cart, clean, cancelled) {
     }
     window.alert('Kitchen sync failed. Check the ticket before printing again.');
   });
-  localStorage.setItem(key, product);
+  // A queued ticket must not interrupt the corresponding cart removal.
+  try { localStorage.setItem(key, product); }
+  catch { window.alert('Kitchen cache full. Check the ticket before printing again.'); }
 }

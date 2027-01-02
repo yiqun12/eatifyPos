@@ -49,3 +49,35 @@ test('a failed send rolls back its own kitchen record', async () => {
   alert.mockRestore();
   error.mockRestore();
 });
+
+test('numeric identifiers are equivalent to strings, including zero', () => {
+  for (const id of [0, 1]) {
+    expect(ticketChanges([{ ...tea, id }], [{ ...tea, id: String(id), count: 'new' }])).toEqual([]);
+  }
+});
+
+test('a corrupt kitchen record does not trigger a full send', () => {
+  const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  localStorage.setItem(key, 'invalid');
+  send([tea]);
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(writeBatch).not.toHaveBeenCalled();
+  alert.mockRestore();
+});
+
+test('a cache write error after queuing a cancellation does not interrupt removal', () => {
+  const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  const timer = { ...tea, isTableItem: true };
+  localStorage.setItem(key, JSON.stringify([timer]));
+  const batch = { set: jest.fn(), commit: jest.fn().mockResolvedValue() };
+  writeBatch.mockReturnValue(batch);
+  const write = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+  try {
+    send([], timer);
+    expect(batch.commit).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledTimes(1);
+  } finally {
+    write.mockRestore();
+    alert.mockRestore();
+  }
+});
