@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React from 'react';
 import { motion } from 'framer-motion';
 
@@ -33,6 +34,7 @@ const images = [
 ];
 
 const Gallery = () => {
+  const { t } = useLanguage();
   return (
     <div id="gallery" className="bg-gray-50 py-16 sm:py-24">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -44,7 +46,7 @@ const Gallery = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5 }}
           >
-            System Gallery
+            {t("System Gallery")}
           </motion.h2>
           <motion.p
             className="section-subtitle"
@@ -53,7 +55,7 @@ const Gallery = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5, delay: 0.2 }}
           >
-            Explore our POS system interfaces and hardware solutions
+            {t("Explore our POS system interfaces and hardware solutions")}
           </motion.p>
         </div>
 
@@ -75,8 +77,8 @@ const Gallery = () => {
                 />
               </div>
               <div className="p-6">
-                <h3 className="text-lg font-medium text-gray-900">{image.title}</h3>
-                <p className="mt-2 text-sm text-gray-500">{image.description}</p>
+                <h3 className="text-lg font-medium text-gray-900">{t(image.title)}</h3>
+                <p className="mt-2 text-sm text-gray-500">{t(image.description)}</p>
               </div>
             </motion.div>
           ))}

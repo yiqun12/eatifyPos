@@ -8,7 +8,7 @@ async function openHomepageContext(t) {
   const root = path.resolve(process.env.BUILD_PATH || 'build');
   const browser = await chromium.launch({channel: 'chrome'});
   t.after(() => browser.close());
-  const ctx = await browser.newContext({viewport: {width: 1420, height: 880}, serviceWorkers: 'block'});
+  const ctx = await browser.newContext({locale: 'en-US', viewport: {width: 1420, height: 880}, serviceWorkers: 'block'});
   const origin = 'http://127.0.0.1:3380';
   let documents = 0;
   await ctx.route('**/*', route => {
@@ -21,7 +21,7 @@ async function openHomepageContext(t) {
   return {ctx, origin, documentCount: () => documents};
 }
 
-test('homepage keeps its first mount while auth and Google Translate initialize', async t => {
+test('homepage keeps its first mount through language changes and screen resizing', async t => {
   const {ctx, origin, documentCount} = await openHomepageContext(t);
   await ctx.addInitScript(() => {
     window.homeChanges = [];
@@ -31,8 +31,8 @@ test('homepage keeps its first mount while auth and Google Translate initialize'
         for (const node of record.addedNodes) window.homeChanges.push(node.className);
       }
     }).observe(document, {subtree: true, childList: true});
-    // The namespace may exist before the constructor is available.
-    window.google = {translate: {}};
+    sessionStorage.setItem('translations', '{corrupt');
+    localStorage.setItem('Google-language', 'Chinese');
   });
   const page = await ctx.newPage();
   page.setDefaultTimeout(10000);
@@ -43,20 +43,17 @@ test('homepage keeps its first mount while auth and Google Translate initialize'
     await page.setViewportSize({width: index ? 390 : 1280, height: 850});
     await page.goto(origin + url);
     await page.locator('nav a').filter({hasText: /Log ?In/}).first().waitFor({state:'attached'});
-    assert.equal(await page.locator('#google_translate_element').count(), 1);
-    await page.evaluate(() => {
-      window.initCount = 0;
-      window.google.translate.TranslateElement = function (options, id) {
-        window.initCount++;
-        document.getElementById(id).appendChild(document.createElement('select'));
-      };
-      window.eatifyHomeTranslateReady();
-      window.eatifyHomeTranslateReady();
-    });
+    const picker = page.locator('select[aria-label*="Language"]:visible');
+    if (index) await page.getByRole('button', {name: 'Open menu'}).click();
+    await picker.selectOption('zh');
+    await page.getByText('现代餐厅', {exact: true}).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'zh-Hans');
     await page.setViewportSize({width: index ? 1280 : 390, height: 850});
     if (!index) await page.getByRole('button', {name: 'Open menu'}).click();
-    await page.locator('#google_translate_element select').waitFor();
-    assert.equal(await page.evaluate(() => window.initCount), 1);
+    assert.equal(await picker.inputValue(), 'zh');
+    await picker.selectOption('auto');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.equal(await page.locator('script[src*="translate_a/element.js"]').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.homeChanges), ['App']);
     assert.equal(documentCount(), index + 1);
   }
@@ -75,7 +72,6 @@ test('homepage releases the globe and scroll sections when navigating away', asy
   page.setDefaultTimeout(12000);
   const cdp = await ctx.newCDPSession(page);
   await page.addInitScript(() => {
-    window.google = {translate: {TranslateElement: function () {}}};
     window.homeProbe = {draws: 0, releases: 0, old: []};
     for (const proto of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
       const draw = proto.drawElements;

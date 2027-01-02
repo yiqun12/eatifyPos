@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
@@ -9,6 +10,7 @@ import { collection, doc, setDoc,query, where, onSnapshot} from "firebase/firest
 import { db } from '../firebase/index';
 
 const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setProducts, setIsPaymentClick, isPaymentClick, received, setReceived, selectedTable, storeID, chargeAmount, connected_stripe_account_id, discount, service_fee, totalPrice }) => {
+  const { t } = useLanguage();
   // State to store the error message
   const [error, setError] = useState(null);
 
@@ -267,7 +269,7 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
       <div className="">
         <div >
           {items?.length === 0 ?
-            <span>Merchant Does Not Have Available Credit Card Swiper</span>
+            <span>{t("Merchant Does Not Have Available Credit Card Swiper")}</span>
             :
             <div>
               <div>
@@ -286,7 +288,7 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
                         translate="no"
                         onChange={() => setSelectedId(item.id)}
                       />
-                      POS Machine No.{items.length - index} --- Added in {formatDate(item.date)}
+                      {t("POS Machine No.")}{items.length - index} {t("--- Added in")} {formatDate(item.date)}
                     </label>
                   </div>
                 ))}
@@ -308,24 +310,24 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
                         height: '30px',
                       }}
                     />
-                    We have received the payment.</div>
+                    {t("We have received the payment.")}</div>
                 </div> : <div>
 
                   <div class="mt-2 row margin pad">
                     <button id="create-payment-button" className="btn btn-primary" onClick={makePayment}>
-                      Process Payment
+                      {t("Process Payment")}
                     </button>
                   </div>
                   <div class="mt-2 row margin pad">
                     <button id="cancel-payment-button" className="btn btn-danger" onClick={cancelPayment}>
-                      Reset POS Machine
+                      {t("Reset POS Machine")}
                     </button>
                   </div>
                 </div>
 
 
               }
-              {error && <p style={{ color: 'red' }}>Read this carefully and retry: {error}</p>}
+              {error && <p style={{ color: 'red' }}>{t("Read this carefully and retry:")} {error}</p>}
             </div>
           }
         </div>

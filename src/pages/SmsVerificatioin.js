@@ -1,8 +1,10 @@
+import { useLanguage } from '../Language';
 import React, { useState } from 'react';
 import firebase from 'firebase/compat/app';
 import { FaTimes } from 'react-icons/fa';
 
 const PhoneVerificationPopup = ({ isOpen, onClose, onVerificationSuccess, users, purpose }) => {
+    const { t } = useLanguage();
     const [selectedPhone, setSelectedPhone] = useState(users.length > 0 ? users[0].phonenumber : '');
     const [verificationCode, setVerificationCode] = useState('');
     const [isCodeRequested, setIsCodeRequested] = useState(false);
@@ -64,7 +66,7 @@ const PhoneVerificationPopup = ({ isOpen, onClose, onVerificationSuccess, users,
                     <FaTimes size={20} />
                 </button>
 
-                <h2 className="text-xl font-semibold mb-4 text-center">Phone Verification</h2>
+                <h2 className="text-xl font-semibold mb-4 text-center">{t("Phone Verification")}</h2>
 
                 {/* 消息提示框 */}
                 {message.text && (
@@ -75,7 +77,7 @@ const PhoneVerificationPopup = ({ isOpen, onClose, onVerificationSuccess, users,
 
                 {/* 使用单选框（Radio Button）选择手机号 */}
                 <div className="mb-4">
-                    <p className="text-gray-700 font-medium mb-2">Select a phone number:</p>
+                    <p className="text-gray-700 font-medium mb-2">{t("Select a phone number:")}</p>
                     {users.map((user) => (
                         <label key={user.phonenumber} className="flex items-center space-x-2 p-2 border rounded mb-2 cursor-pointer hover:bg-gray-100">
                             <input
@@ -96,14 +98,14 @@ const PhoneVerificationPopup = ({ isOpen, onClose, onVerificationSuccess, users,
                     onClick={requestVerificationCode}
                     className="w-full bg-blue-500 text-white py-2 rounded mb-4"
                 >
-                    Request Verification Code
+                    {t("Request Verification Code")}
                 </button>
 
                 {isCodeRequested && (
                     <div>
                         <input
                             type="text"
-                            placeholder="Enter verification code"
+                            placeholder={t("Enter verification code")}
                             className="w-full p-2 border rounded mb-2"
                             value={verificationCode}
                             onChange={(e) => setVerificationCode(e.target.value)}
@@ -112,7 +114,7 @@ const PhoneVerificationPopup = ({ isOpen, onClose, onVerificationSuccess, users,
                             onClick={validateCode}
                             className="w-full bg-green-500 text-white py-2 rounded"
                         >
-                            Verify Code
+                            {t("Verify Code")}
                         </button>
                     </div>
                 )}

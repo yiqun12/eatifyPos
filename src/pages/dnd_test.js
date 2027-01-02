@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   DndContext,
@@ -65,6 +66,7 @@ function createGroups(groupName, items) {
 
 
 function Dnd_Test(props) {
+  const { t, isChinese } = useLanguage();
   // const main_input = props.main_input;
 
   const main_input = JSON.parse(JSON.stringify(props.main_input));
@@ -545,7 +547,7 @@ function Dnd_Test(props) {
     return Object.keys(items)
       .map((key) =>
         isPaidArray.includes(key) ? (
-          <div key={key}><span className="notranslate">✅&nbsp;{key}&nbsp;</span> is paid&nbsp;</div>
+          <div key={key}><span className="notranslate">✅&nbsp;{key}&nbsp;</span> {t("is paid")}&nbsp;</div>
         ) : (
           <Container
             store={props.store}
@@ -685,7 +687,7 @@ function Dnd_Test(props) {
         {/* <p className="font-bold text-2xl">{item.name}</p> */}
         <span className="notranslate">
 
-          {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? (item?.CHI) : (item?.name)}&nbsp;x&nbsp;
+          {(isChinese && item?.CHI) || item?.name || item?.CHI}&nbsp;x&nbsp;
           <b>{
             Math.round((Math.round(item.quantity) / Math.round(numberOfGroups)) * 100) / 100
           }</b>
@@ -759,11 +761,11 @@ function Dnd_Test(props) {
         {/* Add the Bootstrap button */}
         <div style={{ display: "flex", flexDirection: "column", gap: "12px", alignItems: "center" }}>
           <Button style={{ backgroundColor: "#007bff", color: "white", fontSize: "16px", padding: "10px 20px", borderRadius: "8px", width: "220px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }} onClick={addEmptyGroup}>
-            <span>Add New Group</span>
+            <span>{t("Add New Group")}</span>
           </Button>
 
           <Button style={{ backgroundColor: "#004494", color: "white", fontSize: "16px", padding: "10px 20px", borderRadius: "8px", width: "220px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }} onClick={() => setDirty(true)}>
-            <span>Set Min Unit: {Math.round(numberOfGroups) === 1 ? '' : '1/'}<span className="notranslate">{Math.round(numberOfGroups)}</span></span>
+            <span>{t("Set Min Unit:")} {Math.round(numberOfGroups) === 1 ? '' : '1/'}<span className="notranslate">{Math.round(numberOfGroups)}</span></span>
           </Button>
         </div>
 
@@ -784,12 +786,12 @@ function Dnd_Test(props) {
             <div className="modal-dialog modal-lg" role="document">
               <div className="modal-content">
                 <div className="modal-header">
-                  <h5 className="modal-title">Select Quantity</h5>
+                  <h5 className="modal-title">{t("Select Quantity")}</h5>
                 </div>
 
                 <div className="modal-body text-center">
                   <p className="text-lg font-semibold">
-                    Adjust quantity by{" "}
+                    {t("Adjust quantity by")}{" "}
                     <span>
                       {Math.round(numberOfGroups) === 1 ? "" : "1/"}
                       <span className="notranslate font-bold">{Math.round(numberOfGroups)}</span>
@@ -833,7 +835,7 @@ function Dnd_Test(props) {
                     className="btn btn-primary"
                     onClick={() => handleCloseModal()}
                   >
-                    confirm
+                    {t("confirm")}
                   </button>
 
                 </div>

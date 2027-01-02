@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 //import React from 'react';
 import { CardElement } from '@stripe/react-stripe-js';
 import { useStripe, useElements } from '@stripe/react-stripe-js';
@@ -34,6 +35,7 @@ const CARD_ELEMENT_OPTIONS = {
 
 
 function CardSection(props) {
+  const { t } = useLanguage();
   const isChecked = useRef(true);
 
   function handleCheckboxChange() {
@@ -165,25 +167,6 @@ function CardSection(props) {
 
   }, [customerData.current, stripe, elements,isChecked.current ]);
 
-  // for translate
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = (text) => {
-    // const trans = sessionStorage.getItem("translations")
-    //console.log(trans)
-   // console.log(sessionStorage.getItem("translationsMode"))
-
-    if (trans != null) {
-      if (sessionStorage.getItem("translationsMode") != null) {
-        // return the translated text with the right mode
-        if (trans[text] != null) {
-            if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-              return trans[text][sessionStorage.getItem("translationsMode")]
-        }
-      }
-    } 
-    // base case to just return the text if no modes/translations are found
-    return text
-  }
 
 
   return (

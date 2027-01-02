@@ -1,3 +1,4 @@
+import { LanguageSelector, useLanguage } from '../Language';
 import React from 'react'
 import { useState } from 'react';
 import axios from "axios";
@@ -63,6 +64,7 @@ let globalDirectoryType = false;
 
 
 const Navbar = () => {
+  const { t, isChinese } = useLanguage();
   const failedItem = getGlobalFailedItem();
   const [timeZone, setTimeZone] = useState(getTimeZoneByZip("11214")); // Default to Eastern Time Zone
   const [currentTimeDisplay, setCurrentTimeDisplay] = useState(''); // Add state for current time display
@@ -152,72 +154,6 @@ const Navbar = () => {
 
   const { isOnline } = useNetworkStatus();
 
-  const googleTranslateElementInit = () => {
-    if (window.google && window.google.translate) {
-      new window.google.translate.TranslateElement(
-        {
-          includedLanguages: "en,zh-CN",
-          autoDisplay: false
-        },
-        "google_translate_element"
-      );
-    } else {
-      console.error('Google Translate not initialized correctly');
-    }
-  };
-
-
-  useEffect(() => {
-    const path = window.location.pathname; // Get the current URL path
-    console.log("user: ", user)
-    function removeTranslateElement() {
-      // 1. 清空容器
-      const container = document.getElementById('google_translate_element');
-      if (container) {
-        container.innerHTML = '';
-      }
-
-      // 2. 移除翻译脚本
-      const scripts = Array.from(document.getElementsByTagName('script'));
-      scripts.forEach((s) => {
-        if (s.src.includes('translate_a/element.js')) {
-          s.parentNode.removeChild(s);
-        }
-      });
-
-      // 3. 清理全局对象
-      if (window.google && window.google.translate) {
-        delete window.google.translate;
-      }
-      if (window.googleTranslateElementInit) {
-        delete window.googleTranslateElementInit;
-      }
-    }
-
-
-    if (user === null) {
-      removeTranslateElement()
-      return;
-    }
-
-    console.log("1 widget")
-    // Check if the script is already loaded
-    if (window.google && window.google.translate) {
-      googleTranslateElementInit();
-      return;
-    }
-
-    var addScript = document.createElement("script");
-    addScript.setAttribute(
-      "src",
-      "//translate.google.com/translate_a/element.js?cb=googleTranslateElementInit"
-    );
-    addScript.onerror = function () {
-      console.error('Failed to load the Google Translate script');
-    };
-    document.body.appendChild(addScript);
-    window.googleTranslateElementInit = googleTranslateElementInit;
-  }, [user]);
   const params = new URLSearchParams(window.location.search);
 
   const store = params.get('store') ? params.get('store').toLowerCase() : "";
@@ -641,29 +577,6 @@ const Navbar = () => {
     }, 3000); // Change this to control how long the text stays visible before fading out
   };
   // for translations sake
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-
-    return (text) => {
-      //console.log(trans)
-      //console.log(translationsMode)
-
-
-      if (trans != null) {
-        if (translationsMode != null) {
-          if (trans[text] != null) {
-            if (trans[text][translationsMode] != null) {
-              return trans[text][translationsMode]
-            }
-          }
-        }
-      }
-
-      return text
-    }
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")])
   const [isKiosk, setIsKiosk] = useState(false);
   const [kioskHash, setkioskHash] = useState("");
   useEffect(() => {
@@ -1072,40 +985,6 @@ const Navbar = () => {
     return () => unsubscribe();
   }, [openCheckout]);
 
-  useEffect(() => {
-    let timeoutId = null;
-    let cancelled = false;
-
-    function listenToTranslateWidget() {
-      if (cancelled) return;
-      if ($('.goog-te-combo').length) {
-        $('.goog-te-combo').off('change.navbarLang').on('change.navbarLang', function () {
-          let language = $("select.goog-te-combo option:selected").text();
-          console.log(language);
-          if (localStorage.getItem("Google-language") && localStorage.getItem("Google-language") !== null && language !== localStorage.getItem("Google-language")) {
-            localStorage.setItem("Google-language", language);
-            saveId(Math.random());  // generate a new id here
-          }
-        });
-      } else {
-        timeoutId = setTimeout(listenToTranslateWidget, 1000);
-      }
-    }
-
-    listenToTranslateWidget();
-
-    return () => {
-      cancelled = true;
-      if (timeoutId) clearTimeout(timeoutId);
-      $('.goog-te-combo').off('change.navbarLang');
-    };
-  }, []);
-
-  if (localStorage.getItem("Google-language") && localStorage.getItem("Google-language") !== null) {
-  } else {
-    localStorage.setItem("Google-language", "Select Language");
-  }
-
   function groupAndSumItems(items) {
     items.reverse();
     const groupedItems = {};
@@ -1193,7 +1072,7 @@ const Navbar = () => {
 
               <div className="p-4">
                 <div className='flex justify-between'>
-                  You can view latest order here: (Take a screenshot if needed)
+                  {t("You can view latest order here: (Take a screenshot if needed)")}
                   <DeleteSvg
                     className="cursor-pointer"
                     ref={spanRef2}
@@ -1216,7 +1095,7 @@ const Navbar = () => {
 
                   // Updated to use hideModal
                   className="px-4 py-2 bg-blue-500 rounded hover:bg-blue-600 text-white">
-                  Confirm
+                  {t("Confirm")}
                 </button>
               </div>
 
@@ -1314,7 +1193,7 @@ const Navbar = () => {
                             <div>
                               <div >
                                 <b style={{ borderRadius: "3px" }}>
-                                  Your dining table number is&nbsp;
+                                  {t("Your dining table number is")}&nbsp;
                                   <span className='notranslate'>
                                     {sessionStorage.getItem('table')}
                                   </span>
@@ -1329,7 +1208,7 @@ const Navbar = () => {
                             <div>
                               <div>
 
-                                <b>You are currently in takeout mode.</b>
+                                <b>{t("You are currently in takeout mode.")}</b>
                               </div>
 
                             </div>
@@ -1341,18 +1220,18 @@ const Navbar = () => {
                     }
                     {failedItem ?
                       <span class='text-red-700'>
-                        <span className='notranslate'>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(failedItem.CHI) : (failedItem.name)}
+                        <span className='notranslate'>{(isChinese && failedItem?.CHI) || failedItem?.name || failedItem?.CHI}
                         </span>
-                        &nbsp;Failed to add
+                        &nbsp;{t("Failed to add")}
                       </span>
                       :
                       <span></span>}
                     {directoryType ?
                       <div className='text-base'>
-                        An unpaid order has been sent to the kitchen. Please settle the bill before ordering again.</div>
+                        {t("An unpaid order has been sent to the kitchen. Please settle the bill before ordering again.")}</div>
                       : null
                     }
-                    <div className='text-base'>Scroll down to checkout</div>
+                    <div className='text-base'>{t("Scroll down to checkout")}</div>
 
                   </div>
 
@@ -1392,7 +1271,7 @@ const Navbar = () => {
 
                           <div className='flex-row' style={{ width: "-webkit-fill-available" }}>
                             <div class='notranslate text-black text-lg font-bold flex' style={{ justifyContent: "space-between", color: "black", width: "-webkit-fill-available" }}>
-                              <div>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(product.CHI) : (product.name)}
+                              <div>{(isChinese && product?.CHI) || product?.name || product?.CHI}
                               </div>
                               {!directoryType ? <div style={{ display: "flex" }}>
 
@@ -1535,7 +1414,7 @@ const Navbar = () => {
                                 <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={() => handleTip(15)}>15%</button>
                                 <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={() => handleTip(18)}>18%</button>
                                 <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={() => handleTip(20)}>20%</button>
-                                <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={toggleCustomTipInput}>Other</button>
+                                <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={toggleCustomTipInput}>{t("Other")}</button>
 
                               </div>
                             ) : (
@@ -1543,7 +1422,7 @@ const Navbar = () => {
                                 <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={() => handleTip(0)}>0%</button>
                                 <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={() => handleTip(3)}>3%</button>
                                 <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={() => handleTip(5)}>5%</button>
-                                <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={toggleCustomTipInput}>Other</button>
+                                <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onClick={toggleCustomTipInput}>{t("Other")}</button>
                               </div>
                             )
                           ) : null}
@@ -1555,10 +1434,10 @@ const Navbar = () => {
                                 className="appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
                                 value={customTip}
                                 onChange={handleCustomTipChange}
-                                placeholder="Enter gratuity amount"
+                                placeholder={t("Enter gratuity amount")}
                               />
                               <button className="mt-2 bg-green-500 hover:bg-green-700 text-white font-bold py-2 px-4 rounded w-full" onClick={handleCustomTip}>
-                                Add Cash Gratuity Amount
+                                {t("Add Cash Gratuity Amount")}
                               </button>
                             </div>
                           )}
@@ -1634,7 +1513,7 @@ const Navbar = () => {
                             <span >
                               <FontAwesomeIcon icon={faCreditCard} />
                             </span>
-                            <span> &nbsp;Pickup/Dine-In Only
+                            <span> &nbsp;{t("Pickup/Dine-In Only")}
                             </span>
                           </span>
 
@@ -1670,7 +1549,7 @@ const Navbar = () => {
                               <span >
                                 <FontAwesomeIcon icon={faTruck} />
                               </span>
-                              <span> &nbsp;Request Food Delivery
+                              <span> &nbsp;{t("Request Food Delivery")}
                               </span>
                             </button>
                           </div>
@@ -1686,7 +1565,7 @@ const Navbar = () => {
                                       checkGeolocation()
                                     }}
                                   >
-                                    Detect Location
+                                    {t("Detect Location")}
                                   </button>
                                   :
                                   <button
@@ -1702,7 +1581,7 @@ const Navbar = () => {
                                       setAddNewAdress(true)
                                     }}
                                   >
-                                    Add New Address
+                                    {t("Add New Address")}
                                   </button>
                               }
 
@@ -1723,7 +1602,7 @@ const Navbar = () => {
                                 }}
 
                               >
-                                Back
+                                {t("Back")}
                               </button>
                             </div>
                             {loadingContact ?
@@ -1785,7 +1664,7 @@ const Navbar = () => {
                                       {address.city}, {address.state} {address.zipCode}
                                     </span>
                                     <div className=" flex justify-between items-center mb-1">
-                                      <span className="text-gray-500 text-sm notranslate">Phone: {address.dropoffPhoneNumber}</span>
+                                      <span className="text-gray-500 text-sm notranslate">{t("Phone:")} {address.dropoffPhoneNumber}</span>
                                       <div
                                         onClick={(e) => {
                                           e.stopPropagation(); // Prevents the setActiveAddressId from triggering when the button is clicked
@@ -1799,7 +1678,7 @@ const Navbar = () => {
                                         }}
                                         className="cursor-pointer px-2 py-1 bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors text-sm">
                                         <FontAwesomeIcon icon={faEdit} />
-                                        <span>&nbsp;Edit</span>
+                                        <span>&nbsp;{t("Edit")}</span>
                                       </div>
                                     </div>
 
@@ -1821,7 +1700,7 @@ const Navbar = () => {
                         <div>
                           <div className="mb-2">
                             <label htmlFor="dropoffAddress" className="block text-sm font-medium text-gray-700">
-                              Delivery Street
+                              {t("Delivery Street")}
                             </label>
                             <input
                               type="text"
@@ -1835,7 +1714,7 @@ const Navbar = () => {
 
                           <div className="mb-2">
                             <label htmlFor="city" className="block text-sm font-medium text-gray-700">
-                              City
+                              {t("City")}
                             </label>
                             <input
                               type="text"
@@ -1849,7 +1728,7 @@ const Navbar = () => {
 
                           <div className="mb-2">
                             <label htmlFor="state" className="block text-sm font-medium text-gray-700">
-                              State
+                              {t("State")}
                             </label>
                             <input
                               type="text"
@@ -1862,7 +1741,7 @@ const Navbar = () => {
                           </div>
                           <div className="mb-2">
                             <label htmlFor="zipCode" className="block text-sm font-medium text-gray-700">
-                              ZIP Code
+                              {t("ZIP Code")}
                             </label>
                             <input
                               type="text"
@@ -1875,7 +1754,7 @@ const Navbar = () => {
                           </div>
                           <div className="mb-2">
                             <label htmlFor="dropoffPhoneNumber" className="block text-sm font-medium text-gray-700">
-                              Contact Phone Number
+                              {t("Contact Phone Number")}
                             </label>
                             <input
                               type="text"
@@ -1901,10 +1780,10 @@ const Navbar = () => {
                               <FontAwesomeIcon icon={faCreditCard} />
                             </span>
 
-                            <span>Order Total: ${stringTofixed(parseFloat(tipAmount) + parseFloat(totalPrice * (Number(JSON.parse(sessionStorage.getItem("TitleLogoNameContent"))?.TaxRate) / 100 + 1))
+                            <span>{t("Order Total: $")}{stringTofixed(parseFloat(tipAmount) + parseFloat(totalPrice * (Number(JSON.parse(sessionStorage.getItem("TitleLogoNameContent"))?.TaxRate) / 100 + 1))
                               + parseFloat(isDineIn ? totalPrice * 0.15 : 0)
                             )
-                            } + delivery</span>
+                            } {t("+ delivery")}</span>
 
                           </span>
 
@@ -1914,7 +1793,7 @@ const Navbar = () => {
 
                       {successMessage && (
                         <div className='text-red'>
-                          Error:
+                          {t("Error:")}
                           {successMessage}
                         </div>
 
@@ -2011,7 +1890,7 @@ const Navbar = () => {
             <div className='flex ml-auto pr-4 '>
               <div className='flex mt-1'>
                 {user ?
-                  <div className='' id="google_translate_element"></div>
+                  <LanguageSelector />
                   : null
                 }
               </div>
@@ -2025,7 +1904,7 @@ const Navbar = () => {
                 >
                   <i className="bi bi-file-earmark-text"></i>
                   {isMobile ?
-                    <span></span> : <span>Notes</span>
+                    <span></span> : <span>{t("Notes")}</span>
 
                   }
 
@@ -2042,7 +1921,7 @@ const Navbar = () => {
                   <i className="bi bi-cart"></i>
                   {isMobile ?
                     <span></span> : <span className='notranslate'>
-                      {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t("购物车") : ("Cart")}
+                      {t("Cart")}
                     </span>
 
                   }
@@ -2095,15 +1974,15 @@ const Navbar = () => {
                         <i className="bi bi-person"></i>
                         <span>
                           {user ?
-                            (isMobile ? "" : "Account")
+                            (isMobile ? "" : t("Account"))
                             :
-                            (isMobile ? "" : "LogIn")
+                            (isMobile ? "" : t("LogIn"))
                           }
                         </span>
                       </button>
                     ) : null
                   ) : (
-                    <div>Loading...</div>
+                    <div>{t("Loading...")}</div>
                   )
                 )
               }

@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { useState, useEffect, useRef } from 'react';
@@ -12,6 +13,7 @@ import { lookup } from 'zipcode-to-timezone';
 
 
 function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }) {
+  const { t, isChinese } = useLanguage();
 
   function getTimeZoneByZip(zipCode) {
     // Use the library to find the timezone ID from the ZIP code
@@ -179,7 +181,7 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
       <div class="">
         <div class="card-header">
           <div className="d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Notification&nbsp;<span
+            <h5 class="mb-0">{t("Notification")}&nbsp;<span
               style={{
                 display: 'inline-flex', // changed from 'flex' to 'inline-flex'
                 alignItems: 'center',
@@ -200,9 +202,9 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
               type="button"
               className="btn btn-sm btn-secondary"
               onClick={addTestNotification}
-              title="Add a test notification for testing purposes"
+              title={t("Add a test notification for testing purposes")}
             >
-              Add Test Notification
+              {t("Add Test Notification")}
 
             </button>
 
@@ -222,11 +224,11 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
 
             <thead>
               <tr>
-                <th style={{ "font-size": "16px" }} scope="col">Order ID</th>
+                <th style={{ "font-size": "16px" }} scope="col">{t("Order ID")}</th>
                 {/* <th style={{ "font-size": "16px" }} scope="col">Name</th> */}
-                <th style={{ "font-size": "16px" }} scope="col">Dining Table</th>
+                <th style={{ "font-size": "16px" }} scope="col">{t("Dining Table")}</th>
                 {/* <th style={{ "font-size": "16px" }} scope="col">Date</th> */}
-                <th style={{ "font-size": "16px" }} scope="col">Time</th>
+                <th style={{ "font-size": "16px" }} scope="col">{t("Time")}</th>
               </tr>
             </thead>
             <tbody>
@@ -250,7 +252,7 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
                     <td className="text-right">
                       {!isMobile ?
                         <button type="button" className="mb-1 btn btn-sm btn-primary text-primary-hover" onClick={() => deleteDocument(order.orderId, order.Status, order)}>
-                          Confirm
+                          {t("Confirm")}
                         </button> :
                         null}
 
@@ -262,7 +264,7 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
                     <td colSpan={8} style={{ padding: "10px" }}>
                       <div className="receipt">
                         <div className='flex'>
-                          <span>Order ID:</span>
+                          <span>{t("Order ID:")}</span>
 
                           <span className='notranslate'>{order.orderId}</span>
                         </div>
@@ -270,7 +272,7 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
 
                           {order.Status === "Delivery" ?
                             <div>
-                              <div>Reference Tag: Order Number is {order.orderId.substring(0, 2)}</div>
+                              <div>{t("Reference Tag: Order Number is")} {order.orderId.substring(0, 2)}</div>
                             </div>
                             : null
                           }
@@ -279,7 +281,7 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
                         {order.items && order.items.map(item => (
                           <div key={item.id}>
                             <p className='notranslate'>
-                              {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? (item?.CHI) : (item?.name)}
+                              {(isChinese && item?.CHI) || item?.name || item?.CHI}
 
                               {item.attributeSelected && Object.keys(item.attributeSelected).map(attributeKey => (
                                 <span>
@@ -291,7 +293,7 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
                                   )
                                 </span>
                               ))}
-                              &nbsp;x {item.quantity} @ ${roundToTwoDecimalsTofix(item.subtotal)} each = ${roundToTwoDecimalsTofix(item.itemTotalPrice)}
+                              &nbsp;x {item.quantity} @ ${roundToTwoDecimalsTofix(item.subtotal)} {t("each = $")}{roundToTwoDecimalsTofix(item.itemTotalPrice)}
                             </p>
 
 
@@ -304,7 +306,7 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
                             className="mb-1 btn btn-sm btn-primary text-primary-hover w-full"
                             onClick={() => deleteDocument(order.orderId, order.Status, order)}
                           >
-                            Confirm
+                            {t("Confirm")}
                           </button>
                         ) : null}
 
@@ -324,7 +326,7 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
         {sortedData.length <= 0
           ?
           <div class="card-footer border-0 py-5">
-            <span class="text-muted text-sm">There is no pending dine in order at this moment.</span>
+            <span class="text-muted text-sm">{t("There is no pending dine in order at this moment.")}</span>
           </div> :
           null
 

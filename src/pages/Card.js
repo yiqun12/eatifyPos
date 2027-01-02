@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 
 //import {data} from '../data/data.js'
 import React, { useState,useEffect } from 'react'
@@ -5,6 +6,7 @@ import { useMyHook } from './myHook';
 
 
 const Card = () => {
+  const { t } = useLanguage();
   const params = new URLSearchParams(window.location.search);
 
   const  store  = params.get('store') ? params.get('store').toLowerCase() : "";
@@ -85,25 +87,6 @@ const Card = () => {
       var item2 = data[itemNumbers[1]]
       //var item3 = data[itemNumbers[2]]
 
-        // for translations sake
-      const trans = JSON.parse(sessionStorage.getItem("translations"))
-      const t = (text) => {
-        // const trans = sessionStorage.getItem("translations")
-        //console.log(trans)
-        //console.log(sessionStorage.getItem("translationsMode"))
-
-        if (trans != null) {
-          if (sessionStorage.getItem("translationsMode") != null) {
-            // return the translated text with the right mode
-            if (trans[text] != null) {
-                if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-                  return trans[text][sessionStorage.getItem("translationsMode")]
-            }
-          }
-        } 
-        // base case to just return the text if no modes/translations are found
-        return text
-      }
 
   return (
     <div>
@@ -113,7 +96,7 @@ const Card = () => {
 
         <div className='rounded-xl relative hover:scale-105 cursor-pointer'>
             <div className='absolute w-full h-full bg-black/50 rounded-xl text-white'>
-                <p className=' font-bold text-2xl px-2 pt-4'>{[t('Guess you would like:'), <br />, t(item1.name)]}</p>
+                <p className=' font-bold text-2xl px-2 pt-4'>{[t('Guess you would like:'), <br />, item1.name]}</p>
                 <button className='border border-white bg-white text-black mx-2 rounded-xl px-5 py-1 absolute bottom-4 shadow-md' 
                 onClick={() =>  
                   window.location.href = '/Reservation'

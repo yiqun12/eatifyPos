@@ -1,7 +1,9 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect, useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 
 const ItemSalesAnalytics = ({ orders, dateRange }) => {
+  const { t, isChinese } = useLanguage();
   const [sortBy, setSortBy] = useState('quantity'); // 'quantity', 'revenue', 'name'
   const [sortOrder, setSortOrder] = useState('desc'); // 'asc', 'desc'
   const [viewMode, setViewMode] = useState('table'); // 'table', 'chart', 'pie'
@@ -39,12 +41,12 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
   }
 
   function fanyi(input) {
-    return localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(input) : input;
+    return isChinese ? translate(input) : input;
   }
 
   // 分析订单数据，统计每个物品的销量（主品+变体结构）
   const itemAnalytics = useMemo(() => {
-    const mainStats = {};
+    const mainStats = Object.create(null);
 
     orders.forEach(order => {
       try {
@@ -64,13 +66,9 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
             actualQuantity = Math.round(item.quantity) / divisor;
           }
 
-          // 使用中文名称（如果有的话）
-          const displayName = localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")
-            ? (item.CHI || itemName)
-            : itemName;
-
-          // 主品key（不拼接属性）
-          const mainKey = displayName;
+          // Translated names can collide. Keep grouping and expanded rows tied to the original dish.
+          const mainKey = itemName;
+          const displayName = isChinese && typeof item.CHI === 'string' && item.CHI.trim() ? item.CHI : itemName;
 
           // 变体key（属性序列化）
           const attrObj = item.attributeSelected || {};
@@ -85,8 +83,8 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
           // 初始化主品
           if (!mainStats[mainKey]) {
             mainStats[mainKey] = {
-              name: mainKey,
-              baseName: displayName,
+              name: displayName,
+              baseName: mainKey,
               quantity: 0,
               revenue: 0,
               orders: 0,
@@ -122,8 +120,15 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
       }
     });
 
+    // Disambiguate identical labels without changing totals or merging dishes.
+    const names = new Map();
+    for (const row of Object.values(mainStats)) names.set(row.name, (names.get(row.name) || 0) + 1);
+
     // 计算平均价格
     Object.values(mainStats).forEach(mainItem => {
+      if (names.get(mainItem.name) > 1 && mainItem.name !== mainItem.baseName) {
+        mainItem.name += ' (' + mainItem.baseName + ')';
+      }
       mainItem.averagePrice = mainItem.quantity > 0 ? mainItem.revenue / mainItem.quantity : 0;
       // 变体数组化并算均价
       mainItem.variants = Object.values(mainItem.variants).map(variant => {
@@ -133,12 +138,12 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
     });
 
     return Object.values(mainStats);
-  }, [orders]);
+  }, [orders, isChinese]);
 
   // 过滤和排序数据
   const filteredAndSortedData = useMemo(() => {
     let filtered = itemAnalytics.filter(item =>
-      item.name.toLowerCase().includes(searchTerm.toLowerCase())
+      item.name.toLowerCase().includes(searchTerm.toLowerCase()) || item.baseName.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
     filtered.sort((a, b) => {
@@ -277,8 +282,8 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                 onChange={(e) => setSortOrder(e.target.value)}
                 className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               >
-                <option value="desc">High to Low</option>
-                <option value="asc">Low to High</option>
+                <option value="desc">{t("High to Low")}</option>
+                <option value="asc">{t("Low to High")}</option>
               </select>
             </div>
 
@@ -302,7 +307,7 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
           <div className="text-center py-16 text-gray-500 bg-gray-50 rounded-xl border-2 border-dashed border-gray-300">
             <i className="bi bi-inbox text-6xl text-gray-300 mb-6 block"></i>
             <p className="text-xl font-medium">{fanyi("No data available")}</p>
-            <p className="text-gray-400 mt-2">Try adjusting your search or date range</p>
+            <p className="text-gray-400 mt-2">{t("Try adjusting your search or date range")}</p>
           </div>
         ) : (
           <>
@@ -311,7 +316,7 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                 {/* 移动端卡片视图 - 优化布局 */}
                 <div className="block md:hidden">
                   <div className="p-4 border-b bg-gray-50">
-                    <h4 className="font-semibold text-gray-800">Items ({filteredAndSortedData.length})</h4>
+                    <h4 className="font-semibold text-gray-800">{t("Items (")}{filteredAndSortedData.length})</h4>
                   </div>
                   <div className="">
                     {filteredAndSortedData.map((item, index) => (
@@ -319,7 +324,7 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                         key={index}
                         className="p-4 border-b border-gray-100 last:border-b-0 cursor-pointer hover:bg-blue-50 transition-colors"
                         onClick={() => {
-                          setExpandedMainKeys(keys => keys.includes(item.name) ? keys.filter(k => k !== item.name) : [...keys, item.name]);
+                          setExpandedMainKeys(keys => keys.includes(item.baseName) ? keys.filter(k => k !== item.baseName) : [...keys, item.baseName]);
                         }}
                       >
                         <div className="space-y-3">
@@ -338,10 +343,10 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                             <span className="font-semibold text-purple-600 notranslate">{formatCurrency(item.averagePrice)}</span>
                           </div>
                           {/* 变体明细 */}
-                          {expandedMainKeys.includes(item.name) && (
+                          {expandedMainKeys.includes(item.baseName) && (
                             <div className="mt-2 border-t pt-2">
                               <div className="flex text-xs text-gray-500 font-semibold pb-1">
-                                <div className="flex-1">Attributes</div>
+                                <div className="flex-1">{t("Attributes")}</div>
                                 <div style={{width: 60}} className="text-right">{fanyi("Quantity")}</div>
                                 <div style={{width: 70}} className="text-right">{fanyi("Amount")}</div>
                               </div>
@@ -378,7 +383,7 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                             <tr
                               className={"hover:bg-blue-50 cursor-pointer transition-colors"}
                               onClick={() => {
-                                setExpandedMainKeys(keys => keys.includes(item.name) ? keys.filter(k => k !== item.name) : [...keys, item.name]);
+                                setExpandedMainKeys(keys => keys.includes(item.baseName) ? keys.filter(k => k !== item.baseName) : [...keys, item.baseName]);
                               }}
                             >
                               <td className="px-6 py-4 text-gray-800 font-medium">{item.name}</td>
@@ -387,16 +392,16 @@ const ItemSalesAnalytics = ({ orders, dateRange }) => {
                               <td className="px-6 py-4 text-right font-semibold text-purple-600 notranslate text-lg">{formatCurrency(item.averagePrice)}</td>
                             </tr>
                             {/* 变体明细行 */}
-                            {expandedMainKeys.includes(item.name) && (
+                            {expandedMainKeys.includes(item.baseName) && (
                               <tr>
                                 <td colSpan={4} className="bg-gray-50 px-8 py-2">
                                   <table className="w-full text-xs">
                                     <thead>
                                       <tr>
-                                        <th className="text-left py-1">Attributes</th>
-                                        <th className="text-right py-1">Quantity</th>
-                                        <th className="text-right py-1">Revenue</th>
-                                        <th className="text-right py-1">Avg Price</th>
+                                        <th className="text-left py-1">{t("Attributes")}</th>
+                                        <th className="text-right py-1">{t("Quantity")}</th>
+                                        <th className="text-right py-1">{t("Revenue")}</th>
+                                        <th className="text-right py-1">{t("Avg Price")}</th>
                                       </tr>
                                     </thead>
                                     <tbody>

@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState } from 'react';
 import { Button } from 'react-bootstrap';
 import { businessHours } from '../data/businessHours';
@@ -45,22 +46,8 @@ function TimeDropdown({ day, pairIndex, timeType, selectedTime, onTimeChange }) 
 }
 
 function DayTimeSelectors({ day, selectedTimePairs, onAddTime, onTimeChange, onDeleteTime, toggleClosed }) {
+    const { t } = useLanguage();
     // for translations sake
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = useMemo(() => {
-        const trans = JSON.parse(sessionStorage.getItem("translations"))
-        const translationsMode = sessionStorage.getItem("translationsMode")
-
-        return (text) => {
-            if (trans != null && translationsMode != null) {
-                if (trans[text] != null && trans[text][translationsMode] != null) {
-                    return trans[text][translationsMode];
-                }
-            }
-
-            return text;
-        };
-    }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
     return (
         <div>
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
@@ -161,6 +148,7 @@ function convertData(input) {
 }
 
 function ChangeTimeForm({ storeID, storeOpenTime }) {
+    const { t } = useLanguage();
     const { user, user_loading } = useUserContext();
 
     const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -292,22 +280,6 @@ function ChangeTimeForm({ storeID, storeOpenTime }) {
         // console.log(bus)
     };
 
-    // for translations sake
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = useMemo(() => {
-        const trans = JSON.parse(sessionStorage.getItem("translations"))
-        const translationsMode = sessionStorage.getItem("translationsMode")
-
-        return (text) => {
-            if (trans != null && translationsMode != null) {
-                if (trans[text] != null && trans[text][translationsMode] != null) {
-                    return trans[text][translationsMode];
-                }
-            }
-
-            return text;
-        };
-    }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
 
 
     return (
