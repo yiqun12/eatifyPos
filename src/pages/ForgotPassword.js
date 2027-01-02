@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect, useRef } from 'react';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
@@ -42,6 +43,9 @@ const theme = createTheme({
 // 静态翻译对象
 const translations = {
   en: {
+    missingEmail: 'Please enter your email address',
+    emailSent: 'Email was sent',
+    sendFailed: 'Failed to send email',
     forgotTitle: 'Forgot your password?',
     enterEmail: 'Enter Email Address',
     confirm: 'Confirm',
@@ -50,6 +54,9 @@ const translations = {
     langLabel: 'EN / 中文',
   },
   zh: {
+    missingEmail: '请输入邮箱',
+    emailSent: '邮件已发送',
+    sendFailed: '发送失败',
     forgotTitle: '忘记密码？',
     enterEmail: '输入电子邮件地址',
     confirm: '确认',
@@ -61,7 +68,7 @@ const translations = {
 
 export default function ForgotPassword() {
   // 语言切换
-  const [language, setLanguage] = useState('en');
+  const { language, preference, setLanguage } = useLanguage();
   const t = translations[language];
   const handleLanguageChange = (e, newLang) => {
     if (newLang) setLanguage(newLang);
@@ -69,8 +76,7 @@ export default function ForgotPassword() {
 
   // 用户状态 & 操作
   const { user, user_loading, forgotPassword } = useUserContext();
-  const [errorVisible, setErrorVisible] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [error, setError] = useState(null);
   const emailRef = useRef();
 
   // 如果已登录，跳回 /account
@@ -84,17 +90,15 @@ export default function ForgotPassword() {
   const handleConfirm = async () => {
     const email = emailRef.current.value;
     if (!email) {
-      setErrorMsg('请输入邮箱');
-      setErrorVisible(true);
+      setError({ key: 'missingEmail' });
       return;
     }
     try {
       await forgotPassword(email);
-      alert('Email was sent');
+      alert(t.emailSent);
       window.location.href = '/account';
     } catch (err) {
-      setErrorMsg(err.message || '发送失败');
-      setErrorVisible(true);
+      setError({ key: 'sendFailed', message: err.message });
     }
   };
 
@@ -125,13 +129,14 @@ export default function ForgotPassword() {
 
               {/* 语言切换按钮 */}
               <ToggleButtonGroup
-                value={language}
+                value={preference}
                 exclusive
                 onChange={handleLanguageChange}
                 size="small"
                 sx={{ mb: 2 }}
                 aria-label={t.langLabel}
               >
+                <ToggleButton value="auto">{language === "zh" ? "自动" : "Auto"}</ToggleButton>
                 <ToggleButton value="en">EN</ToggleButton>
                 <ToggleButton value="zh">中文</ToggleButton>
               </ToggleButtonGroup>
@@ -140,7 +145,7 @@ export default function ForgotPassword() {
                 {t.forgotTitle}
               </Typography>
 
-              {errorVisible && (
+              {error && (
                 <Box
                   sx={{
                     width: '100%',
@@ -152,7 +157,7 @@ export default function ForgotPassword() {
                     textAlign: 'center',
                   }}
                 >
-                  {errorMsg}
+                  {error.message || t[error.key]}
                 </Box>
               )}
 

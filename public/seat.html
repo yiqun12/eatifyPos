@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" translate="no">
 
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title> Restaurant reservation system</title>
+  <title data-zh="餐厅座位图"> Restaurant reservation system</title>
   <link rel='stylesheet' href='/pos-assets/bootstrap.min.css'>
   <link rel="stylesheet" href="/pos-assets/bootstrap-icons.min.css">
   <style>
@@ -71,10 +71,10 @@
 <body onload="loadingFunction(); ">
 
   <div class="canvas-controls" style="display: none;">
-    <button id="zoom-in" title="Zoom In"><i class="bi bi-plus-lg"></i></button>
-    <button id="zoom-out" title="Zoom Out"><i class="bi bi-dash-lg"></i></button>
-    <button id="reset-zoom" title="Reset View"><i class="bi bi-fullscreen"></i></button>
-    <button id="toggle-mode" title="Toggle Mode (Select/Pan)">
+    <button id="zoom-in" title="Zoom In" data-zh-title="放大"><i class="bi bi-plus-lg"></i></button>
+    <button id="zoom-out" title="Zoom Out" data-zh-title="缩小"><i class="bi bi-dash-lg"></i></button>
+    <button id="reset-zoom" title="Reset View" data-zh-title="重置视图"><i class="bi bi-fullscreen"></i></button>
+    <button id="toggle-mode" title="Toggle Mode (Select/Pan)" data-zh-title="切换选择或平移模式">
         <i id="mode-icon" class="bi bi-cursor"></i>
     </button>
   </div>
@@ -84,21 +84,21 @@
     <div class="modal-dialog" role="document">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title">Add Dining Table</h5>
+          <h5 class="modal-title" data-zh="添加餐桌">Add Dining Table</h5>
           <button type="button" class="close" data-dismiss="modal" aria-label="Close">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
         <div class="modal-body">
-          <label for="tableName">Dining Table Name:</label>
+          <label for="tableName" data-zh="餐桌名称：">Dining Table Name:</label>
           <input type="text" id="tableName" class="form-control">
           <!-- You can add more content/form here related to adding table -->
         </div>
         <div id="modalAlert" class="alert alert-warning" style="display: none; margin-top: 10px;">
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-primary" id="addTableBtn">Add</button>
-          <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-primary" id="addTableBtn" data-zh="添加">Add</button>
+          <button type="button" class="btn btn-secondary" data-dismiss="modal" data-zh="关闭">Close</button>
         </div>
       </div>
     </div>
@@ -115,11 +115,11 @@
       </div> -->
       <div class="legend-item">
         <span class="legend-color-square" style="background-color: rgba(150, 111, 51, 0.7);"></span>
-        <span>Vacant Table</span>
+        <span data-zh="空桌">Vacant Table</span>
       </div>
       <div class="legend-item">
         <span class="legend-color-square" style="background-color: rgba(0, 0, 139, 0.7);"></span>
-        <span>Occupied (With Items)</span>
+        <span data-zh="已占用（有菜品）">Occupied (With Items)</span>
       </div>
     </div>
     <!-- Table Legend End -->
@@ -128,11 +128,11 @@
       style="display: none;height: 100%; overflow-y: scroll; padding-right: 17px; box-sizing: content-box;">
       <div class="row">
         <div class="col-sm-2 col-sm-offset-3 form-group">
-          <label>Width (px)</label>
+          <label data-zh="宽度（像素）">Width (px)</label>
           <input type="number" id="width" class="form-control" />
         </div>
         <div class="col-sm-2 col-sm-offset-3 form-group">
-          <label>Height (px)</label>
+          <label data-zh="高度（像素）">Height (px)</label>
           <input type="number" id="height" class="form-control" />
         </div>
       </div>
@@ -142,23 +142,21 @@
       <!-- </div> -->
       <div class="btn-group" style="width: 100%;">
         <!-- float: left will make these buttons align to the left -->
-        <button class="btn btn-primary rectangle" style="float: left;"> <i class="bi bi-square-fill"></i></i> &nbsp;Add
-          Square Dining Table</button>
-        <button class="btn btn-primary circle" style="float: left;"> <i class="bi bi-circle-half"></i> &nbsp;Add
-          Circular Dining Table</button>
-        <button class="btn btn-primary chair hide" style="float: left;">+ Chair</button>
+        <button class="btn btn-primary rectangle" style="float: left;"> <i class="bi bi-square-fill"></i></i> &nbsp;<span data-zh="添加方桌">Add Square Dining Table</span></button>
+        <button class="btn btn-primary circle" style="float: left;"> <i class="bi bi-circle-half"></i> &nbsp;<span data-zh="添加圆桌">Add Circular Dining Table</span></button>
+        <button class="btn btn-primary chair hide" style="float: left;" data-zh="添加椅子">+ Chair</button>
         <!-- float: left will make these buttons align to the left -->
         <!-- <button class="btn btn-primary bar" style="float: left;">+ Bar</button> -->
-        <button class="btn btn-default wall hide" style="float: left;">+ Wall</button>
+        <button class="btn btn-default wall hide" style="float: left;" data-zh="添加墙体">+ Wall</button>
 
         <!-- float: right will make these buttons align to the right -->
         <button class="btn btn-danger remove" style="float: left;"><i class="bi bi-trash-fill"></i></i>
-          &nbsp;Delete</button>
+          &nbsp;<span data-zh="删除">Delete</span></button>
         <button class="btn btn-success save-mode" style="float: right; "><i class="bi bi-cloud-upload-fill"></i></i>
-          &nbsp;Save Change</button>
+          &nbsp;<span data-zh="保存更改">Save Change</span></button>
         <button class="btn btn-info customer-mode" style="float: right; margin-right: 5px;"><i
             class="bi bi-shield-exclamation"></i></i>
-          &nbsp;Discard Changes</button>
+          &nbsp;<span data-zh="放弃更改">Discard Changes</span></button>
       </div>
 
     </div>
@@ -174,7 +172,7 @@
     <!-- <button class="btn btn-primary" onclick="saveBoard()">Save</button>
     <button class="btn btn-primary" onclick="loadBoard()">Load</button> -->
     <button class="btn btn-danger admin-mode" style="text-align: left;"><i class="bi bi-person-circle"></i></i>
-      &nbsp;Admin Mode</button>
+      &nbsp;<span data-zh="管理模式">Admin Mode</span></button>
   </div>
 
   <!-- partial -->
@@ -228,12 +226,37 @@
     let pendingLayout = null
     let uncachedView
     const saveButton = document.querySelector('.save-mode')
-    const saveLabel = saveButton.innerHTML
+    const saveLabel = saveButton.querySelector('span')
+    let chinese = false
+
+    // Update only label text. The canvas and any pending edits stay in place.
+    function setSeatLanguage(language) {
+      chinese = language === 'zh'
+      document.documentElement.lang = chinese ? 'zh-Hans' : 'en'
+      document.querySelectorAll('[data-zh]').forEach(el => {
+        el.dataset.en ??= el.textContent
+        el.textContent = chinese ? el.dataset.zh : el.dataset.en
+      })
+      document.querySelectorAll('[data-zh-title]').forEach(el => {
+        el.dataset.enTitle ??= el.title
+        el.title = chinese ? el.dataset.zhTitle : el.dataset.enTitle
+      })
+      document.querySelector('#addTableModal .close').setAttribute('aria-label', chinese ? '关闭' : 'Close')
+    }
+
+    function setLabel(el, en, zh) {
+      el.dataset.en = en
+      el.dataset.zh = zh
+      el.textContent = chinese ? zh : en
+    }
+
+    setSeatLanguage(/^(zh|cmn|yue|nan|hak|wuu)([-_]|$)/i.test(navigator.language) ? 'zh' : 'en')
+
     function finishSaving() {
       clearTimeout(pendingLayout?.timeout)
       pendingLayout = null
       document.body.inert = false
-      saveButton.innerHTML = saveLabel
+      setLabel(saveLabel, 'Save Change', '保存更改')
     }
 
     let current_mode = "customer";
@@ -280,6 +303,10 @@
 
     window.addEventListener('message', function (event) {
       if (event.source !== window.parent || event.origin !== location.origin) return;
+      if (event.data?.type === 'seatLanguage') {
+        if (event.data.language === 'zh' || event.data.language === 'en') setSeatLanguage(event.data.language)
+        return
+      }
       if (event.data?.type === 'seatLayoutResult' && event.data.store === store &&
           pendingLayout && event.data.id === pendingLayout.id) {
         const { layout } = pendingLayout
@@ -298,7 +325,9 @@
         } catch {
           cached = false
         }
-        alert(cached ? 'Updated Successful' : 'Layout saved online. Could not update this device’s cache.')
+        alert(chinese
+          ? (cached ? '更新成功' : '座位图已保存到云端，但此设备的缓存更新失败。')
+          : (cached ? 'Updated Successful' : 'Layout saved online. Could not update this device’s cache.'))
         return
       }
       const fallback = event.data?.type === 'seatLayoutFallback' ? event.data : null
@@ -1138,17 +1167,17 @@
     }
 
     const tableAlert = document.getElementById('modalAlert')
-    function showTableError(message) {
-      tableAlert.textContent = message
+    function showTableError(message, zh) {
+      setLabel(tableAlert, message, zh)
       tableAlert.style.display = 'block'
     }
 
     document.getElementById('addTableBtn').addEventListener('click', function () {
       const name = document.getElementById('tableName').value.trim()
-      if (!name) return showTableError('Dining table name cannot be empty.')
-      if (name.includes('/')) return showTableError('Table names cannot contain a slash.')
+      if (!name) return showTableError('Dining table name cannot be empty.', '请输入餐桌名称。')
+      if (name.includes('/')) return showTableError('Table names cannot contain a slash.', '餐桌名称不能包含斜杠。')
       if (canvas.getObjects().some(o => o.tableName === name)) {
-        return showTableError('Dining table name already exists on the board. Please choose another name.')
+        return showTableError('Dining table name already exists on the board. Please choose another name.', '餐桌名称已存在，请换个名称。')
       }
       canvas.discardActiveObject()
       const table = shapeToAdd === 'rectangle'
@@ -1156,7 +1185,7 @@
         : addCircle(0, 0, 30, 1, 1, name)
       if (!placeTable(table)) {
         canvas.remove(table)
-        return showTableError('No space in view. Zoom out or move the map and try again.')
+        return showTableError('No space in view. Zoom out or move the map and try again.', '当前视野内没有空位，请缩小或平移座位图后重试。')
       }
       panMode = false
       updateModeDisplay()
@@ -1192,7 +1221,7 @@
       const selected = canvas.getActiveObjects()
       const occupied = selected.find(o => o.tableName && hasOrder(o.tableName))
       if (occupied) {
-        alert('Table ' + occupied.tableName + ' has an open order. Settle or move the order first.')
+        alert(chinese ? `${occupied.tableName} 桌还有未结订单，请先结账或换桌。` : 'Table ' + occupied.tableName + ' has an open order. Settle or move the order first.')
         return
       }
       canvas.discardActiveObject()
@@ -1209,16 +1238,16 @@
 
     saveButton.addEventListener('click', () => {
       if (pendingLayout) return
-      if (!navigator.onLine) return alert('Layout not saved. Reconnect and try again.')
+      if (!navigator.onLine) return alert(chinese ? '座位图未保存，请重新联网后重试。' : 'Layout not saved. Reconnect and try again.')
       const layout = serializeLayout()
       const id = generateId()
       const timeout = setTimeout(() => {
         // Firestore may still commit. Keep the request ID and draft locked
         // until the parent reports success or failure, even after a long wait.
-        saveButton.textContent = 'Still saving… Check connection.'
+        setLabel(saveLabel, 'Still saving… Check connection.', '仍在保存，请检查网络连接。')
       }, 30000)
       pendingLayout = { id, layout, timeout }
-      saveButton.textContent = 'Saving…'
+      setLabel(saveLabel, 'Saving…', '正在保存…')
       document.body.inert = true
       window.parent.postMessage({ type: 'saveSeatLayout', store, base: baseLayout, layout, id }, location.origin)
     })
@@ -1478,19 +1507,20 @@
     function updateModeDisplay() {
       const modeIcon = document.getElementById('mode-icon');
       const toggleButton = document.getElementById('toggle-mode');
-      
+
       if (current_mode === 'admin') {
+        toggleButton.dataset.enTitle = panMode ? 'Switch to Select Mode' : 'Switch to Pan Mode'
+        toggleButton.dataset.zhTitle = panMode ? '切换到选择模式' : '切换到平移模式'
+        toggleButton.title = chinese ? toggleButton.dataset.zhTitle : toggleButton.dataset.enTitle
         if (panMode) {
           // Pan mode
           modeIcon.className = 'bi bi-arrows-move';
-          toggleButton.title = 'Switch to Select Mode';
           canvas.selection = false;
           canvas.defaultCursor = 'grab';
           canvas.hoverCursor = 'grab';
         } else {
           // Select mode
           modeIcon.className = 'bi bi-cursor';
-          toggleButton.title = 'Switch to Pan Mode';
           canvas.selection = true;
           canvas.defaultCursor = 'default';
           canvas.hoverCursor = 'move';

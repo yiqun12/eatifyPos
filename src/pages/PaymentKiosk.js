@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { useUserContext } from "../context/userContext";
@@ -12,6 +13,7 @@ import { faCreditCard } from '@fortawesome/free-solid-svg-icons';
 import { lookup } from 'zipcode-to-timezone';
 
 const PaymentComponent = ({ openCheckout, storeID, chargeAmount, connected_stripe_account_id, receipt_JSON, selectedTable, service_fee, forceCancel }) => {
+    const { t } = useLanguage();
     function getTimeZoneByZip(zipCode) {
         // Use the library to find the timezone ID from the ZIP code
         const timeZoneId = lookup(zipCode);
@@ -334,7 +336,7 @@ const PaymentComponent = ({ openCheckout, storeID, chargeAmount, connected_strip
                                 height: '30px',
                             }}
                         />
-                        We have received the payment.</div>
+                        {t("We have received the payment.")}</div>
                 </div> :
                 <div>
                     <button
@@ -344,12 +346,12 @@ const PaymentComponent = ({ openCheckout, storeID, chargeAmount, connected_strip
                         class="text-white bg-blue-500 hover:bg-blue-600 focus:outline-none focus:ring-4 focus:ring-blue-300 font-medium px-5 py-2.5 text-center mr-2 mb-2"
                         style={{ "borderRadius": "0.2rem", width: "100%" }}
                     >
-                        <div> &nbsp;Pay by Kiosk
+                        <div> &nbsp;{t("Pay by Kiosk")}
                         </div>
                     </button>
                 </div>
             }
-            {error && <p style={{ color: 'red' }}>Ask the staff for help if you cannot pay by credit card reader: {error}</p>}
+            {error && <p style={{ color: 'red' }}>{t("Ask the staff for help if you cannot pay by credit card reader:")} {error}</p>}
 
         </>
     );

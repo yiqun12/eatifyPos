@@ -2,6 +2,7 @@ import { orderFields, currentOrder, orderLabel, recoverNumber } from "../service
 import { createSeatLayoutSync, saveSeatLayout, SeatLayoutError } from '../seatLayout';
 import { prepareTableCart, readCart, writeCart } from "../cartRevision";
 import React from 'react';
+import { useLanguage } from '../Language';
 import './style.css';
 import { useCallback, useState, useEffect } from 'react';
 import { collection, doc, getDoc, addDoc, setDoc } from "firebase/firestore";
@@ -28,6 +29,12 @@ const bodyOverflowHiddenClass = 'body-overflow-hidden';
 
 const Iframe = forwardRef(({ src, width, height, layoutSync, seatActive }, ref) => {
     const iframeRef = useRef();
+    const { language, t } = useLanguage();
+    const sendLanguage = useCallback(() => {
+        iframeRef.current?.contentWindow?.postMessage({ type: 'seatLanguage', language }, window.location.origin);
+    }, [language]);
+    useEffect(sendLanguage, [sendLanguage]);
+
     const sendMessage = useCallback(() => {
         if (seatActive && layoutSync && iframeRef.current) {
             iframeRef.current.contentWindow.postMessage(layoutSync.message(), window.location.origin);
@@ -43,8 +50,8 @@ const Iframe = forwardRef(({ src, width, height, layoutSync, seatActive }, ref) 
     }, [sendMessage]);
 
     // A real same-origin navigation lets the service worker serve the seat assets.
-    return <iframe ref={iframeRef} src={src} onLoad={sendMessage}
-        title="Seat" width={width} height={height} />;
+    return <iframe ref={iframeRef} src={src} onLoad={() => { sendLanguage(); sendMessage(); }}
+        title={t("Seat")} width={width} height={height} />;
 });
 
 function OrderBadge({ store, table, uid }) {
@@ -60,6 +67,7 @@ function OrderBadge({ store, table, uid }) {
 }
 
 function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate, seatActive = true }) {
+    const { t, isChinese } = useLanguage();
 
     const [divWidth, setDivWidth] = useState(0);
     const divRef = useRef();
@@ -171,25 +179,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         }
     }, [id]); // id来自useMyHook，会在localStorage变化时更新
 
-    // for translate
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = (text) => {
-        // const trans = sessionStorage.getItem("translations")
-        //console.log(trans)
-        //console.log(sessionStorage.getItem("translationsMode"))
 
-        if (trans != null) {
-            if (sessionStorage.getItem("translationsMode") != null) {
-                // return the translated text with the right mode
-                if (trans[text] != null) {
-                    if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-                        return trans[text][sessionStorage.getItem("translationsMode")]
-                }
-            }
-        }
-        // base case to just return the text if no modes/translations are found
-        return text
-    }
 
     if (!sessionStorage.getItem("tableMode")) {
         sessionStorage.setItem("tableMode", "table-NaN");
@@ -536,8 +526,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                             const hours = date.getHours().toString().padStart(2, '0');
                             const minutes = date.getMinutes().toString().padStart(2, '0');
                             const formattedTime = `${hours}:${minutes}`;
-                            const lang = localStorage.getItem("Google-language");
-                            if (lang?.includes("Chinese") || lang?.includes("中")) {
+                            if (isChinese) {
                                 return `开台时间: ${formattedTime}`;
                             } else {
                                 return `Start Time: ${formattedTime}`;
@@ -727,7 +716,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                 {loadingTable && (
                                     <div role="status" className="alert alert-info" style={{
                                         position: 'absolute', top: 0, left: 0, pointerEvents: 'none'
-                                    }}>Loading order for table {loadingTable}…</div>
+                                    }}>{isChinese ? `正在加载 ${loadingTable} 桌的订单…` : `Loading order for table ${loadingTable}…`}</div>
                                 )}
                                 {isModalOpen && (
                                     <div id="addTableModal" className="modal fade show" role="dialog" style={{
@@ -753,7 +742,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                                                     setView(true)
                                                                 }}
                                                                 className="btn btn-sm btn-outline-secondary mx-1 text-black border-black ">
-                                                                View Orders
+                                                                {t("View Orders")}
                                                             </button>
                                                         )}
                                                         <button
@@ -768,7 +757,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
 
                                                             }}
                                                             className="btn btn-sm btn-primary mx-1" style={{ backgroundColor: '#007bff', borderColor: '#007bff' }}>
-                                                            Print and Back
+                                                            {t("Print and Back")}
                                                         </button>
                                                     </div>
                                                 </div>

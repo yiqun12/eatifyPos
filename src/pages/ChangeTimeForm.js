@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState } from 'react';
 import { Button } from 'react-bootstrap';
 import { businessHours } from '../data/businessHours';
@@ -13,6 +14,8 @@ import { useMemo } from 'react';
 
 
 function TimeDropdown({ day, pairIndex, timeType, selectedTime, onTimeChange }) {
+    const { t, isChinese } = useLanguage();
+    const label = timeType === 'Open' ? t('Opening time') : t('Closing time');
     const generateTimeOptions = () => {
         const options = [];
         for (let i = 0; i < 24; i++) {
@@ -29,7 +32,7 @@ function TimeDropdown({ day, pairIndex, timeType, selectedTime, onTimeChange }) 
 
     return (
         <div className="time-row" style={{ whiteSpace: 'nowrap', overflowX: 'auto' }}>
-            <label>{timeType}: </label>
+            <label>{isChinese ? label : timeType}: </label>
             <select
                 value={selectedTime}
                 onChange={(e) => onTimeChange(day, pairIndex, timeType, e.target.value)}
@@ -45,26 +48,12 @@ function TimeDropdown({ day, pairIndex, timeType, selectedTime, onTimeChange }) 
 }
 
 function DayTimeSelectors({ day, selectedTimePairs, onAddTime, onTimeChange, onDeleteTime, toggleClosed }) {
+    const { t } = useLanguage();
     // for translations sake
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = useMemo(() => {
-        const trans = JSON.parse(sessionStorage.getItem("translations"))
-        const translationsMode = sessionStorage.getItem("translationsMode")
-
-        return (text) => {
-            if (trans != null && translationsMode != null) {
-                if (trans[text] != null && trans[text][translationsMode] != null) {
-                    return trans[text][translationsMode];
-                }
-            }
-
-            return text;
-        };
-    }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
     return (
         <div>
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
-                <div >{day}</div>
+                <div>{t(day)}</div>
                 <div style={{ display: "flex", margin: "5px" }}>
                     <input
                         className='form-check-input'
@@ -75,7 +64,7 @@ function DayTimeSelectors({ day, selectedTimePairs, onAddTime, onTimeChange, onD
                         translate="no" 
                     />
                     <label >
-                        {selectedTimePairs.closed ? t('Closed') : t('Closed')}
+                        {t('Closed')}
                     </label>
                 </div>
             </div>
@@ -161,6 +150,7 @@ function convertData(input) {
 }
 
 function ChangeTimeForm({ storeID, storeOpenTime }) {
+    const { t } = useLanguage();
     const { user, user_loading } = useUserContext();
 
     const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -287,27 +277,11 @@ function ChangeTimeForm({ storeID, storeOpenTime }) {
           Open_time: JSON.stringify(businessHours)
         });
         console.log(businessHours)
-        alert("Updated Successful");
+        alert(t("Updated Successful"));
 
         // console.log(bus)
     };
 
-    // for translations sake
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = useMemo(() => {
-        const trans = JSON.parse(sessionStorage.getItem("translations"))
-        const translationsMode = sessionStorage.getItem("translationsMode")
-
-        return (text) => {
-            if (trans != null && translationsMode != null) {
-                if (trans[text] != null && trans[text][translationsMode] != null) {
-                    return trans[text][translationsMode];
-                }
-            }
-
-            return text;
-        };
-    }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
 
 
     return (

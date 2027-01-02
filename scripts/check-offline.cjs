@@ -34,12 +34,14 @@ test('offline account navigation, seat iframe resources and interrupted update',
   const origin = 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch({channel:'chrome'});
   t.after(() => browser.close());
-  const ctx = await browser.newContext({serviceWorkers:'allow'});
+  const ctx = await browser.newContext({serviceWorkers:'allow', locale:'zh-TW'});
   await ctx.route('**/*', route => new URL(route.request().url()).origin === origin
     ? route.continue() : route.abort());
   const p = await ctx.newPage();
   await p.goto(origin + '/account');
   await p.locator('#password').waitFor();
+  assert.equal(await p.locator('html').getAttribute('lang'), 'zh-Hans');
+  await p.locator('button[value="en"]').click();
   await p.waitForFunction(() => navigator.serviceWorker.controller !== null);
   const assets = await p.evaluate(async () => {
     const name = (await caches.keys()).find(k => k.startsWith('eatify-pos-shell-'));
@@ -65,10 +67,14 @@ test('offline account navigation, seat iframe resources and interrupted update',
   await ctx.setOffline(true);
   assert((await p.reload()).fromServiceWorker());
   await p.locator('#password').waitFor();
+  assert.equal(await p.locator('html').getAttribute('lang'), 'en');
+  await p.locator('button[value="auto"]').click();
+  await p.getByText('一次性登录', { exact: true }).waitFor();
   const next = await ctx.newPage();
   await p.close();
   assert((await next.goto(origin + '/account#charts')).fromServiceWorker());
   await next.locator('#password').waitFor();
+  assert.equal(await next.locator('html').getAttribute('lang'), 'zh-Hans');
   for (const file of fs.readdirSync(path.join(root, 'static/media'))) {
     if (!file.endsWith('.map')) assert(assets.includes('/static/media/' + file), file);
   }
@@ -319,13 +325,20 @@ test('late seat saves keep the draft locked and recover an empty viewport', {tim
     const reply = data => window.dispatchEvent(new MessageEvent('message', {
       source:window, origin:location.origin, data
     }));
+    reply({type:'seatLanguage', language:'zh'});
+    const localized = saveButton.textContent.includes('仍在保存') &&
+      document.querySelector('.rectangle').textContent.includes('添加方桌') &&
+      document.body.inert && pendingLayout?.id === id && pendingLayout.layout === layout;
     reply({type:'seatLayoutResult', store, id, cached:false});
+    const restoredLabel = saveButton.textContent.includes('保存更改');
+    reply({type:'seatLanguage', language:'en'});
+    const english = saveButton.textContent.includes('Save Change');
     const confirmed = current_mode === 'customer' && !document.body.inert && !pendingLayout;
     reply({type:'seatLayoutFallback', store, layout});
     const table = canvas.getObjects('rect')[0];
     const box = table.getBoundingRect();
     const view = visibleCanvas();
-    return {locked, confirmed, unchanged:table.left === 120 && table.top === 90,
+    return {locked, localized, restoredLabel, english, confirmed, unchanged:table.left === 120 && table.top === 90,
       visible:box.left >= view.left && box.top >= view.top &&
         box.left + box.width <= view.right && box.top + box.height <= view.bottom};
   });

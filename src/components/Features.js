@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React from 'react';
 import { motion } from 'framer-motion';
 import { 
@@ -43,6 +44,7 @@ const features = [
 ];
 
 const Features = () => {
+  const { t } = useLanguage();
   return (
     <div id="features" className="py-12 bg-gray-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -54,7 +56,7 @@ const Features = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5 }}
           >
-            Powerful Features, Simplified Operations
+            {t("Powerful Features, Simplified Operations")}
           </motion.h2>
           <motion.p 
             className="section-subtitle"
@@ -63,7 +65,7 @@ const Features = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5, delay: 0.2 }}
           >
-            Our POS system offers comprehensive features to help your restaurant improve efficiency and increase revenue.
+            {t("Our POS system offers comprehensive features to help your restaurant improve efficiency and increase revenue.")}
           </motion.p>
         </div>
 
@@ -85,8 +87,8 @@ const Features = () => {
                         <feature.icon className="h-6 w-6 text-white" aria-hidden="true" />
                       </span>
                     </div>
-                    <h3 className="mt-8 text-lg font-medium text-gray-900 tracking-tight">{feature.name}</h3>
-                    <p className="mt-5 text-base text-gray-500">{feature.description}</p>
+                    <h3 className="mt-8 text-lg font-medium text-gray-900 tracking-tight">{t(feature.name)}</h3>
+                    <p className="mt-5 text-base text-gray-500">{t(feature.description)}</p>
                   </div>
                 </div>
               </motion.div>

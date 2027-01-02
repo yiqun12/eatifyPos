@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import { createContext, useContext, useState, useEffect } from "react";
 import {
 
@@ -42,7 +43,8 @@ export const UserContextProvider = ({ children }) => {
   // The homepage shows its account controls before the first auth effect runs.
   const [loading, setLoading] = useState(() => isPublicHome(window.location.pathname));
   const [error, setError] = useState("");
-  firebase.auth().languageCode = localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? "zh" : 'en'
+  const { language } = useLanguage();
+  firebase.auth().languageCode = language;
 
   useEffect(() => {
     setLoading(true);
@@ -245,7 +247,7 @@ export const UserContextProvider = ({ children }) => {
     setError("");
 
     try {
-      signInAnonymously(auth)
+      signInAnonymously(auth).catch(err => setError(err.message));
       /*  
             updateProfile(auth.currentUser, {
               displayName: 'Guest',

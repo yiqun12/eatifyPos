@@ -1,8 +1,10 @@
+import { useLanguage } from '../Language';
 import React, { useState, useRef, useEffect } from 'react';
 import { XMarkIcon, ChatBubbleLeftRightIcon, PaperAirplaneIcon } from '@heroicons/react/24/solid';
 import '../css/AIChat.css';
 
 const AIChat = () => {
+  const { t } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
     { id: 1, text: "Hello! I'm your POS assistant. I can help you with menu management, order processing, payment systems, and more. How can I assist you today?", isBot: true }
@@ -71,7 +73,7 @@ const AIChat = () => {
   };
 
   const handleSuggestionClick = (suggestion) => {
-    const userMessage = { id: messages.length + 1, text: suggestion, isBot: false };
+    const userMessage = { id: messages.length + 1, text: suggestion, isBot: false, isSuggestion: true };
     setMessages([...messages, userMessage]);
 
     setIsThinking(true);
@@ -128,8 +130,8 @@ const AIChat = () => {
                 <span className="ai-logo-text">POS</span>
               </div>
               <div>
-                <h3>POS Assistant</h3>
-                <p className="ai-chat-subtitle">Your restaurant management expert</p>
+                <h3>{t("POS Assistant")}</h3>
+                <p className="ai-chat-subtitle">{t("Your restaurant management expert")}</p>
               </div>
             </div>
             <button className="ai-chat-close-btn" onClick={toggleChat}>
@@ -142,7 +144,7 @@ const AIChat = () => {
                 key={message.id}
                 className={`ai-chat-message ${message.isBot ? 'ai-bot-message' : 'ai-user-message'}`}
               >
-                {message.text}
+                {message.isBot || message.isSuggestion ? t(message.text) : message.text}
               </div>
             ))}
             {isThinking && <ThinkingIndicator />}
@@ -151,7 +153,7 @@ const AIChat = () => {
 
           {messages.length === 1 && !isThinking && (
             <div className="ai-chat-suggestions">
-              <p className="ai-suggestions-title">Common Questions</p>
+              <p className="ai-suggestions-title">{t("Common Questions")}</p>
               <div className="ai-suggestions-list">
                 {suggestions.map((suggestion, index) => (
                   <button
@@ -159,7 +161,7 @@ const AIChat = () => {
                     className="ai-suggestion-btn"
                     onClick={() => handleSuggestionClick(suggestion)}
                   >
-                    {suggestion}
+                    {t(suggestion)}
                   </button>
                 ))}
               </div>
@@ -170,7 +172,7 @@ const AIChat = () => {
             <input
               type="text"
               className="ai-chat-input"
-              placeholder="Ask about our POS system..."
+              placeholder={t("Ask about our POS system...")}
               value={inputValue}
               onChange={handleInputChange}
               ref={inputRef}

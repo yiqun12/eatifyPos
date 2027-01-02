@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 
 import React from 'react'
 import { useState, useMemo } from 'react';
@@ -25,6 +26,7 @@ const App = () => {
 };
 
 const Item = () => {
+  const { t, isChinese } = useLanguage();
   function getTimeZoneByZip(zipCode) {
     // Use the library to find the timezone ID from the ZIP code
     const timeZoneId = lookup(zipCode);
@@ -46,7 +48,7 @@ const Item = () => {
   const receiptToken = urlParams.get('order');  // '12345'
   const { user, user_loading } = useUserContext();
 
-  const [documentData, setDocumentData] = useState("");
+  const [store, setStore] = useState(null);
   // Get the query string from the current URL
   const queryString = window.location.search;
 
@@ -66,13 +68,8 @@ const Item = () => {
         const doc = await docRef.get();
         if (doc.exists) {
           console.log(doc.data().Name)
-          if (localStorage.getItem("Google-language")?.includes("中") || localStorage.getItem("Google-language")?.includes("Chinese")) {
-            setDocumentData(doc.data().storeNameCHI);
-            setAmericanTimeZone(getTimeZoneByZip(doc.data().ZipCode))//america/los_angeles
-          } else {
-            setDocumentData(doc.data().Name);
-            setAmericanTimeZone(getTimeZoneByZip(doc.data().ZipCode))//america/los_angeles
-          }
+          setStore(doc.data());
+          setAmericanTimeZone(getTimeZoneByZip(doc.data().ZipCode));
         } else {
           console.log('No such document!');
         }
@@ -171,22 +168,6 @@ const Item = () => {
     }
   }, [receiptToken]); // useEffect will run when receiptToken changes
 
-  // for translations sake
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-
-    return (text) => {
-      if (trans != null && translationsMode != null) {
-        if (trans[text] != null && trans[text][translationsMode] != null) {
-          return trans[text][translationsMode];
-        }
-      }
-
-      return text;
-    };
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
 
   if (!payment_data || !receiptToken) return <div></div>; // Render a loading state if payment_data is not fetched
 
@@ -196,8 +177,7 @@ const Item = () => {
         <div>
 
           <b>
-            We have received your paid order.
-            Please contact the seller to confirm your order.
+            {t("We have received your paid order. Please contact the seller to confirm your order.")}
           </b>
         </div>
       </div>
@@ -205,7 +185,7 @@ const Item = () => {
         <div className="col-2 d-flex mx-auto" />
 
         <div className='mt-1 mb-2' >
-          <b className="text-black text-2xl ">{documentData}</b>
+          <b className="text-black text-2xl ">{(isChinese && store?.storeNameCHI) || store?.Name || store?.storeNameCHI}</b>
         </div>
         <b className="block text-black text-sm">{payment_data.isDinein} ({payment_data.status})</b>
 
@@ -228,7 +208,7 @@ const Item = () => {
               <div className="col-9">
                 <div className="row d-flex">
                   <b>
-                    {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(product?.CHI) : (product?.name)}
+                    {(isChinese && product?.CHI) || product?.name || product?.CHI}
                     <div>{Object.entries(product.attributeSelected).map(([key, value]) => (Array.isArray(value) ? value.join(' ') : value)).join(' ')}</div>
                   </b>
                 </div>
@@ -267,7 +247,7 @@ const Item = () => {
           {(payment_data.tips && payment_data.tips != 0.00) ?
             <div className="row">
               <div className="col">
-                <b>Gratuity:</b>
+                <b>{t("Gratuity:")}</b>
               </div>
               <div className="col d-flex justify-content-end">
                 <b className=" notranslate" >${roundToTwoDecimalsTofix(payment_data.tips)}</b>
@@ -281,7 +261,7 @@ const Item = () => {
             <>
               <div className="row">
                 <div className="col">
-                  <b>Delivery Fee:</b>
+                  <b>{t("Delivery Fee:")}</b>
                 </div>
                 <div className="col d-flex justify-content-end">
                   <b className=" notranslate" >${roundToTwoDecimalsTofix(roundToTwoDecimalsTofix(payment_data.amount / 100) - roundToTwoDecimalsTofix(payment_data.total))}</b>

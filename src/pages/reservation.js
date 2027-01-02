@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useEffect, useState } from 'react';
 import './reservation.css';
 import DatePicker from 'react-datepicker';
@@ -5,6 +6,7 @@ import "react-datepicker/dist/react-datepicker.css";
 import { useMyHook } from './myHook';
 
 const ReservationForm = () => {
+    const { t } = useLanguage();
     /**listen to localtsorage */
     const { id, saveId } = useMyHook(null);
     useEffect(() => {
@@ -56,25 +58,6 @@ const ReservationForm = () => {
       }, []);
       //console.log(isMobile )
 
-    // for translations sake
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = (text) => {
-      // const trans = sessionStorage.getItem("translations")
-     // console.log(trans)
-     // console.log(sessionStorage.getItem("translationsMode"))
-  
-      if (trans != null) {
-        if (sessionStorage.getItem("translationsMode") != null) {
-        // return the translated text with the right mode
-          if (trans[text] != null) {
-            if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-              return trans[text][sessionStorage.getItem("translationsMode")]
-          }
-        }
-      } 
-      // base case to just return the text if no modes/translations are found
-      return text
-    }
       
   return (
 
@@ -160,7 +143,7 @@ const ReservationForm = () => {
         <input
          translate="no" 
         style={input_style}
-          placeholder = "mm/dd/yyyy"
+          placeholder = {t("mm/dd/yyyy")}
           type="date"
           id="checkin-date"
           name="checkin"

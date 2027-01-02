@@ -1,3 +1,5 @@
+import { defaultOffset } from '../data/timeZones';
+import { useLanguage } from '../Language';
 
 
 import React, { useState, useEffect, useRef } from 'react'
@@ -27,7 +29,7 @@ import L from 'leaflet';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faMapMarkerAlt } from '@fortawesome/free-solid-svg-icons';
 import 'leaflet/dist/leaflet.css';
-import pinyin from "pinyin";
+import { matchesFood, categoryLabels } from '../foodSearch';
 import { faList } from '@fortawesome/free-solid-svg-icons';
 import { ReactComponent as DeleteSvg } from './delete-icn.svg';
 import { handleOpenModal } from '../pages/Navbar';
@@ -37,11 +39,6 @@ import { getGlobalDirectoryType } from '../pages/Navbar';
 
 import myImage from '../components/check-mark.png';  // Import the image
 
-function convertToPinyin(text) {
-  return pinyin(text, {
-    style: pinyin.STYLE_NORMAL,
-  }).join('');
-}
 let globalFailedItem = "";
 
 
@@ -53,6 +50,7 @@ const customMarkerIcon = L.icon({
 });
 
 const Food = () => {
+  const { t, isChinese } = useLanguage();
 
   const directoryType = getGlobalDirectoryType();
 
@@ -284,6 +282,7 @@ const Food = () => {
   //const data = 
 
   const [data, setData] = useState([]);
+  const categoryNames = useMemo(() => categoryLabels(data, isChinese), [data, isChinese]);
   const [storeInfo, setStoreInfo] = useState({});
   const [foodTypes, setFoodTypes] = useState([]);
   const [foodTypesCHI, setFoodTypesCHI] = useState([]);
@@ -451,44 +450,12 @@ const Food = () => {
       })
     )
   }
-  const filtername = (name) => {
-    setFoods(
-      data.filter((item) => {
-        return item.name.toLowerCase().includes(name.toLowerCase());
-      })
-    )
-  }
-  const filterTypeCHI = (categoryCHI) => {
-    setFoods(
-      data.filter((item) => {
-        return item.categoryCHI === categoryCHI;
-      })
-    )
-  }
-  const filternameCHI = (CHI) => {
-    setFoods(
-      data.filter((item) => {
-        // Convert the item's CHI to Pinyin
-        const pinyinCHI = convertToPinyin(item.CHI).toLowerCase();
-
-        // Check if the input CHI matches either the original CHI or its Pinyin
-        return item.CHI.includes(CHI) || pinyinCHI.includes(CHI.toLowerCase());
-      })
-    );
-
-  }
   const [input, setInput] = useState("");
-
   const handleInputChange = (event) => {
-    setInput(event.target.value);
-    if (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")) {
-      filternameCHI(event.target.value);
-
-    } else {
-      filtername(event.target.value);
-
-    }
-  }
+    const query = event.target.value;
+    setInput(query);
+    setFoods(data.filter(item => matchesFood(item, query)));
+  };
   // timesClicked is an object that stores the number of times a item is clicked
   //const timesClicked = new Map();
 
@@ -603,23 +570,6 @@ const Food = () => {
     return product ? product.quantity : 0;
   };
 
-  const [translationsMode_, settranslationsMode_] = useState("en");
-  // for translations sake
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-    settranslationsMode_(sessionStorage.getItem("translationsMode"))
-    return (text) => {
-      if (trans != null && translationsMode != null) {
-        if (trans[text] != null && trans[text][translationsMode] != null) {
-          return trans[text][translationsMode];
-        }
-      }
-
-      return text;
-    };
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
 
   // for businessHours
   // getting today's date
@@ -676,7 +626,7 @@ const Food = () => {
 
   // currentDayData is basically businessHours
   function isWithinTimeRange(currentDayData) {
-    const offset = JSON.parse(sessionStorage.getItem("timezoneOffsets"));
+    const offset = defaultOffset;
     const offsetHours = parseInt(offset["hours"]);
     const offsetMinutes = parseInt(offset["minutes"]);
 
@@ -788,7 +738,7 @@ const Food = () => {
 
   if (false) {
     return <p>  <div className="pan-loader">
-      Loading...
+      {t("Loading...")}
     </div></p>;
   } else {
 
@@ -806,7 +756,7 @@ const Food = () => {
             <div className="modal-content_ flex notranslate">
               <img className='mr-2'
                 src={myImage}  // Use the imported image here
-                alt="Description"
+                alt={t("Description")}
                 style={{
                   width: '30px',
                   height: '30px',
@@ -814,7 +764,7 @@ const Food = () => {
 
                 }}
               />
-              Added
+              {t("Added")}
             </div>
           </div>
         )}
@@ -857,8 +807,8 @@ const Food = () => {
                             style={{ width: "100%", display: 'block', textUnderlineOffset: '0.5em', textAlign: 'left' }}
                           >
                             <div className='text-xl F'>
-                              {foodType && foodType.length > 1
-                                ? t(foodType.charAt(0).toUpperCase() + foodType.slice(1))
+                              {foodType && foodType.length > 0
+                                ? categoryNames.get(foodType) || foodType
                                 : ''}
                             </div>
                           </button>
@@ -894,7 +844,7 @@ const Food = () => {
 
                 <div className="p-4 ">
                   <h3 className="notranslate text-xl font-semibold">
-                    {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(selectedFoodItem?.CHI) : selectedFoodItem?.name}
+                    {(isChinese && selectedFoodItem?.CHI) || selectedFoodItem?.name || selectedFoodItem?.CHI}
                   </h3>
 
 
@@ -904,7 +854,7 @@ const Food = () => {
                     {Object.entries(selectedFoodItem?.attributesArr)?.map(([attributeName, attributeDetails]) => (
                       <div key={attributeName} className="my-2">
                         <p className="mb-1 text-xl">
-                          {attributeName} {attributeDetails.isSingleSelected ? "(Choose 1)" : ""}
+                          {attributeName} {attributeDetails.isSingleSelected ? t("(Choose 1)") : ""}
                         </p>
                         <div className="flex flex-wrap">
                           {attributeDetails.variations.map((variation, idx) => (
@@ -981,7 +931,7 @@ const Food = () => {
 
                 <div className="flex justify-end space-x-2 p-4">
                   <button onClick={() => { deleteSpecialFood(selectedFoodItem.id, count, selectedAttributes, 0); }} className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300 text-gray-800">
-                    Cancel
+                    {t("Cancel")}
                   </button>
                   <button onClick={() => {
                     hideModal();
@@ -989,7 +939,7 @@ const Food = () => {
                   }
                   }  // Updated to use hideModal
                     className="px-4 py-2 bg-blue-500 rounded hover:bg-blue-600 text-white">
-                    Confirm
+                    {t("Confirm")}
                   </button>
                 </div>
 
@@ -1009,11 +959,11 @@ const Food = () => {
 
                   <h5 className='notranslate font-bold text-xl'>
 
-                    {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(storeInfo?.storeNameCHI) : (storeInfo?.Name)}
+                    {(isChinese && storeInfo?.storeNameCHI) || storeInfo?.Name || storeInfo?.storeNameCHI}
                   </h5> :
                   <h1 className='notranslate font-bold text-xl'>
 
-                    {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(storeInfo?.storeNameCHI) : (storeInfo?.Name)}
+                    {(isChinese && storeInfo?.storeNameCHI) || storeInfo?.Name || storeInfo?.storeNameCHI}
                   </h1>
                 }
                 {!isMobile && !isKiosk && (
@@ -1058,7 +1008,7 @@ const Food = () => {
                         <input
                           type="search"
                           className="form-control text-sm shadow-none rounded-end-pill"
-                          placeholder="Search for items..."
+                          placeholder={t("Search for items...")}
                           placeholder={t('Search Food Item')}
                           onChange={handleInputChange}
                           translate="no"
@@ -1072,7 +1022,7 @@ const Food = () => {
                 </div>)
               }
               <div className='mt-2 text-lg'>
-                ★★★★★ Strongly Recommend:
+                {t("★★★★★ Strongly Recommend:")}
               </div>
 
 
@@ -1157,13 +1107,13 @@ const Food = () => {
                         {item.image !== "https://imagedelivery.net/D2Yu9GcuKDLfOUNdrm2hHQ/b686ebae-7ab0-40ec-9383-4c483dace800/public" ?
                           <img loading="lazy" className="w-[190px] h-[100px] transition-all cursor-pointer object-cover border-0" src={item.image} alt="" />
                           :
-                          <img className="w-[190px] h-[100px] transition-all cursor-pointer object-cover border-0" src={'https://imagedelivery.net/D2Yu9GcuKDLfOUNdrm2hHQ/89cb3a8a-0904-4774-76c9-3ffaa41c5200/public'} alt="White placeholder" />
+                          <img className="w-[190px] h-[100px] transition-all cursor-pointer object-cover border-0" src={'https://imagedelivery.net/D2Yu9GcuKDLfOUNdrm2hHQ/89cb3a8a-0904-4774-76c9-3ffaa41c5200/public'} alt={t("White placeholder")} />
                         }
                       </div>
                       <div className="text-align-top" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'flex-start' }}>
                         <span className="block whitespace-normal overflow-hidden" style={{ maxWidth: '170px' }}>
 
-                          {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? item?.CHI : item?.name}
+                          {(isChinese && item?.CHI) || item?.name || item?.CHI}
                         </span>
                       </div>
                     </button>
@@ -1224,8 +1174,8 @@ const Food = () => {
                           style={{ display: 'inline-block', textUnderlineOffset: '0.5em' }}
                         >
                           <div>
-                            {foodType && foodType.length > 1
-                              ? t(foodType.charAt(0).toUpperCase() + foodType.slice(1))
+                            {foodType && foodType.length > 0
+                              ? categoryNames.get(foodType) || foodType
                               : ''}
                           </div>
                         </button>
@@ -1268,8 +1218,8 @@ const Food = () => {
                     style={{ width: "100%", display: 'block', textUnderlineOffset: '0.5em', textAlign: 'left' }}
                   >
                     <div>
-                      {foodType && foodType.length > 1
-                        ? t(foodType.charAt(0).toUpperCase() + foodType.slice(1))
+                      {foodType && foodType.length > 0
+                        ? categoryNames.get(foodType) || foodType
                         : ''}
                     </div>
                   </li>
@@ -1351,7 +1301,7 @@ const Food = () => {
                                 <div className="col-span-4" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
                                   <div className="col-span-4">
                                     <span class="notranslate text-xl">
-                                      {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? item?.CHI : item?.name}
+                                      {(isChinese && item?.CHI) || item?.name || item?.CHI}
                                     </span >
                                   </div>
 
@@ -1387,7 +1337,7 @@ const Food = () => {
                                             className={`inline-flex items-center space-x-1 px-1 py-0.5 rounded bg-orange-500 text-white text-sm align-middle`}
                                             style={{ marginLeft: "8px" }}
                                           >
-                                            <span className="font-medium">Top-rated</span>
+                                            <span className="font-medium">{t("Top-rated")}</span>
                                           </span>
                                           : null
                                         }
