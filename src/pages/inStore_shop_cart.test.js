@@ -9,8 +9,8 @@ import Cart from './inStore_shop_cart';
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
-  collection: jest.fn(), query: jest.fn(), onSnapshot: () => () => {},
-  setDoc: jest.fn(), doc: (...parts) => ({ id: parts.pop() }), addDoc: jest.fn()
+  collection: (...parts) => ({ id: parts.pop() }), query: jest.fn(), onSnapshot: () => () => {},
+  setDoc: jest.fn(), doc: (...parts) => parts.length === 1 ? { parent: parts[0], id: 'auto' } : { id: parts.pop() }, addDoc: jest.fn()
 }));
 const mockCashSet = jest.fn();
 jest.mock('../cartRevision', () => ({
@@ -173,9 +173,11 @@ test('switching languages inside cash checkout preserves tender, change and cart
   fireEvent.change(picker, { target: { value: 'zh' } });
   expect(addDoc).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('现金支付'));
-  // The existing cash flow sends unsent items to the kitchen once.
-  expect(addDoc).toHaveBeenCalledTimes(1);
-  expect(addDoc.mock.calls[0][1]).toMatchObject({ selectedTable: 'A', data: JSON.parse(cart) });
+  // Count kitchen events independently of how the document ID is generated.
+  const kitchenWrites = () => [...addDoc.mock.calls, ...setDoc.mock.calls]
+    .filter(([ref]) => (ref.parent || ref).id === 'SendToKitchen')
+    .map(([, payload]) => payload);
+  expect(kitchenWrites()).toEqual([expect.objectContaining({ selectedTable: 'A', data: JSON.parse(cart) })]);
   const input = screen.getByText('输入收到的现金').parentElement.querySelector('input');
   fireEvent.change(input, { target: { value: '20' } });
   fireEvent.click(screen.getByText('计算返还现金'));
@@ -185,7 +187,7 @@ test('switching languages inside cash checkout preserves tender, change and cart
   expect(screen.getByText(/Give Back Cash:/).textContent).toContain('$6.5');
   expect(localStorage.getItem('shop-A')).toBe(cart);
   fireEvent.change(picker, { target: { value: 'auto' } });
-  expect(addDoc).toHaveBeenCalledTimes(1);
+  expect(kitchenWrites()).toHaveLength(1);
 });
 
 test.each([
