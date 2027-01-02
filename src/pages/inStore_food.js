@@ -1,3 +1,4 @@
+import { groupAndSumItems, lineTotal, optionPrice as TotalAttributePrice } from '../cartLine';
 import { writeCart, readCart, cacheCart } from "../cartRevision";
 import React, { useState, useEffect, useRef } from 'react'
 //import { data } from '../data/data.js'
@@ -26,7 +27,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { getDoc, updateDoc } from "firebase/firestore";
 import KeypadModal from '../components/KeypadModal'; // Import KeypadModal component
 import NumberPad from '../components/NumberPad'; // Import NumberPad component
-import TableTimingModal, { BILLING_RULES, calculatePriceForBillingRule } from '../components/TableTimingModal';
+import TableTimingModal, { BILLING_RULES, calculatePriceForBillingRule, customTimerConfig, clearBillingRule } from '../components/TableTimingModal';
 
 function convertToPinyin(text) {
   return pinyin(text, {
@@ -252,6 +253,13 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       }
     }
     const newTotalPrice = TotalAttributePrice(updatedSelectedAttributes, selectedFoodItem.attributesArr);
+    if (editing.current) {
+      if (Number(selectedFoodItem.subtotal) + newTotalPrice >= 0) {
+        editing.current.changed = true;
+        setSelectedAttributes(updatedSelectedAttributes);
+      }
+      return;
+    }
     const products = JSON.parse(readCart(store + "-" + selectedTable));
     const product = products.find((product) => product.id === id && product.count === count);
 
@@ -269,39 +277,6 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
     saveId(Math.random());
 
-  };
-
-
-  // Function to calculate the total price based on selected attributes
-  const TotalAttributePrice = (selectedAttributes, attributesArr) => {
-    let total = 0;
-
-    for (const attributeName in selectedAttributes) {
-      const selectedVariations = selectedAttributes[attributeName];
-      const attributeDetails = attributesArr[attributeName];
-
-      if (attributeDetails?.isSingleSelected) {
-        // For single selection attributes, find the selected variation and add its price
-        const selectedVariation = attributeDetails?.variations.find(
-          (variation) => variation.type === selectedVariations
-        );
-        if (selectedVariation) {
-          total += selectedVariation.price;
-        }
-      } else {
-        // For multiple selection attributes, iterate through selected variations
-        selectedVariations?.forEach((selectedVariation) => {
-          const variation = attributeDetails?.variations?.find(
-            (variation) => variation.type === selectedVariation
-          );
-          if (variation) {
-            total += variation.price;
-          }
-        });
-      }
-    }
-
-    return total;
   };
 
 
@@ -496,6 +471,32 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
       console.log(`[Food.js] executeRestoredAutoCheckout for table: ${tableName}, itemID: ${itemId}, itemCount: ${itemCount}. TimerKey: ${timerKey}`);
 
+      // Missing cache is not proof of an empty table. A moved item also keeps
+      // its item-specific keys, which do not include the table number.
+      const cartKey = store + '-' + tableName;
+      const cart = JSON.parse(readCart(cartKey) || 'null');
+      if (!Array.isArray(cart)) return;
+      const ownsTimer = row => row?.id === itemId && row.count === itemCount && row.isTableItem;
+      if (!cart.some(ownsTimer)) {
+        for (const key of Object.keys(localStorage)) {
+          if (key === cartKey || !key.startsWith(store + '-') || key.endsWith('-isSent')) continue;
+          const raw = readCart(key);
+          if (!raw?.startsWith('[') || !raw.includes(String(itemCount))) continue;
+          try {
+            if (JSON.parse(raw).some(ownsTimer)) return;
+          } catch {
+            // Do not discard billing state when the other cart is unreadable.
+            return;
+          }
+        }
+        const prefix = store + '-' + itemId + '-' + itemCount;
+        localStorage.removeItem(timerKey);
+        localStorage.removeItem(prefix + '-isSent_startTime');
+        localStorage.removeItem(prefix + '-basePrice');
+        clearBillingRule(prefix);
+        return;
+      }
+
       // Retrieve the full timer details to get the billing rule
       const timerDetailsString = localStorage.getItem(timerKey);
       let restoredBillingRule = BILLING_RULES.RULE_5; // Initialize with a default value (exact_minute)
@@ -508,21 +509,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
             restoredBillingRule = timerDetails.billingRule;
             console.log(`[Food.js][executeRestoredAutoCheckout] Using billing rule from stored timer: ${restoredBillingRule}`);
             if (restoredBillingRule === BILLING_RULES.CUSTOM_RULE) {
-              // Ensure custom parameters are present in timerDetails if it's a custom rule
-              if (timerDetails.customFirstBlockDuration !== undefined &&
-                timerDetails.customInitialSegmentMinutes !== undefined &&
-                timerDetails.customSubsequentSegmentMinutes !== undefined) {
-                restoredCustomConfig = {
-                  firstBlockDuration: timerDetails.customFirstBlockDuration,
-                  initialSegmentMinutes: timerDetails.customInitialSegmentMinutes,
-                  subsequentSegmentMinutes: timerDetails.customSubsequentSegmentMinutes
-                };
-                console.log("[Food.js][executeRestoredAutoCheckout] Loaded custom config for timer:", restoredCustomConfig);
-              } else {
-                console.warn(`[Food.js][executeRestoredAutoCheckout] Custom rule selected for timer ${timerKey}, but custom parameters are missing. Defaulting custom config.`);
-                // Defaulting custom config might lead to incorrect pricing. Consider how to handle.
-                // For now, it might fall back to default custom rule behavior if calculatePriceForBillingRule handles null config for custom.
-              }
+              restoredCustomConfig = customTimerConfig(timerDetails);
             }
           } else {
             console.warn(`[Food.js][executeRestoredAutoCheckout] Billing rule not found in timerDetails for ${timerKey}. Defaulting to ${restoredBillingRule}.`);
@@ -534,24 +521,6 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       } else {
         console.warn(`[Food.js][executeRestoredAutoCheckout] Timer details not found in localStorage for key: ${timerKey}. Defaulting to ${restoredBillingRule} for billing rule.`);
       }
-
-      // Key for checking if item is still in the cart (uses tableName for cart key)
-      const cartKeyForTableValidation = `${store}-${tableName}`;
-      const currentCartString = readCart(cartKeyForTableValidation);
-      const currentCart = JSON.parse(currentCartString || "[]");
-      const itemStillInCart = currentCart.find(p => p.id === itemId && p.count === itemCount && p.isTableItem);
-
-      if (!itemStillInCart) {
-        console.warn(`[Food.js] executeRestoredAutoCheckout: Item ${itemId}-${itemCount} for table ${tableName} no longer in cart. Skipping auto-checkout and cleaning up timer.`);
-        localStorage.removeItem(timerKey);
-        // Also clean up item-specific keys if they exist, using the CORRECTED format
-        const itemSpecificKeyPrefixForOrphaned = `${store}-${itemId}-${itemCount}`;
-        localStorage.removeItem(`${itemSpecificKeyPrefixForOrphaned}-isSent_startTime`);
-        localStorage.removeItem(`${itemSpecificKeyPrefixForOrphaned}-basePrice`);
-        console.log(`[Food.js] Cleaned orphaned item-specific keys for ${itemId}-${itemCount} due to item not in cart. Prefix: ${itemSpecificKeyPrefixForOrphaned}`);
-        return;
-      }
-      console.log(`[Food.js] executeRestoredAutoCheckout: Item ${itemId}-${itemCount} for table ${tableName} confirmed to be in cart. Proceeding with checkout.`);
 
       // CORRECTED KEY FORMAT: Use ${store}-${itemId}-${itemCount} for item-specific data
       // tableName is NOT part of these item-specific keys.
@@ -605,6 +574,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       localStorage.removeItem(itemStartTimeKey);
       console.log('  Removing itemOriginalBasePriceKey:', itemOriginalBasePriceKey);
       localStorage.removeItem(itemOriginalBasePriceKey);
+      clearBillingRule(itemSpecificKeyPrefix);
       console.log('  Removing timerKey (activeTimer-...):', timerKey); // This key (timerKey) correctly includes tableName (as originalSelectedTable)
       localStorage.removeItem(timerKey);
 
@@ -1017,48 +987,31 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     return result;
   }
   const [isModalVisible, setModalVisibility] = useState(false);
-  const [OpenChangeAttributeTrigger, setOpenChangeAttributeTrigger] = useState(false);
+  const editing = useRef(null);
 
   useEffect(() => {
-    // Place your side-effect logic here.
-    // For example, if OpenChangeAttributeModal is a function you want to call:
-    if (OpenChangeAttributeModal === false) {
-      //init
-    } else {
-      showModal(OpenChangeAttributeModal)
-      setOpenChangeAttributeTrigger(true)
-
-      //open one
-    }
-
-  }, [OpenChangeAttributeModal]); // An empty dependency array means this effect runs once after the initial render
-
-  // useEffect(() => {
-  //   if (OpenChangeAttributeTrigger === false) {
-  //     setTimeout(() => {
-  //       SetTableInfo(store + "-" + selectedTable, JSON.stringify(groupAndSumItems(JSON.parse(localStorage.getItem(store + "-" + selectedTable)))))
-  //     }, 100);
-
-  //   }
-
-  // }, [OpenChangeAttributeTrigger]); // An empty dependency array means this effect runs once after the initial render
+    if (OpenChangeAttributeModal) showModal(OpenChangeAttributeModal, true);
+  }, [OpenChangeAttributeModal]);
 
   const [randomNum, setRandomNum] = useState(null);
 
 
   // Function to show the modal
-  const showModal = (item) => {
-    setCustomVariant({ name: '改价', price: '' })
-    const randomNum = uuidv4()
-    setSelectedFoodItem(JSON.parse(JSON.stringify(item)));
-    console.log("sajows")
-    console.log(item)
-    setCount(randomNum);  // Increment the count every time the modal is opened
-
+  const showModal = (item, edit = false) => {
+    setCustomVariant({ name: '改价', price: '' });
+    const randomNum = uuidv4();
+    const draft = JSON.parse(JSON.stringify(item));
+    draft.attributesArr = draft.attributesArr || {};
+    setSelectedFoodItem(draft);
+    setCount(randomNum);
+    setSelectedAttributes(draft.attributeSelected || {});
     setTotalPrice(0);
-    const attributeSelected = item?.attributeSelected ? item.attributeSelected : {}
-    setSelectedAttributes(attributeSelected)
-    addSpecialFood(item.id, item.name, item.subtotal, item.image, attributeSelected, randomNum, item.CHI, null, item.availability, item.attributesArr, item.quantity)
+    // An edit must never become a second billable row, even across a reload.
+    editing.current = edit ? { key: store + '-' + selectedTable, original: item } : null;
+    if (!edit) {
+      addSpecialFood(item.id, item.name, item.subtotal, item.image, draft.attributeSelected || {},
+        randomNum, item.CHI, null, item.availability, draft.attributesArr, item.quantity);
+    }
     setModalVisibility(true);
     setRandomNum(Math.random())
     saveId(Math.random());
@@ -1072,6 +1025,37 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
   }, [randomNum]);  // Execute when count is updated
 
+  const finishOptions = confirm => {
+    const edit = editing.current;
+    if (!edit) {
+      if (confirm) hideModal();
+      else deleteSpecialFood(selectedFoodItem.id, count, selectedAttributes, 0);
+      return;
+    }
+
+    if (confirm) {
+      const { key, original, changed } = edit;
+      const rows = JSON.parse(readCart(key) || '[]');
+      const index = rows.findIndex(row => row.id === original.id && row.count === original.count);
+      const row = rows[index];
+      // Apply the edited options to the current quantity and price without restoring a removed row.
+      if (row && key === store + '-' + selectedTable) {
+        const next = changed ? { ...row, attributesArr: selectedFoodItem.attributesArr,
+          attributeSelected: selectedAttributes, itemTotalPrice: undefined } : row;
+        const amount = lineTotal(next);
+        if (changed || row.itemTotalPrice !== amount) {
+          rows[index] = { ...next, itemTotalPrice: amount };
+          SetTableInfo(key, JSON.stringify(changed ? groupAndSumItems(rows) : rows));
+          saveId(Math.random());
+        }
+      }
+    }
+    editing.current = null;
+    setModalVisibility(false);
+    setRandomNum(null);
+    setOpenChangeAttributeModal(false);
+  };
+
   // Function to hide the modal
   const hideModal = () => {
     setModalVisibility(false);
@@ -1080,31 +1064,6 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     saveId(Math.random)
     setRandomNum(null)
   }
-
-  function groupAndSumItems(items) {
-    const groupedItems = {};
-    items.reverse();
-    items.forEach(item => {
-      // Create a unique key based on id and JSON stringified attributes
-      const key = `${item.id}-${JSON.stringify(item.attributeSelected)}`;
-
-      if (!groupedItems[key]) {
-        // If this is the first item of its kind, clone it (to avoid modifying the original item)
-        groupedItems[key] = { ...item };
-      } else {
-        // If this item already exists, sum up the quantity and itemTotalPrice
-        groupedItems[key].quantity += item.quantity;
-        //groupedItems[key].itemTotalPrice += item.itemTotalPrice;
-        groupedItems[key].itemTotalPrice = Math.round((groupedItems[key].itemTotalPrice + item.itemTotalPrice) * 100) / 100;
-
-        // The count remains from the first item
-      }
-    });
-
-    // Convert the grouped items object back to an array
-    return Object.values(groupedItems).reverse();
-  }
-
 
   const [customVariant, setCustomVariant] = useState({ name: '改价', price: '' });
 
@@ -1143,16 +1102,11 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       });
     }
 
-    // Automatically select the new or updated variant
-    // updatedAttributes[category] = updatedAttributes[category] || [];
-    // console.log(updatedAttributes[category])
-    // console.log(name)
-    // if (!updatedAttributes[category].includes(name)) {
-    //   updatedAttributes[category].push(name);
-
-    // }
-    // console.log(category, name, id, count, {})
-    // console.log(updatedFoodItem.attributesArr)
+    // Global choices belong to the cloned item until the edit is confirmed.
+    if (editing.current) {
+      setSelectedFoodItem({ ...updatedFoodItem });
+      return;
+    }
 
     // Assuming 'store', 'selectedTable', 'count', and 'updatedFoodItem' are your variables
     let storeKey = store + "-" + selectedTable;
@@ -1198,7 +1152,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       return;
     }
 
-    const updatedFoodItem = { ...selectedFoodItem };
+    const updatedFoodItem = editing.current ? JSON.parse(JSON.stringify(selectedFoodItem)) : { ...selectedFoodItem };
     const updatedAttributes = { ...selectedAttributes };
 
     if (!updatedFoodItem.attributesArr['Customized Option']) {
@@ -1224,12 +1178,19 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     }
 
     // Automatically select the new or updated variant
-    updatedAttributes['Customized Option'] = updatedAttributes['Customized Option'] || [];
+    updatedAttributes['Customized Option'] = [...(updatedAttributes['Customized Option'] || [])];
     console.log(updatedAttributes['Customized Option'])
     console.log(name)
     if (!updatedAttributes['Customized Option'].includes(name)) {
       updatedAttributes['Customized Option'].push(name);
 
+    }
+    if (editing.current) {
+      editing.current.changed = true;
+      setSelectedFoodItem(updatedFoodItem);
+      setSelectedAttributes(updatedAttributes);
+      setCustomVariant({ name: '改价', price: '' });
+      return;
     }
     console.log('Customized Option', name, id, count, {})
     console.log(updatedFoodItem.attributesArr)
@@ -1473,116 +1434,9 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                   {/* <pre>{JSON.stringify(selectedAttributes, null, 2)}</pre>
                   <div>{searchSpeicalFoodQuantity(selectedFoodItem.id, count)}</div> */}
                 </div>
-                {/* {OpenChangeAttributeTrigger ?
-                  null
-                  :
-                  <div className='p-4 pt-3 flex justify-between'>
-                    <div>
-
-                      <div>
-                        <span class="text-lg notranslate">
-                          ${(Math.round(100 * ((parseFloat(selectedFoodItem.subtotal) + parseFloat(totalPrice)) * parseFloat(searchSpeicalFoodQuantity(selectedFoodItem.id, count)))) / 100).toFixed(2)}
-                        </span>
-                        {priceError}
-                      </div>
-
-                    </div>
-                    <div>
-                      <span>
-
-                        <div>
-                          <div className="d-flex align-items-center">
-                            <button
-                              className="btn btn-secondary"
-                              onClick={() => {
-                                deleteSpecialFood(selectedFoodItem.id, count, selectedAttributes, 1);
-                                //saveId(Math.random());
-                              }}
-                            >
-                              Delete
-                            </button>
-                            <span className="mx-4 notranslate text-lg font-bold">
-                              {searchSpeicalFoodQuantity(selectedFoodItem.id, count)}
-                            </span>
-                            <button
-                              className="btn btn-secondary"
-                              onClick={() => {
-                                addSpecialFood(selectedFoodItem.id, selectedFoodItem.name, selectedFoodItem.subtotal, selectedFoodItem.image, selectedAttributes, count, selectedFoodItem.CHI, null, selectedFoodItem.availability, selectedFoodItem.attributesArr);
-                                saveId(Math.random());
-                              }}
-                            >
-                              Add
-                            </button>
-                          </div>
-
-                        </div>
-
-
-                      </span>
-                    </div>
-
-                  </div>} */}
                 <div className="flex justify-between p-4 ">
-
-                  <button type="button" onClick={() => {
-                    deleteSpecialFood(selectedFoodItem.id, count, selectedAttributes, 0);
-                    setOpenChangeAttributeTrigger(false);
-                    setOpenChangeAttributeModal(false)
-                  }} className="btn btn-danger">Cancel</button>
-                  <button type="button" className="btn btn-success" onClick={() => {
-                    if (OpenChangeAttributeTrigger === false) {
-                      hideModal();//no change
-                    } else {
-                      function sortObject(obj) {
-                        return Object.keys(obj).sort().reduce((result, key) => {
-                          result[key] = obj[key];
-                          return result;
-                        }, {});
-                      }
-
-                      function compareObjects(obj1, obj2) {
-                        const sortedObj1 = sortObject(
-                          JSON.parse(readCart(store + "-" + selectedTable)).find(product => product.count === selectedFoodItem.count).attributeSelected);
-                        const sortedObj2 = sortObject(
-                          JSON.parse(readCart(store + "-" + selectedTable)).find(product => product.count === count).attributeSelected);
-
-                        const serializedObj1 = JSON.stringify(sortedObj1);
-                        const serializedObj2 = JSON.stringify(sortedObj2);
-                        return serializedObj1 === serializedObj2;
-                      }
-                      //1st is old, second is new.
-                      console.log(selectedFoodItem.attributeSelected)
-                      console.log(selectedAttributes)
-                      if (compareObjects(selectedFoodItem.attributeSelected, selectedAttributes)) {//no attr changes
-                        if (totalPrice != selectedFoodItem.totalPrice) {
-                          deleteSpecialFood(selectedFoodItem.id, selectedFoodItem.count, selectedAttributes, 0);//delete old one
-                          //SetTableInfo(store + "-" + selectedTable, JSON.stringify(groupAndSumItems(JSON.parse(localStorage.getItem(store + "-" + selectedTable)))))
-                          console.log("confirm the change")
-                          setOpenChangeAttributeTrigger(false);//confirm the change
-                          setOpenChangeAttributeModal(false)
-                        } else {
-                          deleteSpecialFood(selectedFoodItem.id, count, selectedAttributes, 0);//delete new one
-
-                          console.log("cancel the change")
-                          setOpenChangeAttributeTrigger(false);
-                          setOpenChangeAttributeModal(false)
-
-                        }
-
-                      } else {
-                        deleteSpecialFood(selectedFoodItem.id, selectedFoodItem.count, selectedAttributes, 0);//delete old one
-
-                        console.log("confirm the change")
-                        setOpenChangeAttributeTrigger(false);//confirm the change
-                        setOpenChangeAttributeModal(false)
-
-                      }
-
-
-                    }
-
-
-                  }}>Confirm</button>
+                  <button type="button" onClick={() => finishOptions(false)} className="btn btn-danger">Cancel</button>
+                  <button type="button" onClick={() => finishOptions(true)} className="btn btn-success">Confirm</button>
                 </div>
               </div>
             </div>

@@ -16,6 +16,25 @@ export const BILLING_RULES = {
 };
 
 // Exportable utility function for price calculation
+export function customTimerConfig(timer) {
+  // Fall back per field to the same defaults used when opening a new table.
+  const segment = value => {
+    const n = typeof value === 'string' ? Number(value) : value;
+    return Number.isSafeInteger(n) && n > 0 ? n : 15;
+  };
+  return {
+    firstBlockDuration: Number(timer?.customFirstBlockDuration) === 30 ? 30 : 60,
+    initialSegmentMinutes: segment(timer?.customInitialSegmentMinutes),
+    subsequentSegmentMinutes: segment(timer?.customSubsequentSegmentMinutes)
+  };
+}
+
+export function clearBillingRule(prefix) {
+  for (const suffix of ["billingRule", "customFirstBlock", "customInitialSegment", "customSubsequentSegment"]) {
+    localStorage.removeItem(prefix + "-" + suffix);
+  }
+}
+
 export const calculatePriceForBillingRule = (totalMinutes, hourlyRate, ruleId, customRuleConfig) => {
     let price = 0;
     const minsElapsed = Math.max(0, totalMinutes); // Ensure minutes are not negative
@@ -793,7 +812,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     // Retrieve the full timer details to get the billing rule
     const timerDetailsString = localStorage.getItem(persistentTimerKey);
     let autoCheckoutBillingRule = BILLING_RULES.RULE_5; // Default to exact minute if not found
-    let autoCustomParams = { firstBlock: 60, initialSegment: 15, subsequentSegment: 15 }; // Defaults for custom
+    let autoCustomParams = null;
 
     if (timerDetailsString) {
       try {
@@ -802,10 +821,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
           autoCheckoutBillingRule = timerDetails.billingRule;
           console.log(`[TableTimingModal][handleAutoCheckout] Using billing rule from timer: ${autoCheckoutBillingRule}`);
           if (autoCheckoutBillingRule === BILLING_RULES.CUSTOM_RULE) {
-            autoCustomParams.firstBlock = timerDetails.customFirstBlockDuration || 60;
-            autoCustomParams.initialSegment = timerDetails.customInitialSegmentMinutes || 15;
-            autoCustomParams.subsequentSegment = timerDetails.customSubsequentSegmentMinutes || 15;
-            console.log(`[TableTimingModal][handleAutoCheckout] Using custom params from timer:`, autoCustomParams);
+            autoCustomParams = customTimerConfig(timerDetails);
           }
         }
       } catch (e) {
@@ -840,7 +856,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
 
     localStorage.removeItem(itemSpecificStartTimeKey);
     localStorage.removeItem(itemSpecificBasePriceKey);
-    localStorage.removeItem(`${itemSpecificKeyPrefix}-billingRule`); // <-- Clean up billing rule
+    clearBillingRule(itemSpecificKeyPrefix);
     localStorage.removeItem(persistentTimerKey); // Clean the active timer details
 
     alert(`${currentSelectedTableName} ${fanyi("Timer checkout executed")}\n${fanyi("Total used time")}: ${formatDuration(finalDuration)}\n${fanyi("Final Fee")}: $${finalPrice.toFixed(2)}${displayRemarks}`);
@@ -1087,7 +1103,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     // 清除存储的数据（包括定时器信息）
     localStorage.removeItem(startTimeKey);
     localStorage.removeItem(basePriceKey);
-    localStorage.removeItem(`${itemSpecificKeyPrefix}-billingRule`); // <-- Clean up billing rule
+    clearBillingRule(itemSpecificKeyPrefix);
     // localStorage.removeItem(finalFeeKey); // Commenting out as its key structure was different and might be unused/problematic
     // localStorage.removeItem(timerInfoKey); // Commenting out for same reason
     localStorage.removeItem(persistentTimerKey); // Clean the active timer details

@@ -1,3 +1,4 @@
+import { groupAndSumItems, lineTotal } from '../cartLine';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react'
 import { useState, useRef, useCallback } from 'react';
@@ -47,6 +48,8 @@ import NumberPad from '../components/NumberPad'; // Import NumberPad component
 import KeypadModal from '../components/KeypadModal'; // Import KeypadModal component
 import TableTimingModal from '../components/TableTimingModal';
 
+const subtotalFor = rows => (Array.isArray(rows) ? rows : []).reduce((sum, item) => sum + (item ? lineTotal(item) : 0), 0);
+
 const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAllowed, isAllowed, store, selectedTable, acct, openSplitPaymentModal, TaxRate }) => {
   // Removed startTime prop as it's read from localStorage now
   // startTime = 1744625303617 // Removed hardcoded value
@@ -55,7 +58,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const discountInputRef = useRef(null);
   const cashPayInputRef = useRef(null);
 
-  const [products, setProducts] = useState(readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : []);
+  const cartKey = store + "-" + selectedTable;
+  const [products, setProducts] = useState(() => JSON.parse(readCart(cartKey) || "[]"));
   const { user, user_loading } = useUserContext();
 
   const [width_, setWidth_] = useState(window.innerWidth - 64);
@@ -89,8 +93,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   const { id, saveId } = useMyHook(null);
   useEffect(() => {
-    setProducts(readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [])
-  }, [id]);
+    setProducts(JSON.parse(readCart(cartKey) || "[]"));
+  }, [id, cartKey]);
 
   // 监听来自TableTimingModal的更新事件
   useEffect(() => {
@@ -359,11 +363,14 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   // originalSubtotal 不再是 state，由 calculateOriginalTotalPrice() 实时计算
 
-  const [totalPrice, setTotalPrice] = useState(0);
-  const [finalPrice, setFinalPrice] = useState(0);
-
   const [totalQuant, setTotalQuant] = useState(0);
   const [extra, setExtra] = useState(0);
+
+  // Keep the displayed price and rows in the same render, including offline edits.
+  const totalFor = subtotal => roundToTwoDecimals(subtotal * (1 + Number(TaxRate) / 100)
+    + (parseFloat(tips) || 0) + (parseFloat(extra) || 0) - (parseFloat(discount) || 0));
+  const totalPrice = useMemo(() => subtotalFor(products), [products]);
+  const finalPrice = totalFor(totalPrice);
 
   // Effect to calculate and update dining duration
   useEffect(() => {
@@ -425,7 +432,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     console.log(isAllowed)
     setIsAllowed(!isAllowed);
   };
-  const [tableProductInfo, setTableProductInfo] = useState('[]');
   const SetTableInfo = async (table_name, product) => {
     try {
       const dateTime = new Date().toISOString();
@@ -442,29 +448,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     return (Math.round(n * 100) / 100).toFixed(2)
   }
 
-  useEffect(() => {
-    // Calculate the height of the shopping cart based on the number of products
-
-    //maybe add a line here...
-    const calculateTotalPrice = () => {
-      const total = (Array.isArray(products) ? products : []).reduce((acc, item) => item && parseFloat(item.itemTotalPrice) ? parseFloat(acc) + parseFloat(item.itemTotalPrice) : parseFloat(acc), 0);
-      console.log(total)
-      setTotalPrice(total);
-      console.log((val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips))
-      console.log((val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount))
-      console.log("finalPrice")
-      console.log((Math.round(100 * (total * (Number(TaxRate) / 100 + 1) + (val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips) + (val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(extra) - (val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount))) / 100))
-      setFinalPrice(
-        (Math.round(100 * (total * (Number(TaxRate) / 100 + 1) + (val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips) + (val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(extra) - (val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount))) / 100))
-    }
-    calculateTotalPrice();
-    console.log("change price")
-    console.log(tableProductInfo)
-    //TO DO: get a better sync. this would write in database twice and this code is not working in mobile unless you get in the shopping cart.
-    //GetTableProductInfo(store + "-" + selectedTable)
-  }, [products, width, tips, discount, extra]);
-
-
   const changeQuantity = (productId, count, delta) => {
     // React may still be displaying the previous cart during a burst of clicks.
     const key = store + "-" + selectedTable;
@@ -478,10 +461,13 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     } else {
       const quantity = Number(item.quantity) + delta;
       if (!(item.quantity > 0) || !Number.isFinite(quantity)) return;
-      item.itemTotalPrice = Math.round(100 * item.itemTotalPrice / item.quantity * quantity) / 100;
+      item.itemTotalPrice = Math.round(100 * lineTotal(item) / item.quantity * quantity) / 100;
       item.quantity = quantity;
     }
-    SetTableInfo(key, JSON.stringify(cart));
+    const next = JSON.stringify(cart);
+    SetTableInfo(key, next);
+    // writeCart updates the local revision synchronously, before Firestore echoes it.
+    if (readCart(key) === next) setProducts(cart);
   };
 
   const handleDeleteClick = (productId, count) => changeQuantity(productId, count, "delete");
@@ -519,7 +505,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     }
 
     const cleanedProducts = products.map(product => {
-      const cleanedProduct = { ...product };
+      const cleanedProduct = { ...product, itemTotalPrice: lineTotal(product) };
       if (cleanedProduct.attributeSelected) {
         cleanedProduct.attributeSelected = { ...cleanedProduct.attributeSelected };
       }
@@ -723,24 +709,24 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           console.log('Deleted trigger:', {
             ...item1,
             quantity: item1.quantity - item2.quantity,
-            itemTotalPrice: (item1.itemTotalPrice / item1.quantity) * (item1.quantity - item2.quantity)
+            itemTotalPrice: (lineTotal(item1) / item1.quantity) * (item1.quantity - item2.quantity)
           });
           delete_array.push({
             ...item1,
             quantity: item1.quantity - item2.quantity,
-            itemTotalPrice: (item1.itemTotalPrice / item1.quantity) * (item1.quantity - item2.quantity)
+            itemTotalPrice: (lineTotal(item1) / item1.quantity) * (item1.quantity - item2.quantity)
           })
 
         } else if (item1.quantity < item2.quantity) {
           console.log('Added trigger:', {
             ...item2,
             quantity: item2.quantity - item1.quantity,
-            itemTotalPrice: (item2.itemTotalPrice / item2.quantity) * (item2.quantity - item1.quantity)
+            itemTotalPrice: (lineTotal(item2) / item2.quantity) * (item2.quantity - item1.quantity)
           });
           add_array.push({
             ...item2,
             quantity: item2.quantity - item1.quantity,
-            itemTotalPrice: (item2.itemTotalPrice / item2.quantity) * (item2.quantity - item1.quantity)
+            itemTotalPrice: (lineTotal(item2) / item2.quantity) * (item2.quantity - item1.quantity)
           })
         }
       } else {
@@ -933,32 +919,25 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   function roundToTwoDecimals(n) {
     return Math.round(n * 100) / 100;
   }
-  const CashCheckOut = async (extra, tax, total) => {
-
-    console.log("CashCheckOut")
-    let extra_tip = 0
-    if (extra !== null) {
-      extra_tip = Math.round(extra * 100) / 100
-    }
-    console.log(extra)
-    console.log(extra_tip)
-    console.log(tips)
-    console.log(roundToTwoDecimals
-      (roundToTwoDecimals(extra_tip) + roundToTwoDecimals(tips === "" ? 0 : tips)))
-    //console.log(typeof extra_tip)//number
-    //console.log(typeof (tips === "" ? 0 : tips))//string
-    if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
+  const CashCheckOut = async (keepChange = false) => {
+    // Use one current cart for both the receipt and the amount, even before React gets the update.
+    const rows = JSON.parse(readCart(cartKey) || "[]");
+    if (!rows.length) {
       setProducts([]);
-      setExtra(0)
-      setInputValue("")
-      setDiscount("")
-      setTips("")
-      // setIsTaxExempt(false); // 重置免税状态
-      setResult(null)
-      localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`); // Clear start time
-      return
+      setExtra(0);
+      setInputValue("");
+      setDiscount("");
+      setTips("");
+      setResult(null);
+      localStorage.removeItem(cartKey + "-isSent_startTime");
+      return;
     }
-    console.log("CashCheckOut")
+    const subtotal = subtotalFor(rows);
+    const due = totalFor(subtotal);
+    const changeTip = keepChange ? Math.max(0, roundToTwoDecimals(Number(inputValue) - due)) : 0;
+    const extra_tip = roundToTwoDecimals((parseFloat(extra) || 0) + changeTip);
+    const total = roundToTwoDecimals(due + changeTip);
+    const tax = stringTofixed(subtotal * Number(TaxRate) / 100);
 
     try {
       const dateTime = new Date().toISOString();
@@ -991,7 +970,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           discount: discount === "" ? 0 : discount,
           isDine: true,
           service_fee: 0,
-          subtotal: Math.round(100 * totalPrice) / 100,
+          subtotal: roundToTwoDecimals(subtotal),
           tax: tax,
           tips: roundToTwoDecimals
             (roundToTwoDecimals(extra_tip) + roundToTwoDecimals(tips === "" ? 0 : tips)),
@@ -1009,7 +988,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         payment_method_types: ["Paid_by_Cash"],
         powerBy: "Paid by Cash",
         processing: null,
-        receiptData: JSON.stringify(cleanProductData(readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [])),
+        receiptData: JSON.stringify(cleanProductData(rows)),
         receipt_email: null,
         review: null,
         setup_future_usage: null,
@@ -1180,7 +1159,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       !(product.name === fanyi("Surcharge!") && product.id === "SURCHARGE_ITEM")
     );
     const originalSubtotal = originalProducts.reduce((acc, item) =>
-      item && parseFloat(item.itemTotalPrice) ? parseFloat(acc) + parseFloat(item.itemTotalPrice) : parseFloat(acc), 0
+      acc + (item ? lineTotal(item) : 0), 0
     );
     return originalSubtotal.toFixed(2);
   };
@@ -1371,8 +1350,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const closeUniqueModal = () => setUniqueModalOpen(false);
 
   // 检查是否有未结台的桌子
-  const checkUnfinishedTables = () => {
-    const currentProducts = products || [];
+  const checkUnfinishedTables = (currentProducts = products || []) => {
     const unfinishedTables = currentProducts.filter(product => 
       product.isTableItem && 
       product.attributeSelected && 
@@ -1385,7 +1363,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   // 处理支付前的检查
   const handlePaymentClick = (paymentAction) => {
-    if (checkUnfinishedTables()) {
+    const current = paymentAction === 'cash' ? JSON.parse(readCart(cartKey) || "[]") : products;
+    if (paymentAction === 'cash') setProducts(current);
+    if (checkUnfinishedTables(current)) {
       setPendingPaymentAction(paymentAction);
       setShowUnfinishedTableWarning(true);
     } else {
@@ -1540,28 +1520,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const resetDndTest = () => {
     setDndTestKey(prevKey => prevKey + 1); // increment key to force re-render
   };
-  function groupAndSumItems(items) {
-    const groupedItems = {};
-    items.reverse();
-    items.forEach(item => {
-      // Create a unique key based on id and JSON stringified attributes
-      const key = `${item.id}-${JSON.stringify(item.attributeSelected)}`;
-
-      if (!groupedItems[key]) {
-        // If this is the first item of its kind, clone it (to avoid modifying the original item)
-        groupedItems[key] = { ...item };
-      } else {
-        // If this item already exists, sum up the quantity and itemTotalPrice
-        groupedItems[key].quantity += item.quantity;
-        groupedItems[key].itemTotalPrice = Math.round((groupedItems[key].itemTotalPrice + item.itemTotalPrice) * 100) / 100;
-        // The count remains from the first item
-      }
-    });
-
-    // Convert the grouped items object back to an array
-    return Object.values(groupedItems).reverse();
-  }
-
   const mergeProduct = async (table_name) => {
     ///combine toble
 
@@ -1696,7 +1654,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                         <span className="product-title" style={{ wordBreak: 'break-word', hyphens: 'auto' }}>
                           {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(product?.CHI) : (product?.name)}
                         </span>
-                        <span className="product-price ml-2" style={{ flexShrink: 0 }}>${(Math.round(product.itemTotalPrice * 100) / 100).toFixed(2)}</span>
+                        <span className="product-price ml-2" style={{ flexShrink: 0 }}>${(Math.round(lineTotal(product) * 100) / 100).toFixed(2)}</span>
                       </div>
                     </div>
                   </div>
@@ -1946,7 +1904,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               showCloseButton={true}
               numberPadValue={keypadProps.numberPadValue}
               onNumberPadChange={keypadProps.onNumberPadChange}
-              onNumberPadConfirm={keypadProps.onNumberPadConfirm}
+              onNumberPadConfirm={keypadProps.activeInputType === "main" ? calculateResult : keypadProps.onNumberPadConfirm}
               onQuickAmountClick={keypadProps.onQuickAmountClick}
               activeInputType={keypadProps.activeInputType}
               showOneHundred={true}
@@ -2043,20 +2001,14 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 )}
                 <p className="mt-1">{fanyi("Receivable Payment")}: <span className='notranslate'>${finalPrice}</span> </p>
 
-                {result !== null && (
+                {result !== null && result === Number(inputValue) && result >= finalPrice && (
                   <div>
                     <p className="mt-1 mb-4 ">
                       {fanyi("Give Back Cash")}: <span className='notranslate'>${Math.round((result - finalPrice) * 100) / 100}</span>
                     </p>
                     <button
                       onClick={() => {
-                        setCustomAmount(Math.round((result - finalPrice) * 100) / 100);
-                        calculateCustomAmount(Math.round((result - finalPrice) * 100) / 100);
-                        CashCheckOut(
-                          Math.round((result - finalPrice + extra) * 100) / 100,
-                          stringTofixed((Math.round(100 * totalPrice * (Number(TaxRate) / 100)) / 100)),
-                          inputValue
-                        );
+                        CashCheckOut(true);
                         closeUniqueModal();
                       }}
                       style={uniqueModalStyles.buttonStyle}
@@ -2071,11 +2023,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
                 <button
                   onClick={() => {
-                    CashCheckOut(
-                      extra,
-                      stringTofixed((Math.round(100 * totalPrice * (Number(TaxRate) / 100)) / 100)),
-                      finalPrice
-                    );
+                    CashCheckOut();
                     closeUniqueModal();
                   }}
                   style={uniqueModalStyles.buttonStyle}
