@@ -359,7 +359,7 @@ const Account = () => {
     const isPC = width >= 1024;
     const isLocalhost =
         window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    const { promise, logoutUser } = useUserContext();
+    const { user, user_loading, promise, logoutUser } = useUserContext();
 
     const [activeTab, setActiveTab] = useState('');
     const [activeStoreTab, setActiveStoreTab] = useState('');
@@ -508,7 +508,6 @@ const Account = () => {
     function fanyi(input) {
         return localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(input) : input
     }
-    const { user, user_loading } = useUserContext();
     //console.log(user)
     useEffect(() => {
         setActiveTab(window.location.hash);
