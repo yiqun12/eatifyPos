@@ -5,125 +5,11 @@ import Modal from 'react-modal';
 import NumberPad from './NumberPad';
 
 // Define and Export billing rules
-export const BILLING_RULES = {
-  RULE_1: 'first_hour_block_then_15min',      // 首小时(不足按1小时), 后续15分钟计费
-  RULE_2: 'first_half_hour_block_then_15min', // 首半小时(不足按半小时), 半到1小时(按1小时), 后续15分钟计费
-  RULE_3: 'first_hour_block_then_30min',      // 首小时(不足按1小时), 后续30分钟计费
-  RULE_4: 'first_hour_block_then_minute',     // 首小时(不足按1小时), 后续分钟计费
-  RULE_5: 'exact_minute',                     // 按分钟计费
-  RULE_6: 'first_40min_30min_or_hour_then_10min', // 不足40分钟按30分钟，超过40分钟不足1小时按1小时，1小时后每10分钟
-  CUSTOM_RULE: 'custom_rule',                 // 新增自定义规则
-};
+import { BILLING_RULES, calculatePriceForBillingRule, customTimerConfig, clearBillingRule } from '../billingRules';
+import { startTiming, billingSettings } from '../timedItems';
+export { BILLING_RULES, calculatePriceForBillingRule, customTimerConfig, clearBillingRule };
 
-// Exportable utility function for price calculation
-export function customTimerConfig(timer) {
-  // Fall back per field to the same defaults used when opening a new table.
-  const segment = value => {
-    const n = typeof value === 'string' ? Number(value) : value;
-    return Number.isSafeInteger(n) && n > 0 ? n : 15;
-  };
-  return {
-    firstBlockDuration: Number(timer?.customFirstBlockDuration) === 30 ? 30 : 60,
-    initialSegmentMinutes: segment(timer?.customInitialSegmentMinutes),
-    subsequentSegmentMinutes: segment(timer?.customSubsequentSegmentMinutes)
-  };
-}
-
-export function clearBillingRule(prefix) {
-  for (const suffix of ["billingRule", "customFirstBlock", "customInitialSegment", "customSubsequentSegment"]) {
-    localStorage.removeItem(prefix + "-" + suffix);
-  }
-}
-
-export const calculatePriceForBillingRule = (totalMinutes, hourlyRate, ruleId, customRuleConfig) => {
-    let price = 0;
-    const minsElapsed = Math.max(0, totalMinutes); // Ensure minutes are not negative
-    const rate = Math.max(0, hourlyRate); // Ensure rate is not negative
-
-    if (rate === 0) return 0.00; // No charge if rate is zero
-
-    switch (ruleId) {
-        case BILLING_RULES.RULE_1:
-            if (minsElapsed <= 60) price = rate;
-            else price = rate + Math.ceil((minsElapsed - 60) / 15) * (rate / 4);
-            break;
-        case BILLING_RULES.RULE_2:
-            if (minsElapsed <= 30) price = rate / 2;
-            else if (minsElapsed <= 60) price = rate;
-            else price = rate + Math.ceil((minsElapsed - 60) / 15) * (rate / 4);
-            break;
-        case BILLING_RULES.RULE_3:
-            if (minsElapsed <= 60) price = rate;
-            else price = rate + Math.ceil((minsElapsed - 60) / 30) * (rate / 2);
-            break;
-        case BILLING_RULES.RULE_4:
-            if (minsElapsed <= 60) price = rate;
-            else price = rate + (minsElapsed - 60) * (rate / 60);
-            break;
-        case BILLING_RULES.RULE_5:
-            price = minsElapsed * (rate / 60);
-            break;
-        case BILLING_RULES.RULE_6:
-            // 开台计费规则：
-            // - 不足40分钟按30分钟算
-            // - 超过40分钟不足1小时按1小时算
-            // - 1小时之后每10分钟算一次
-            if (minsElapsed <= 0) {
-                price = 0;
-            } else if (minsElapsed <= 40) {
-                // 不足40分钟按30分钟算
-                price = (30 / 60) * rate;
-            } else if (minsElapsed <= 60) {
-                // 超过40分钟不足1小时按1小时算
-                price = rate;
-            } else {
-                // 1小时之后每10分钟算一次
-                price = rate + Math.ceil((minsElapsed - 60) / 10) * (rate / 6);
-            }
-            break;
-        case BILLING_RULES.CUSTOM_RULE:
-            if (!customRuleConfig) {
-                console.error("[calculatePriceForBillingRule] Custom rule selected but no config provided.");
-                return 0.00; // Or handle error appropriately, returning 0 for safety
-            }
-            const firstBlock = parseInt(customRuleConfig.firstBlockDuration);
-            const initialSegment = parseInt(customRuleConfig.initialSegmentMinutes);
-            const subsequentSegment = parseInt(customRuleConfig.subsequentSegmentMinutes);
-
-            if (isNaN(firstBlock) || !(firstBlock === 30 || firstBlock === 60) ||
-                isNaN(initialSegment) || initialSegment <= 0 ||
-                isNaN(subsequentSegment) || subsequentSegment <= 0) {
-              console.error("[calculatePriceForBillingRule] Invalid custom rule parameters:", customRuleConfig);
-              return 0.00; // Return 0 if params are invalid
-            }
-
-            const priceForFirstBlock = (firstBlock / 60) * rate;
-
-            if (minsElapsed <= 0) {
-              price = 0;
-            } else if (minsElapsed <= firstBlock) {
-              const billedUnitsInFirst = Math.ceil(minsElapsed / initialSegment);
-              let billedMinutesForPrice = billedUnitsInFirst * initialSegment;
-              if (billedMinutesForPrice >= firstBlock) {
-                  price = priceForFirstBlock;
-              } else {
-                  price = (billedMinutesForPrice / 60) * rate;
-              }
-            } else { // minsElapsed > firstBlock
-              price = priceForFirstBlock;
-              const remainingMinutes = minsElapsed - firstBlock;
-              const additionalUnits = Math.ceil(remainingMinutes / subsequentSegment);
-              price += additionalUnits * (subsequentSegment / 60) * rate;
-            }
-            break;
-        default:
-            console.warn(`[calculatePriceForBillingRule] Unknown billing rule ID: ${ruleId}. Defaulting to exact minute calculation.`);
-            price = minsElapsed * (rate / 60); // Fallback to exact minute for unknown rules
-    }
-    return Math.max(price, 0.00); // Ensure price is not negative, can be 0 if duration is 0
-};
-
-const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, onTableStart, onTableEnd, onRemarksUpdate, forceStartMode = false }) => {
+const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, onTableStart, onTableEnd, onRemarksUpdate, onBillingUpdate, forceStartMode = false }) => {
   const [basePrice, setBasePrice] = useState('0.00'); // 基础价格（不可修改）
   const [calculatedFee, setCalculatedFee] = useState('0.00'); // 计算出的台费（有颜色显示）
   const [finalFee, setFinalFee] = useState(''); // 最终台费（用户可输入，空则用计算的）
@@ -353,40 +239,8 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
   };
 
   const handleSaveRemarks = () => {
+    if (currentStatus === 'In Service') onRemarksUpdate?.(tableItem, remarks);
     setIsEditingRemarks(false);
-    // 自动更新到购物车
-    if (tableItem && tableItem.id && tableItem.count && currentStatus === 'In Service') {
-      const cartStorageKey = `${store}-${selectedTable}`;
-      let products = JSON.parse(localStorage.getItem(cartStorageKey)) || [];
-      const targetProductIndex = products.findIndex(product =>
-        product.id === tableItem.id &&
-        product.count === tableItem.count &&
-        product.isTableItem
-      );
-
-      if (targetProductIndex !== -1) {
-        // 更新备注
-        products[targetProductIndex].tableRemarks = remarks;
-        products[targetProductIndex].attributeSelected = {
-          ...(products[targetProductIndex].attributeSelected || {}),
-          '备注': remarks ? [remarks] : []
-        };
-        
-        // 立即更新localStorage
-        localStorage.setItem(cartStorageKey, JSON.stringify(products));
-        console.log('[TableTimingModal] 备注已保存到本地存储:', remarks);
-        
-        // 调用外部的回调函数来保存到数据库
-        if (onRemarksUpdate) {
-          onRemarksUpdate(cartStorageKey, JSON.stringify(products));
-        }
-        
-        // 通过window事件通知购物车更新
-        window.dispatchEvent(new CustomEvent('cartUpdated', {
-          detail: { store, selectedTable, tableItem, remarks }
-        }));
-      }
-    }
   };
 
   const handleCancelEditRemarks = () => {
@@ -406,7 +260,17 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     setIsEditingBillingRule(true);
   };
 
+  const selectedSettings = () => billingSettings(selectedBillingRule, customFirstBlockDuration,
+    customInitialSegmentMinutes, customSubsequentSegmentMinutes);
+
   const handleSaveBillingRule = () => {
+    const settings = selectedSettings();
+    if (!settings) return alert(fanyi("Invalid custom rule parameters. Please check inputs."));
+    if (tableItem?.posTimer) {
+      const updated = onBillingUpdate(tableItem, settings);
+      if (updated) setIsEditingBillingRule(false);
+      return;
+    }
     if (!tableItem || !tableItem.id || !tableItem.count) {
       console.error("[TableTimingModal][handleSaveBillingRule] Cannot proceed: tableItem information missing.");
       return;
@@ -415,6 +279,9 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     const itemSpecificKeyPrefix = `${store}-${tableItem.id}-${tableItem.count}`;
     
     // 更新计费规则
+    const timerKey = `activeTimer-${store}-${selectedTable}-${tableItem.id}-${tableItem.count}`;
+    const timer = localStorage.getItem(timerKey);
+    if (timer) localStorage.setItem(timerKey, JSON.stringify({ ...JSON.parse(timer), ...settings }));
     localStorage.setItem(`${itemSpecificKeyPrefix}-billingRule`, selectedBillingRule);
     
     // 更新自定义规则参数
@@ -445,6 +312,15 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
   };
 
   const handleCancelEditBillingRule = () => {
+    if (tableItem?.posTimer) {
+      const timer = tableItem.posTimer;
+      setSelectedBillingRule(timer.billingRule);
+      setCustomFirstBlockDuration(timer.customFirstBlockDuration || 60);
+      setCustomInitialSegmentMinutes(timer.customInitialSegmentMinutes || 15);
+      setCustomSubsequentSegmentMinutes(timer.customSubsequentSegmentMinutes || 15);
+      setIsEditingBillingRule(false);
+      return;
+    }
     setIsEditingBillingRule(false);
     // 恢复到之前保存的规则设置
     if (tableItem && tableItem.id && tableItem.count) {
@@ -525,6 +401,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
 
   // 更新当前时间和已用时长
   useEffect(() => {
+    if (!isOpen) return;
     const updateCurrentTime = () => {
       const now = new Date();
       setCurrentTime(now.toLocaleString('zh-CN', {
@@ -542,7 +419,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
           (tableItem.count ? `${tableItem.id}-${tableItem.count}` : `${tableItem.id}`) :
           selectedTable;
         const startTimeKey = `${store}-${tableKey}-isSent_startTime`;
-        const storedStartTime = localStorage.getItem(startTimeKey);
+        const storedStartTime = tableItem?.posTimer?.startedAt || localStorage.getItem(startTimeKey);
 
         if (storedStartTime && !isNaN(parseInt(storedStartTime))) {
           const durationMinutes = calculateDuration(parseInt(storedStartTime));
@@ -588,7 +465,9 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     const interval = setInterval(updateCurrentTime, 1000);
 
     return () => clearInterval(interval);
-  }, [currentStatus, startTime, basePrice, customDuration, selectedBillingRule, store, tableItem, selectedTable, fanyi]);
+  }, [isOpen, currentStatus, startTime, basePrice, customDuration, selectedBillingRule,
+      customFirstBlockDuration, customInitialSegmentMinutes, customSubsequentSegmentMinutes,
+      store, tableItem, selectedTable, fanyi]);
 
   // 检查是否已经开台
   useEffect(() => {
@@ -619,7 +498,16 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
       let itemCustomInitialSegment = null;
       let itemCustomSubsequentSegment = null;
 
-      if (tableItem && tableItem.id && tableItem.count) { // 确保是已开台的商品，有id和count
+      if (tableItem?.posTimer) {
+        const timer = tableItem.posTimer;
+        itemSpecificStartTime = timer.startedAt;
+        itemSpecificBasePrice = timer.rate;
+        itemSpecificBillingRule = timer.billingRule;
+        itemCustomFirstBlock = timer.customFirstBlockDuration;
+        itemCustomInitialSegment = timer.customInitialSegmentMinutes;
+        itemCustomSubsequentSegment = timer.customSubsequentSegmentMinutes;
+        setCurrentTimerInfo(timer.dueAt ? { duration: (timer.dueAt - timer.startedAt) / 60000, action: timer.action } : null);
+      } else if (tableItem && tableItem.id && tableItem.count) {
         const itemKeyForTiming = `${store}-${tableItem.id}-${tableItem.count}`;
         console.log(`[TableTimingModal][useEffect] Reading item details. Key prefix for startTime/basePrice/billingRule: ${itemKeyForTiming}`);
         itemSpecificStartTime = localStorage.getItem(`${itemKeyForTiming}-isSent_startTime`);
@@ -772,271 +660,24 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     }
   }, [store, selectedTable, tableItem, isOpen, forceStartMode]);
 
-  // 自动结账处理函数（独立于手动结账）
-  const handleAutoCheckout = (itemForCheckout, currentSelectedTableName) => {
-    // CORRECTED: itemForCheckout now contains the correct `count` generated by this modal instance or passed correctly.
-    // currentSelectedTableName is the table this modal was opened for.
-
-    const itemSpecificKeyPrefix = `${store}-${itemForCheckout.id}-${itemForCheckout.count}`;
-    const itemSpecificStartTimeKey = `${itemSpecificKeyPrefix}-isSent_startTime`;
-    const itemSpecificBasePriceKey = `${itemSpecificKeyPrefix}-basePrice`;
-    // The persistentTimerKey includes the table name because it describes WHICH table the timer was set on.
-    const persistentTimerKey = `activeTimer-${store}-${currentSelectedTableName}-${itemForCheckout.id}-${itemForCheckout.count}`;
-    
-    console.log(`[TableTimingModal][handleAutoCheckout] Initiated for item ${itemForCheckout.id}-${itemForCheckout.count} on table ${currentSelectedTableName}`);
-    console.log(`[TableTimingModal][handleAutoCheckout] Using startTimeKey: ${itemSpecificStartTimeKey}, basePriceKey: ${itemSpecificBasePriceKey}, persistentTimerKey: ${persistentTimerKey}`);
-
-    // 使用 currentSelectedTableName 而不是 props.selectedTable
-    const cartStorageKey = `${store}-${currentSelectedTableName}`;
-
-    let products = JSON.parse(localStorage.getItem(cartStorageKey)) || [];
-    const targetProduct = products.find(product =>
-      product.id === itemForCheckout.id &&
-      product.count === itemForCheckout.count && // 现在 itemForCheckout.count 应该是有效的
-      product.isTableItem
-    );
-
-    if (!targetProduct) {
-      console.error('自动结账时找不到目标商品 (使用模态框生成的count后):', itemForCheckout.id, itemForCheckout.count, itemForCheckout);
-      console.log('购物车商品:', products.map(p => ({id: p.id, count: p.count, name: p.name, isTableItem: p.isTableItem, attr: p.attributeSelected})));
-      // 可以考虑如果找不到，是否弹窗提示用户或者采取其他恢复措施
-      alert('自动结账失败：找不到对应的开台商品。请检查购物车。 Anomalous situation, please contact support.');
-      return;
-    }
-
-    // 计算最终价格
-    const storedStartTime = localStorage.getItem(itemSpecificStartTimeKey);
-    let finalPrice = 0;
-    let finalDuration = 0;
-
-    // Retrieve the full timer details to get the billing rule
-    const timerDetailsString = localStorage.getItem(persistentTimerKey);
-    let autoCheckoutBillingRule = BILLING_RULES.RULE_5; // Default to exact minute if not found
-    let autoCustomParams = null;
-
-    if (timerDetailsString) {
-      try {
-        const timerDetails = JSON.parse(timerDetailsString);
-        if (timerDetails.billingRule) {
-          autoCheckoutBillingRule = timerDetails.billingRule;
-          console.log(`[TableTimingModal][handleAutoCheckout] Using billing rule from timer: ${autoCheckoutBillingRule}`);
-          if (autoCheckoutBillingRule === BILLING_RULES.CUSTOM_RULE) {
-            autoCustomParams = customTimerConfig(timerDetails);
-          }
-        }
-      } catch (e) {
-        console.error("[TableTimingModal][handleAutoCheckout] Error parsing timer details for billing rule", e);
-      }
-    }
-
-    if (storedStartTime && !isNaN(parseInt(storedStartTime))) {
-      const durationMinutes = calculateDuration(parseInt(storedStartTime));
-      finalDuration = durationMinutes;
-
-      const storedBasePrice = localStorage.getItem(itemSpecificBasePriceKey);
-      const currentHourlyRate = storedBasePrice ? parseFloat(storedBasePrice) : (targetProduct.subtotal / (targetProduct.quantity || 1));
-
-      // Apply the stored billing rule for price calculation
-      if (currentHourlyRate > 0 && finalDuration >= 0) {
-        // 使用导出的计费计算函数，避免重复代码
-        finalPrice = calculatePriceForBillingRule(finalDuration, currentHourlyRate, autoCheckoutBillingRule, autoCustomParams);
-      } else {
-        finalPrice = 0.00; // Or some default if rate is invalid
-      }
-    } else {
-      // Fallback if start time is missing - though this should ideally not happen for an active timer
-      finalPrice = targetProduct.subtotal; // Or some other default logic
-      console.warn(`[TableTimingModal][handleAutoCheckout] Start time not found for item ${itemForCheckout.id}-${itemForCheckout.count}. Using base subtotal as price.`);
-    }
-
-    let displayRemarks = '';
-    if (targetProduct && targetProduct.tableRemarks) {
-      displayRemarks = `\n${fanyi("Remarks")}: ${targetProduct.tableRemarks}`;
-    }
-
-    localStorage.removeItem(itemSpecificStartTimeKey);
-    localStorage.removeItem(itemSpecificBasePriceKey);
-    clearBillingRule(itemSpecificKeyPrefix);
-    localStorage.removeItem(persistentTimerKey); // Clean the active timer details
-
-    alert(`${currentSelectedTableName} ${fanyi("Timer checkout executed")}\n${fanyi("Total used time")}: ${formatDuration(finalDuration)}\n${fanyi("Final Fee")}: $${finalPrice.toFixed(2)}${displayRemarks}`);
-
-    if (onTableEnd && targetProduct) {
-      console.log('自动结账更新商品:', targetProduct.id, targetProduct.count, finalPrice);
-      onTableEnd(targetProduct, finalPrice);
-    }
-
-    if (isOpen) {
-      setStartTime('');
-      setCurrentStatus('Not Started');
-      setUsedDuration('');
-      setCustomDuration('');
-      setCalculatedFee('0.00');
-      setFinalFee('');
-      setRemarks('');
-      setCurrentTimerInfo(null);
-      onClose();
-    }
-  };
-
   const handleStartTable = () => {
-    const now = Date.now();
-    const newCount = uuidv4(); // 在 TableTimingModal 内部生成 count
-
-    const currentBasePrice = parseFloat(basePrice) || 1.00;
-
-    // Create a snapshot of the tableItem with all necessary fields for later restoration
-    const tableItemSnapshot = {
-      id: tableItem.id,
-      name: tableItem.name,
-      CHI: tableItem.CHI,
-      image: tableItem.image,
-      // Store the base subtotal (per unit price at the time of starting the table)
-      // This is crucial for `handleTableEnd` if it needs the original price, not the calculated fee.
-      // `currentBasePrice` in this modal is this value.
-      subtotal: currentBasePrice, 
-      availability: tableItem.availability,
-      attributesArr: tableItem.attributesArr || {},
-      // IMPORTANT: Capture the attributeSelected *as it is when the table is started*,
-      // including the '开台商品' marker that onTableStart (in Food.js) will add.
-      // For this to work, onTableStart MUST return the item with the added marker, or we assume it here.
-      // Let's assume tableItemForCallback (after onTableStart) is the source of truth for attributes.
-      // However, onTableStart is called *after* this, so we need a slightly different approach.
-      // We will pass a basic tableItemForCallback to onTableStart,
-      // and the itemSnapshot here will be used by the *restored* checkout.
-
-      // The `attributeSelected` needed by `handleTableEnd` to find the item
-      // is the one that *includes* the '开台商品' marker.
-      // `tableItemForCallback.attributeSelected` (created below) will have this.
-      // So, we should store that version if possible, or reconstruct it.
-
-      // For now, let's store the remarks and count, other fields from original tableItem.
-      // The `attributeSelected` for matching in `handleTableEnd` is more complex.
-      // It needs the one with `开台商品`.
-      // The `tableItemForCallback` sent to `onTableStart` will get this added by `Food.js`.
-      // So, `timerDetailsForStorage` should ideally store that full `attributeSelected`.
-
-      // Let's simplify: we pass essential identifying + data fields.
-      // `handleTableEnd` uses id & count for primary match, then `isTableItem` and `attributeSelected['开台商品']`
-      // The `attributeSelected` for the *timer* might just need basic attributes + remarks.
-      // The original `attributeSelected` of the `tableItem` prop is what we have here.
-      attributeSelected: tableItem.attributeSelected || {}, // Original attributes before开台商品 marker
-      tableRemarks: remarks, // Current remarks from modal
-      count: newCount, // The new unique count for this session
-      quantity: tableItem.quantity || 1 // Assuming quantity is relevant
-    };
-
-    const tableItemForCallback = {
-      ...tableItem, // original item
-      count: newCount, // new count for this session
-      tableRemarks: remarks, // current remarks
-      // `subtotal` in tableItemForCallback should be the original item subtotal (base price)
-      // It will be added to cart with this price.
-      subtotal: currentBasePrice, 
-      attributeSelected: {
-        ...(tableItem ? tableItem.attributeSelected : {}),
-        '备注': remarks ? [remarks] : []
-        // The '开台商品' marker will be added by Food.js -> handleTableStart -> addSpecialFood
-      }
-    };
-    onTableStart(tableItemForCallback); // This will eventually call addSpecialFood
-
-    // CORRECTED KEY FORMAT: Use ${store}-${itemId}-${itemCount} for item-specific data
-    const itemSpecificKeyPrefix = `${store}-${tableItem.id}-${newCount}`;
-    localStorage.setItem(`${itemSpecificKeyPrefix}-isSent_startTime`, now.toString());
-    localStorage.setItem(`${itemSpecificKeyPrefix}-basePrice`, currentBasePrice.toString());
-    localStorage.setItem(`${itemSpecificKeyPrefix}-billingRule`, selectedBillingRule); // <-- Always store billing rule on start
-    if (selectedBillingRule === BILLING_RULES.CUSTOM_RULE) {
-      const firstBlock = parseInt(customFirstBlockDuration);
-      const initialSegment = parseInt(customInitialSegmentMinutes);
-      const subsequentSegment = parseInt(customSubsequentSegmentMinutes);
-       if (isNaN(firstBlock) || !(firstBlock === 30 || firstBlock === 60) ||
-           isNaN(initialSegment) || initialSegment <= 0 ||
-           isNaN(subsequentSegment) || subsequentSegment <= 0) {
-        alert(fanyi("Invalid custom rule parameters. Please check inputs.") + ` Cannot start table.`);
-        // Do not proceed with starting the table if custom params are bad
-        localStorage.removeItem(`${itemSpecificKeyPrefix}-isSent_startTime`);
-        localStorage.removeItem(`${itemSpecificKeyPrefix}-basePrice`);
-        localStorage.removeItem(`${itemSpecificKeyPrefix}-billingRule`);
-        return; 
-      }
-      localStorage.setItem(`${itemSpecificKeyPrefix}-customFirstBlock`, customFirstBlockDuration.toString());
-      localStorage.setItem(`${itemSpecificKeyPrefix}-customInitialSegment`, customInitialSegmentMinutes.toString());
-      localStorage.setItem(`${itemSpecificKeyPrefix}-customSubsequentSegment`, customSubsequentSegmentMinutes.toString());
-      console.log(`[TableTimingModal] Custom rule params saved. Prefix: ${itemSpecificKeyPrefix}, Params: ${customFirstBlockDuration}, ${customInitialSegmentMinutes}, ${customSubsequentSegmentMinutes}`);
-    } else {
-      // Clean up any old custom params if switching away from custom to another rule
-      localStorage.removeItem(`${itemSpecificKeyPrefix}-customFirstBlock`);
-      localStorage.removeItem(`${itemSpecificKeyPrefix}-customInitialSegment`);
-      localStorage.removeItem(`${itemSpecificKeyPrefix}-customSubsequentSegment`);
+    const settings = selectedSettings();
+    if (!settings) return alert(fanyi("Invalid custom rule parameters. Please check inputs."));
+    const action = isTimerEnabled && timerAction !== 'No Action' ? timerAction : null;
+    const minutes = Number(timerDuration);
+    if (action && (!Number.isSafeInteger(minutes) || minutes < 1 || !Number.isSafeInteger(Date.now() + minutes * 60000))) {
+      return alert('Enter a valid timer duration in whole minutes.');
     }
-    console.log(`[TableTimingModal] Item start time, base price, and billing rule saved. Key prefix: ${itemSpecificKeyPrefix}, Rule: ${selectedBillingRule}`);
-
-    const startDate = new Date(now);
-    setStartTime(startDate.toLocaleString('zh-CN'));
-    setCurrentStatus('In Service');
-
-    if (isTimerEnabled && timerDuration && timerAction !== 'No Action') {
-      const durationMs = parseInt(timerDuration) * 60 * 1000;
-      const absoluteEndTime = now + durationMs;
-
-      const timerDetailsForStorage = {
-        originalStore: store,
-        originalSelectedTable: selectedTable,
-        itemSnapshot: {
-            ...tableItemSnapshot,
-        },
-        action: timerAction,
-        billingRule: selectedBillingRule,
-        // Store custom parameters if custom rule is selected for the timer
-        ...(selectedBillingRule === BILLING_RULES.CUSTOM_RULE && {
-          customFirstBlockDuration: customFirstBlockDuration,
-          customInitialSegmentMinutes: customInitialSegmentMinutes,
-          customSubsequentSegmentMinutes: customSubsequentSegmentMinutes,
-        }),
-        timerSetAt: now,
-        durationMs: durationMs,
-        absoluteEndTime: absoluteEndTime,
-      };
-      
-      const persistentTimerKey = `activeTimer-${store}-${selectedTable}-${tableItem.id}-${newCount}`;
-      localStorage.setItem(persistentTimerKey, JSON.stringify(timerDetailsForStorage));
-      console.log(`[TableTimingModal] 定时器信息已存储 (with itemSnapshot)到localStorage key: ${persistentTimerKey}`, timerDetailsForStorage);
-
-      const internalTimeoutTableItem = { 
-        id: tableItem.id, 
-        count: newCount, 
-        subtotal: currentBasePrice, 
-        tableRemarks: remarks 
-      };
-      setTimeout(() => {
-        const stillExists = localStorage.getItem(persistentTimerKey);
-        if (stillExists) { // 只有当Food.js还没处理这个定时器时，这个内部的才执行
-          if (timerAction === 'Auto Checkout') {
-            console.log('[TableTimingModal]内部setTimeout触发自动结账 for:', internalTimeoutTableItem, 'on table:', selectedTable);
-            handleAutoCheckout(internalTimeoutTableItem, selectedTable); // 确保传递selectedTable
-          } else if (timerAction === 'Continue Billing') {
-            console.log(`[TableTimingModal] ${selectedTable} 内部setTimeout触发到时继续计费`);
-          }
-          // 内部执行后也应该清除，避免Food.js重复执行，或Food.js执行时发现没了会跳过
-          // localStorage.removeItem(persistentTimerKey); // 暂时不在这里移除，让Food.js作为主要清理者
-        } else {
-          console.log('[TableTimingModal]内部setTimeout触发，但persistentTimerKey已不存在，可能已被Food.js处理:', persistentTimerKey);
-        }
-      }, durationMs);
-    }
-
-    // alert(`${selectedTable} ${fanyi("Start table successful!")}`);
-    setRemarks('');
-    setTimerDuration('');
-    setIsTimerEnabled(false);
-    setTimerAction('No Action');
+    const rate = parseFloat(basePrice) || 1;
+    if (!onTableStart) return;
+    onTableStart({
+      ...tableItem, count: uuidv4(), tableRemarks: remarks, subtotal: rate,
+      posTimer: startTiming(rate, settings, action, minutes),
+      attributeSelected: { ...tableItem.attributeSelected, '备注': remarks ? [remarks] : [] }
+    });
     onClose();
   };
 
-
-
-  // 显示结台确认弹窗
   const handleEndTable = () => {
     setShowEndTableConfirm(true);
   };
@@ -1054,81 +695,17 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
 
   // 实际执行结台操作
   const performEndTable = () => {
-    // Ensure tableItem and its count are available for correct key generation
-    if (!tableItem || !tableItem.id || !tableItem.count) {
-      console.error("[TableTimingModal][handleEndTable] Cannot proceed: tableItem, tableItem.id, or tableItem.count is missing.", tableItem);
-      // alert("Error: Critical item information is missing for ending table. Please try again or contact support.");
-      onClose(); // Close modal to prevent further issues
-      return;
+    if (!tableItem || isEditingBillingRule) return;
+    const fee = Number(String(finalFee || '').trim() || calculatedFee);
+    if (!Number.isFinite(fee) || fee < 0) return alert('Invalid fee.');
+    if (onTableEnd?.(tableItem, fee) && !tableItem.posTimer) {
+      const prefix = `${store}-${tableItem.id}-${tableItem.count}`;
+      localStorage.removeItem(prefix + '-isSent_startTime');
+      localStorage.removeItem(prefix + '-basePrice');
+      clearBillingRule(prefix);
+      localStorage.removeItem(`activeTimer-${store}-${selectedTable}-${tableItem.id}-${tableItem.count}`);
     }
-
-    // CORRECTED KEY FORMAT: Use ${store}-${itemId}-${itemCount} for item-specific data
-    const itemSpecificKeyPrefix = `${store}-${tableItem.id}-${tableItem.count}`;
-    const startTimeKey = `${itemSpecificKeyPrefix}-isSent_startTime`;
-    const basePriceKey = `${itemSpecificKeyPrefix}-basePrice`;
-    // finalFeeKey and timerInfoKey seem to be using a different, potentially problematic pattern.
-    // For consistency, if they are item-specific, they should also use itemSpecificKeyPrefix.
-    // const finalFeeKey = `${store}-${tableKey}-finalFee`; // old, tableKey could be just selectedTable
-    // const timerInfoKey = `${store}-${tableKey}-timerInfo`; // old
-    // Let's assume these are not strictly needed or should be re-evaluated.
-    // The primary keys to clean are startTimeKey, basePriceKey, and the activeTimer key.
-
-    const persistentTimerKey = `activeTimer-${store}-${selectedTable}-${tableItem.id}-${tableItem.count}`;
-
-    console.log(`[TableTimingModal][handleEndTable] Initiated for item ${tableItem.id}-${tableItem.count} on table ${selectedTable}`);
-    console.log(`[TableTimingModal][handleEndTable] Cleaning startTimeKey: ${startTimeKey}, basePriceKey: ${basePriceKey}, persistentTimerKey: ${persistentTimerKey}`);
-
-
-    // 使用最终费用或计算费用
-    const finalPrice = finalFee && finalFee.trim() !== '' ? parseFloat(finalFee) : parseFloat(calculatedFee);
-
-    // 计算实际用时
-    const storedStartTime = localStorage.getItem(startTimeKey);
-    let finalDuration = 0;
-    if (storedStartTime && !isNaN(parseInt(storedStartTime))) {
-      const durationMinutes = calculateDuration(parseInt(storedStartTime));
-      finalDuration = customDuration ? parseInt(customDuration) : durationMinutes;
-    }
-
-    // 获取备注内容用于显示
-    let displayRemarks = '';
-    if (tableItem && tableItem.attributeSelected && tableItem.attributeSelected['备注'] && tableItem.attributeSelected['备注'][0]) {
-      displayRemarks = `\n${fanyi("Remarks")}: ${tableItem.attributeSelected['备注'][0]}`;
-    } else if (tableItem && tableItem.tableRemarks) {
-      displayRemarks = `\n${fanyi("Remarks")}: ${tableItem.tableRemarks}`;
-    } else if (remarks) {
-      displayRemarks = `\n${fanyi("Remarks")}: ${remarks}`;
-    }
-
-    // 清除存储的数据（包括定时器信息）
-    localStorage.removeItem(startTimeKey);
-    localStorage.removeItem(basePriceKey);
-    clearBillingRule(itemSpecificKeyPrefix);
-    // localStorage.removeItem(finalFeeKey); // Commenting out as its key structure was different and might be unused/problematic
-    // localStorage.removeItem(timerInfoKey); // Commenting out for same reason
-    localStorage.removeItem(persistentTimerKey); // Clean the active timer details
-
-    // 显示结台信息（包含备注）
-    // alert(`${selectedTable} ${fanyi("End table successful!")}\n${fanyi("Total used time")}: ${formatDuration(finalDuration)}\n${fanyi("Final Fee")}: $${finalPrice.toFixed(2)}${displayRemarks}`);
-
-    // 重置状态
-    setStartTime('');
-    setCurrentStatus('Not Started');
-    setUsedDuration('');
-    setCustomDuration('');
-    setCalculatedFee('0.00');
-    setFinalFee('');
-    setRemarks('');
-    setCurrentTimerInfo(null);
-    setShowEndTableConfirm(false);
-
     onClose();
-
-    // 通知父组件更新购物车价格（确保自动结账和手动结账都调用）
-    if (onTableEnd && tableItem) {
-      console.log('手动结账更新商品:', tableItem.id, tableItem.count, finalPrice);
-      onTableEnd(tableItem, finalPrice);
-    }
   };
 
   if (!isOpen) return null;
@@ -1569,7 +1146,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
               {fanyi("Start Table")}
             </button>
           ) : (
-            <button className="btn btn-danger" onClick={handleEndTable}>
+            <button className="btn btn-danger" disabled={isEditingBillingRule} onClick={handleEndTable}>
               {fanyi("End Table")}
             </button>
           )}

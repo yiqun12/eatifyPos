@@ -1,3 +1,4 @@
+import { running, isOwner, endTimedRow } from '../timedItems';
 import { settleCash } from "../cashSettlement";
 import { orderFields, currentOrder } from "../serviceOrders";
 import { groupAndSumItems, lineTotal } from '../cartLine';
@@ -91,28 +92,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   // 未结台提示弹窗状态
   const [showUnfinishedTableWarning, setShowUnfinishedTableWarning] = useState(false);
-  const [pendingPaymentAction, setPendingPaymentAction] = useState(null);
 
   const { id, saveId } = useMyHook(null);
   useEffect(() => {
     setProducts(JSON.parse(readCart(cartKey) || "[]"));
   }, [id, cartKey]);
-
-  // 监听来自TableTimingModal的更新事件
-  useEffect(() => {
-    const handleCartUpdate = (event) => {
-      const { store: eventStore, selectedTable: eventTable } = event.detail;
-      // 只有当事件是针对当前购物车时才更新
-      if (eventStore === store && eventTable === selectedTable) {
-        saveId(Math.random()); // 触发重新渲染
-      }
-    };
-
-    window.addEventListener('cartUpdated', handleCartUpdate);
-    return () => {
-      window.removeEventListener('cartUpdated', handleCartUpdate);
-    };
-  }, [store, selectedTable, saveId]);
 
   // 新增：页面加载时检查和恢复所有定时器
   useEffect(() => {
@@ -250,6 +234,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "Enter service fee by amount", output: "输入服务费金额" },
     { input: "No service fee", output: "无服务费" },
     { input: "Apply", output: "应用" },
+    { input: "End on original register", output: "请在开台设备结台" },
     { input: "Unfinished Tables Warning", output: "未结台提醒" },
     { input: "There are unfinished tables that need to be ended before payment.", output: "有未结台的桌子需要先结台才能支付。" },
     { input: "Please end all tables first, then proceed with payment.", output: "请先结台所有桌子，再进行支付。" },
@@ -282,58 +267,48 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     }
   };
 
-  // 开台成功后的回调函数（购物车中的商品已经存在，不需要重复添加）
-  const handleTableStartFromCart = (tableItem) => {
-    // 购物车中的商品已经存在，开台成功后只需要刷新状态
-    console.log('开台成功:', tableItem.name);
-  };
-
-  // 结台成功后的回调函数
-  const handleTableEnd = (tableItem, finalPrice, endedAtTime) => { // Added endedAtTime parameter
-    if (tableItem) {
-      // 更新购物车中对应商品的价格
-      console.log("Table ended for:", tableItem, "Final Price:", finalPrice, "Ended At:", endedAtTime);
-      let products_ = JSON.parse(readCart(store + "-" + selectedTable) || "[]"); // Ensure products_ is an array
-
-      if (Array.isArray(products_) && products_.length > 0) {
-        // 找到对应的开台商品 - 使用更准确的查找方式
-        const productIndex = products_.findIndex(product =>
-          product.id === tableItem.id &&
-          // product.isTableItem && // Consider if this flag is reliably set, or rely on other attributes
-          product.attributeSelected &&
-          product.attributeSelected['开台商品'] && // This is a key identifier
-          product.count === tableItem.count // count is crucial for uniqueness
-        );
-
-        if (productIndex !== -1) {
-          // Create a new array for products to trigger state update correctly
-          const updatedProductsArray = [...products_];
-
-          // 更新商品价格和相关信息
-          updatedProductsArray[productIndex] = {
-            ...updatedProductsArray[productIndex],
-            subtotal: finalPrice, // This is the total timed charge
-            itemTotalPrice: Math.round(finalPrice * updatedProductsArray[productIndex].quantity * 100) / 100,
-            // Optionally, you can store information about the timing being ended
-            // For example, by adding a property or modifying an attribute:
-            // attributeSelected: {
-            //   ...updatedProductsArray[productIndex].attributeSelected,
-            //   '已结台': true,
-            //   '结台时间': endedAtTime ? endedAtTime.toISOString() : new Date().toISOString(),
-            //   '最终费用': finalPrice
-            // }
-          };
-
-          // 保存更新后的购物车
-          SetTableInfo(store + "-" + selectedTable, JSON.stringify(updatedProductsArray));
-          // 触发重新渲染 - 使用saveId而不是刷新页面
-          saveId(Math.random()); // This should trigger re-read from localStorage via useEffect
-        } else {
-          console.warn("Ended table item not found in cart for update:", tableItem, "Current cart:", products_);
-        }
-      }
+  // A dialog can outlive its row (expiry, transfer or removal on another register).
+  const updateTimedItem = (item, change) => {
+    const rows = JSON.parse(readCart(cartKey) || "[]");
+    const i = rows.findIndex(row => row.id === item.id && row.count === item.count);
+    const timer = rows[i]?.posTimer;
+    if (i < 0 || !running(store, rows[i]) || timer?.startedAt !== item.posTimer?.startedAt ||
+        (timer && (!isOwner(timer) || (timer.dueAt <= Date.now() && timer.action === 'Auto Checkout')))) {
+      setIsTableTimingModalOpen(false);
+      return false;
     }
+    rows[i] = change(rows[i]);
+    SetTableInfo(cartKey, JSON.stringify(rows));
+    setProducts(rows);
+    saveId(Math.random());
+    return rows[i];
   };
+
+  const handleTableEnd = (item, fee) => updateTimedItem(item, row => endTimedRow(row, fee));
+  const updateRemarks = (item, remarks) => {
+    const updated = updateTimedItem(item, row => ({
+      ...row, tableRemarks: remarks, attributeSelected: {
+        ...row.attributeSelected, '备注': remarks ? [remarks] : []
+      }
+    }));
+    if (updated) setSelectedTableItem(updated);
+  };
+  const updateBilling = (item, settings) => {
+    const updated = updateTimedItem(item, row => ({
+      ...row, posTimer: { ...row.posTimer, ...settings }
+    }));
+    if (updated) setSelectedTableItem(updated);
+    return !!updated;
+  };
+
+  useEffect(() => {
+    if (selectedTableItem?.posTimer && !products.some(row =>
+      row.count === selectedTableItem.count && row.id === selectedTableItem.id &&
+      row.posTimer?.startedAt === selectedTableItem.posTimer.startedAt)) {
+      setIsTableTimingModalOpen(false);
+      setSelectedTableItem(null);
+    }
+  }, [products, selectedTableItem]);
 
   /**check if its mobile/browser */
   const [width, setWidth] = useState(window.innerWidth);
@@ -819,6 +794,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   }
 
   const MarkAsUnPaid = async () => {
+    if (checkUnfinishedTables(JSON.parse(readCart(cartKey) || "[]"))) return;
 
     let extra_tip = 0
     try {
@@ -919,6 +895,10 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const CashCheckOut = async (keepChange = false) => {
     // Use one current cart for both the receipt and the amount, even before React gets the update.
     const rows = JSON.parse(readCart(cartKey) || "[]");
+    if (checkUnfinishedTables(rows)) {
+      setUniqueModalOpen(false);
+      return;
+    }
     if (!rows.length) {
       setProducts([]);
       setExtra(0);
@@ -1334,33 +1314,28 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const closeUniqueModal = () => setUniqueModalOpen(false);
 
   // 检查是否有未结台的桌子
-  const checkUnfinishedTables = (currentProducts = products || []) => {
-    const unfinishedTables = currentProducts.filter(product => 
-      product.isTableItem && 
-      product.attributeSelected && 
-      product.attributeSelected['开台商品'] &&
-      localStorage.getItem(`${store}-${product.id}-${product.count}-isSent_startTime`)
-    );
-    
-    return unfinishedTables.length > 0;
+  const [paymentSource, setPaymentSource] = useState();
+  const checkUnfinishedTables = rows => {
+    if (!rows.some(row => running(store, row))) return false;
+    setShowUnfinishedTableWarning(true);
+    return true;
   };
 
-  // 处理支付前的检查
-  const handlePaymentClick = (paymentAction) => {
-    const current = paymentAction === 'cash' ? JSON.parse(readCart(cartKey) || "[]") : products;
-    if (paymentAction === 'cash') setProducts(current);
-    if (checkUnfinishedTables(current)) {
-      setPendingPaymentAction(paymentAction);
-      setShowUnfinishedTableWarning(true);
-    } else {
-      // 直接执行支付
-      executePayment(paymentAction);
-    }
-  };
-
-  // 执行支付操作
-  const executePayment = (paymentAction) => {
-    if (paymentAction === 'card') {
+  const handlePaymentClick = paymentAction => {
+    const raw = readCart(cartKey);
+    const current = JSON.parse(raw || "[]");
+    setProducts(current);
+    if (!current.length || checkUnfinishedTables(current)) return;
+    setPaymentSource(raw);
+    if (paymentAction === 'split') {
+      setSplitPaymentModalOpen(true);
+      SendToKitchen();
+      localStorage.setItem("splitSubtotalTotalPrice", Math.round(subtotalFor(current) * 100) / 100);
+      localStorage.setItem("splitSubtotalCurrentPrice", 0);
+    } else if (paymentAction === 'unpaid') {
+      SendToKitchen();
+      MarkAsUnPaid();
+    } else if (paymentAction === 'card') {
       setMyModalVisible(true);
       SendToKitchen();
     } else if (paymentAction === 'cash') {
@@ -1375,7 +1350,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   // 关闭警告弹窗，用户需要先去结台
   const closeWarningAndEndTables = () => {
     setShowUnfinishedTableWarning(false);
-    setPendingPaymentAction(null);
     // 这里可以添加跳转到结台页面的逻辑
     // 或者显示未结台商品的列表
   };
@@ -1712,11 +1686,13 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                               Edit
                             </button> : <></>}
                           {/* 开台/结台按钮 */}
-                          {localStorage.getItem(`${store}-${product.id}-${product.count}-isSent_startTime`) && (
-                            <button
+                          {running(store, product) && (
+                            <button disabled={!!product.posTimer && !isOwner(product.posTimer)}
                               onClick={() => {
                                 // 创建商品对象用于结台
                                 const tableItemData = {
+                                  posTimer: product.posTimer,
+                                  tableRemarks: product.tableRemarks,
                                   id: product.id,
                                   name: product.name,
                                   CHI: product.CHI || product.name, // Ensure CHI name is passed
@@ -1737,7 +1713,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                               style={{ whiteSpace: 'nowrap', height: '30px', fontSize: '15px', padding: '2px 8px' }}
                             >
                               <i className="bi bi-stop-circle me-1"></i>
-                              {fanyi("End Table")}
+                              {fanyi(product.posTimer && !isOwner(product.posTimer) ? "End on original register" : "End Table")}
                             </button>
                           )}
                         </div>
@@ -1838,7 +1814,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
             </a>
 
             <a
-              onClick={() => { setSplitPaymentModalOpen(true); SendToKitchen(); localStorage.setItem("splitSubtotalTotalPrice", Math.round(totalPrice * 100) / 100); localStorage.setItem("splitSubtotalCurrentPrice", 0) }}
+              onClick={() => handlePaymentClick('split')}
               className="mt-3 btn btn-sm btn-warning mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
@@ -1848,7 +1824,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               <span className='notranslate'>{fanyi("Split Payment")}</span>
             </a>
             <a
-              onClick={() => { SendToKitchen(); MarkAsUnPaid(); }}
+              onClick={() => handlePaymentClick('unpaid')}
               className="mt-3 bg-white btn btn-sm btn-outline-danger mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
@@ -2077,7 +2053,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                         &times;
                       </button>
                     </div>
-                    <Dnd_Test store={store} acct={acct} selectedTable={selectedTable} key={dndTestKey} main_input={products}
+                    <Dnd_Test expectedCart={paymentSource} store={store} acct={acct} selectedTable={selectedTable} key={dndTestKey} main_input={products}
                       TaxRate={TaxRate}
                     />
                   </div>
@@ -2154,7 +2130,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                   </div>
                   <div className="modal-body pt-0">
 
-                    <PaymentRegular setDiscount={setDiscount} setTips={setTips} setExtra={setExtra} setInputValue={setInputValue} setProducts={setProducts} setIsPaymentClick={setIsPaymentClick} isPaymentClick={isPaymentClick} received={received} setReceived={setReceived} selectedTable={selectedTable} storeID={store}
+                    <PaymentRegular expectedCart={paymentSource} setDiscount={setDiscount} setTips={setTips} setExtra={setExtra} setInputValue={setInputValue} setProducts={setProducts} setIsPaymentClick={setIsPaymentClick} isPaymentClick={isPaymentClick} received={received} setReceived={setReceived} selectedTable={selectedTable} storeID={store}
                       chargeAmount={finalPrice} discount={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount)} service_fee={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips)} connected_stripe_account_id={acct} totalPrice={Math.round(totalPrice * 100)} />
                     <span className="mb-2 notranslate">Or Customer Can Scan To Pay The Whole Table (扫码支付本桌)</span>
 
@@ -2460,9 +2436,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         selectedTable={selectedTable}
         store={store}
         tableItem={selectedTableItem}
-        onTableStart={handleTableStartFromCart}
+        onBillingUpdate={updateBilling}
         onTableEnd={handleTableEnd}
-        onRemarksUpdate={SetTableInfo} // 传递SetTableInfo函数用于保存备注到数据库
+        onRemarksUpdate={updateRemarks}
         fanyi={fanyi} // Pass the fanyi function as a prop
       />
 

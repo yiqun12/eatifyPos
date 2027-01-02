@@ -1,3 +1,4 @@
+import { paymentAllowed, canCloseAfterCard } from "../timedItems";
 import { currentOrder, linkIntent } from "../serviceOrders";
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
@@ -9,7 +10,7 @@ import myImage from '../components/check-mark.png';  // Import the image
 import { collection, doc, setDoc, updateDoc,query, where, onSnapshot} from "firebase/firestore";
 import { db } from '../firebase/index';
 
-const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setProducts, setIsPaymentClick, isPaymentClick, received, setReceived, selectedTable, storeID, chargeAmount, connected_stripe_account_id, discount, service_fee, totalPrice }) => {
+const PaymentComponent = ({ expectedCart, setDiscount, setTips, setExtra, setInputValue, setProducts, setIsPaymentClick, isPaymentClick, received, setReceived, selectedTable, storeID, chargeAmount, connected_stripe_account_id, discount, service_fee, totalPrice }) => {
   // State to store the error message
   const [error, setError] = useState(null);
 
@@ -97,6 +98,9 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
 
   const [intent, setIntent] = useState(null)
   async function makePayment() {
+    const key = storeID + "-" + selectedTable;
+    const source = readCart(key);
+    if (!paymentAllowed(storeID, source, expectedCart)) return;
     const createPaymentButton = document.getElementById("create-payment-button");
     const originalButtonText = createPaymentButton.textContent || createPaymentButton.innerText; // Store the original button text
     createPaymentButton.textContent = "Awaiting for Process. Do not close window."; // Change button text
@@ -108,11 +112,15 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
     try {
       let amount = Math.round(chargeAmount * 100);
       const order = currentOrder(storeID + "-" + selectedTable);
-      const paymentIntent = await createPaymentIntent(amount, readCart(storeID + "-" + selectedTable) !== null ? readCart(storeID + "-" + selectedTable) : "[]", order);
+      const paymentIntent = await createPaymentIntent(amount, source, order);
       console.log("payment intent: ", paymentIntent);
       paymentIntentId = paymentIntent["id"];
       linkIntent(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID), order, paymentIntentId);
       //const reader = await processPayment(amount);
+      if (!paymentAllowed(storeID, readCart(key), source)) {
+        setIsPaymentClick(false);
+        return;
+      }
       const reader = await processPayment(totalPrice);
       console.log("payment processed at reader: ", reader);
 
@@ -121,7 +129,7 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
         // console.log("simulated payment at: ", simulatedPayment);
       }
       console.log("intents" + paymentIntentId);
-      setIntent({ id: paymentIntentId, order });
+      setIntent({ id: paymentIntentId, order, source });
 
     } catch (error) {
       console.error("Error in makePayment: ", error.message);
@@ -219,6 +227,7 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
         // Actions if payments are found
         console.log("Payments are successful and received.");
         setReceived(true);
+        if (!canCloseAfterCard(readCart(storeID + "-" + selectedTable), intent.source)) return;
         setInputValue("");
         setDiscount("");
         setTips("");

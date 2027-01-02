@@ -1,3 +1,4 @@
+import { paymentAllowed } from "../timedItems";
 import { orderFields } from "../serviceOrders";
 import { settleCash } from "../cashSettlement";
 import { readCart } from "../cartRevision";
@@ -513,6 +514,7 @@ function Container(props) {
     return Math.round(n * 100) / 100;
   }
   const CashCheckOut = async (extra, tax, total) => {
+    if (!paymentAllowed(store, readCart(store + "-" + selectedTable), props.expectedCart)) return;
     let extra_tip = 0
     if (extra !== null) {
       extra_tip = Math.round(extra * 100) / 100
@@ -1151,7 +1153,7 @@ function Container(props) {
                       </button>
                     </div>
                     <div className="modal-body pt-0">
-                      <PaymentSplit
+                      <PaymentSplit expectedCart={props.expectedCart}
                         subtotal={subtotal} setDiscount={setDiscount} setTips={setTips} setExtra={setExtra} setInputValue={setInputValue} setProducts={setProducts} setIsPaymentClick={setIsPaymentClick} isPaymentClick={isPaymentClick} received={received} setReceived={setReceived} selectedTable={selectedTable} storeID={store} chargeAmount={finalPrice} discount={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount)} service_fee={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips)} connected_stripe_account_id={acct} checkout_JSON={cleanProductData(checkout(containerId))} totalPrice={Math.round(subtotal * 100)}
                         isPaidArray={isPaidArray}
                         setIsPaidArray={setIsPaidArray}

@@ -90,3 +90,23 @@ test('clearing the table before confirmation still produces no receipt', () => {
   fireEvent.click(screen.getByText(/^Collect /));
   expect(payments()).toHaveLength(0);
 });
+
+const remoteTimer = { ...tea, isTableItem: true, posTimer: { register: 'peer', startedAt: 1000 } };
+
+test.each(['Cash Pay', 'Card Pay', 'Mark as Unpaid', 'Split Payment'])(
+  'a timer received from another register prevents %s', action => {
+    storeRows([coffee, remoteTimer]);
+    fireEvent.click(screen.getByText(action));
+    expect(screen.getByText('Unfinished Tables Warning')).toBeTruthy();
+    expect(payments()).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem('shop-A'))).toEqual([coffee, remoteTimer]);
+  }
+);
+
+test('a new timer after opening cash payment blocks the final collection', () => {
+  fireEvent.click(screen.getByText('Cash Pay'));
+  storeRows([coffee, remoteTimer]);
+  fireEvent.click(screen.getByText(/^Collect /));
+  expect(screen.getByText('Unfinished Tables Warning')).toBeTruthy();
+  expect(payments()).toHaveLength(0);
+});

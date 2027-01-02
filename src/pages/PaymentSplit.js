@@ -1,3 +1,4 @@
+import { paymentAllowed, canCloseAfterCard } from "../timedItems";
 import { currentOrder, linkIntent } from "../serviceOrders";
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
@@ -9,7 +10,7 @@ import myImage from '../components/check-mark.png';  // Import the image
 import { collection, doc, setDoc, updateDoc, query, where, onSnapshot } from "firebase/firestore";
 import { db } from '../firebase/index';
 
-const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputValue, setProducts, setIsPaymentClick, isPaymentClick, received, setReceived, selectedTable, storeID, chargeAmount, connected_stripe_account_id, discount, service_fee, checkout_JSON, totalPrice,
+const PaymentComponent = ({ expectedCart, subtotal, setDiscount, setTips, setExtra, setInputValue, setProducts, setIsPaymentClick, isPaymentClick, received, setReceived, selectedTable, storeID, chargeAmount, connected_stripe_account_id, discount, service_fee, checkout_JSON, totalPrice,
   isPaidArray, setIsPaidArray, containerId, numberOfGroups
 }) => {
   // State to store the error message
@@ -100,6 +101,9 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
 
   const [intent, setIntent] = useState(null)
   async function makePayment() {
+    const key = storeID + "-" + selectedTable;
+    const source = readCart(key);
+    if (!paymentAllowed(storeID, source, expectedCart)) return;
     const createPaymentButton = document.getElementById("create-payment-button");
     const originalButtonText = createPaymentButton.textContent || createPaymentButton.innerText; // Store the original button text
     createPaymentButton.textContent = "Awaiting for Process. Do not close window."; // Change button text
@@ -115,6 +119,10 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
       console.log("payment intent: ", paymentIntent);
       paymentIntentId = paymentIntent["id"];
       linkIntent(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID), order, paymentIntentId);
+      if (!paymentAllowed(storeID, readCart(key), source)) {
+        setIsPaymentClick(false);
+        return;
+      }
       const reader = await processPayment(totalPrice);
       console.log("payment processed at reader: ", reader);
 
@@ -123,7 +131,7 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
         // console.log("simulated payment at: ", simulatedPayment);
       }
       console.log("intents" + paymentIntentId);
-      setIntent({ id: paymentIntentId, order });
+      setIntent({ id: paymentIntentId, order, source });
 
     } catch (error) {
       console.error("Error in makePayment: ", error.message);
@@ -209,33 +217,14 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
         setReceived(true)
         localStorage.setItem("splitSubtotalCurrentPrice", (Number(localStorage.getItem("splitSubtotalCurrentPrice")) + Number(subtotal)))
 
-        setIsPaidArray((prev) => {
-          const updatedArray = [...prev, containerId];
-          const currentProducts = JSON.parse(readCart(`${storeID}-${selectedTable}`) || "[]");
-          if (Number(localStorage.getItem("splitSubtotalCurrentPrice")) == Number(localStorage.getItem("splitSubtotalTotalPrice"))) {
-            console.log("✅ All groups are paid!");
-            SetTableInfo(storeID + "-" + selectedTable, "[]", { close: "Closed" })
-            SetTableIsSent(storeID + "-" + selectedTable + "-isSent", "[]")
-          }
-          // 清理所有开台商品的计时信息
-          currentProducts.forEach(product => {
-            if (product.isTableItem && product.id && product.count) {
-              const itemSpecificKeyPrefix = `${storeID}-${product.id}-${product.count}`;
-              localStorage.removeItem(`${itemSpecificKeyPrefix}-isSent_startTime`);
-              localStorage.removeItem(`${itemSpecificKeyPrefix}-basePrice`);
-              localStorage.removeItem(`${itemSpecificKeyPrefix}-billingRule`);
-              localStorage.removeItem(`${itemSpecificKeyPrefix}-customFirstBlock`);
-              localStorage.removeItem(`${itemSpecificKeyPrefix}-customInitialSegment`);
-              localStorage.removeItem(`${itemSpecificKeyPrefix}-customSubsequentSegment`);
-              // 清理活跃的定时器
-              const persistentTimerKey = `activeTimer-${storeID}-${selectedTable}-${product.id}-${product.count}`;
-              localStorage.removeItem(persistentTimerKey);
-            }
-          });
-          localStorage.removeItem(`${storeID}-${selectedTable}-isSent_startTime`); // Clear old table-level start time
-          return updatedArray;
-        });
-
+        setIsPaidArray(prev => [...prev, containerId]);
+        const key = storeID + "-" + selectedTable;
+        if (!canCloseAfterCard(readCart(key), intent.source)) return;
+        if (Number(localStorage.getItem("splitSubtotalCurrentPrice")) === Number(localStorage.getItem("splitSubtotalTotalPrice"))) {
+          SetTableInfo(key, "[]", { close: 'Closed' });
+          SetTableIsSent(key + "-isSent", "[]");
+          localStorage.removeItem(key + "-isSent_startTime");
+        }
         // newTerminalsData is not empty
         //console.log("newTerminalsData is not empty");
       }

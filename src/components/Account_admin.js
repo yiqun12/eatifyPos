@@ -2,7 +2,7 @@ import { resumeCash } from "../cashSettlement";
 import { orderReport } from '../orderReport';
 import { printableOrder, recoverNumber, setOrderZone } from '../serviceOrders';
 import ServiceOrderRow from './ServiceOrderRow';
-import { applyCartSnapshot, forgetCart } from "../cartRevision";
+import { applyCartSnapshot, forgetCart, stopTableAlarms } from "../cartRevision";
 //import Navbar from './Navbar'
 import 'bootstrap/dist/css/bootstrap.css';
 import React, { useState, useEffect, useRef } from 'react';
@@ -395,7 +395,7 @@ const Account = () => {
                     }
                     // On reopen the first snapshot reflects what actually reached IndexedDB.
                     // A pending marker left by a closed tab must not hide it.
-                    applyCartSnapshot(doc.id, doc.data(), change.type === "modified" && doc.metadata.hasPendingWrites);
+                    applyCartSnapshot(doc.id, doc.data(), change.type === "modified" && doc.metadata.hasPendingWrites, doc.ref);
                 } else if (change.type === "removed") {
                     setDocIds(prevDocIds => prevDocIds.filter(id => id !== docId));
                     forgetCart(doc.id);
@@ -405,7 +405,7 @@ const Account = () => {
             saveId(Math.random());
         };
         resumeCash(collectionRef.parent).then(subscribe, subscribe);
-        return () => { active = false; unsubscribe?.(); };
+        return () => { active = false; unsubscribe?.(); stopTableAlarms(collectionRef.parent.path); };
     }, [storeID, user?.uid]); // Dependencies for useEffect
 
 
