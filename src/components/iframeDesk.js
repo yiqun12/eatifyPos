@@ -1,9 +1,9 @@
 import { createSeatLayoutSync, saveSeatLayout, SeatLayoutError } from '../seatLayout';
-import { prepareTableCart, readCart } from "../cartRevision";
+import { prepareTableCart } from "../cartRevision";
 import React from 'react';
 import './style.css';
 import { useCallback, useState, useEffect } from 'react';
-import { sendKitchenOrder } from '../kitchenOrder';
+import { useKitchenAction } from '../useKitchenAction';
 import { doc, getDoc } from "firebase/firestore";
 import { db } from '../firebase/index';
 import { useMyHook } from '../pages/myHook';
@@ -528,25 +528,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         });
     };
 
-    const SendToKitchen = async () => {
-        console.log(selectedTable)
-        console.log(store)
-        // Add logic to save start time if it doesn't exist
-        const startTimeKey = `${store}-${selectedTable}-isSent_startTime`;
-        const currentCart = readCart(`${store}-${selectedTable}`);
-        if (!localStorage.getItem(startTimeKey) && currentCart && currentCart !== '[]') {
-            localStorage.setItem(startTimeKey, Date.now().toString());
-            console.log(`Saved start time for ${selectedTable}: ${startTimeKey}`);
-        }
-        if (currentCart === null) return;
-        try {
-            const cart = cleanProductData(JSON.parse(currentCart));
-            sendKitchenOrder(db, user.uid, store, selectedTable, cart, cleanProductData);
-        } catch (error) {
-            console.error('Kitchen order failed', error);
-            window.alert('Could not send to kitchen. Check the ticket.');
-        }
-    };
+    const withKitchen = useKitchenAction(db, uid, store, isModalOpen ? selectedTable : null, cleanProductData);
 
     return (
 
@@ -612,16 +594,14 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                                             </button>
                                                         )}
                                                         <button
-                                                            onClick={() => {
+                                                            onClick={() => withKitchen(() => {
                                                                 if (!isPC && view === true) {
                                                                     setView(false)
                                                                 } else {
                                                                     setModalOpen(false);
                                                                     setIsVisible(true)
                                                                 }
-                                                                SendToKitchen();
-
-                                                            }}
+                                                            })}
                                                             className="btn btn-sm btn-primary mx-1" style={{ backgroundColor: '#007bff', borderColor: '#007bff' }}>
                                                             Print and Back
                                                         </button>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { addDoc } from 'firebase/firestore';
 import { MyHookProvider } from './myHook';
 import Cart from './inStore_shop_cart';
@@ -7,6 +7,7 @@ import Cart from './inStore_shop_cart';
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
+  getDocFromCache: async () => null,
   writeBatch: () => ({ set: jest.fn(), commit: async () => {} }),
   collection: (...parts) => parts.pop(), query: jest.fn(), onSnapshot: () => () => {},
   setDoc: async () => {}, doc: jest.fn(), addDoc: jest.fn()
@@ -34,9 +35,9 @@ beforeEach(() => {
   render(<MyHookProvider><Cart store="shop" selectedTable="A" TaxRate={0} /></MyHookProvider>);
 });
 
-test('cash receipt uses the incremented quantity before the local snapshot arrives', () => {
+test('cash receipt uses the incremented quantity before the local snapshot arrives', async () => {
   fireEvent.click(document.querySelector('.plus-btn'));
-  fireEvent.click(screen.getByText('Cash Pay'));
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   fireEvent.click(screen.getByText(/^Collect \$14.00/));
   expect(payments()).toHaveLength(1);
   const [receipt] = payments();
@@ -45,16 +46,16 @@ test('cash receipt uses the incremented quantity before the local snapshot arriv
   expect(JSON.parse(receipt.receiptData)[0]).toMatchObject({ quantity: 2, itemTotalPrice: 11 });
 });
 
-test('reads the updated table on open even without a quantity button click', () => {
+test('reads the updated table on open even without a quantity button click', async () => {
   storeRows([tea]);
-  fireEvent.click(screen.getByText('Cash Pay'));
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   fireEvent.click(screen.getByText(/^Collect \$3.00/));
   expect(payments()[0].amount_received).toBe(300);
 });
 
-test.each(['regular', 'gratuity'])('%s collection shows the changed due and keeps the cash window open', mode => {
+test.each(['regular', 'gratuity'])('%s collection shows the changed due and keeps the cash window open', async mode => {
   const warning = jest.spyOn(window, 'alert').mockImplementation(() => {});
-  fireEvent.click(screen.getByText('Cash Pay'));
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   if (mode === 'gratuity') {
     const input = screen.getByText('Enter the Cash Received').parentElement.querySelector('input');
     fireEvent.change(input, { target: { value: '20' } });
@@ -79,8 +80,8 @@ test.each(['regular', 'gratuity'])('%s collection shows the changed due and keep
   expect(JSON.parse(receipt.receiptData)).toMatchObject([{ id: 'b', itemTotalPrice: 3 }]);
 });
 
-test('late additions refresh the amount and cannot leave a stale change-as-tip button', () => {
-  fireEvent.click(screen.getByText('Cash Pay'));
+test('late additions refresh the amount and cannot leave a stale change-as-tip button', async () => {
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   const input = screen.getByText('Enter the Cash Received').parentElement.querySelector('input');
   fireEvent.change(input, { target: { value: '10' } });
   fireEvent.click(screen.getByText('Calculate Give Back Cash'));
@@ -93,8 +94,8 @@ test('late additions refresh the amount and cannot leave a stale change-as-tip b
   expect(payments()[0].amount_received).toBe(1400);
 });
 
-test('a storage update from another tab refreshes the amount before the tap', () => {
-  fireEvent.click(screen.getByText('Cash Pay'));
+test('a storage update from another tab refreshes the amount before the tap', async () => {
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   storeRows([tea]);
   fireEvent(window, new StorageEvent('storage', { key: 'shop-B' }));
   expect(screen.getByText(/^Collect \$8.50/)).toBeTruthy();
@@ -103,8 +104,8 @@ test('a storage update from another tab refreshes the amount before the tap', ()
   expect(payments()[0].amount_received).toBe(300);
 });
 
-test('opening a timer while cash is open uses the existing unfinished table warning', () => {
-  fireEvent.click(screen.getByText('Cash Pay'));
+test('opening a timer while cash is open uses the existing unfinished table warning', async () => {
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   const timer = { ...tea, isTableItem: true, posTimer: { timerSetAt: Date.now(), hourlyRate: 3 },
     attributeSelected: { 开台商品: ['开台时间-1'] } };
   storeRows([coffee, timer]);
@@ -114,16 +115,16 @@ test('opening a timer while cash is open uses the existing unfinished table warn
   expect(JSON.parse(localStorage.getItem('shop-A'))).toEqual([coffee, timer]);
 });
 
-test.each(['0', '2.123', ''])('cash input "%s" does not gate the regular Collect button', value => {
-  fireEvent.click(screen.getByText('Cash Pay'));
+test.each(['0', '2.123', ''])('cash input "%s" does not gate the regular Collect button', async value => {
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   const input = screen.getByText('Enter the Cash Received').parentElement.querySelector('input');
   fireEvent.change(input, { target: { value } });
   fireEvent.click(screen.getByText(/^Collect /));
   expect(payments()[0].amount_received).toBe(850);
 });
 
-test('clearing the table before confirmation still produces no receipt', () => {
-  fireEvent.click(screen.getByText('Cash Pay'));
+test('clearing the table before confirmation still produces no receipt', async () => {
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   storeRows([]);
   fireEvent.click(screen.getByText(/^Collect /));
   expect(payments()).toHaveLength(0);

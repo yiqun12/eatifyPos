@@ -1,4 +1,5 @@
-import { sendKitchenOrder, trackKitchenWrite } from '../kitchenOrder';
+import { trackKitchenWrite } from '../kitchenOrder';
+import { useKitchenAction } from '../useKitchenAction';
 import { usePressGuard } from '../usePressGuard';
 import { moveOrder } from '../moveOrder';
 import { moveTableTimers, tableRunning } from '../tableTimer';
@@ -654,22 +655,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     return pending;
   };
 
-  const SendToKitchen = async () => {
-    // Add logic to save start time if it doesn't exist
-    const startTimeKey = `${store}-${selectedTable}-isSent_startTime`;
-    const currentCart = readCart(`${store}-${selectedTable}`);
-    if (!localStorage.getItem(startTimeKey) && currentCart && currentCart !== '[]') {
-      localStorage.setItem(startTimeKey, Date.now().toString());
-      console.log(`Saved start time for ${selectedTable}: ${startTimeKey}`);
-    }
-    if (currentCart === null) return;
-    try {
-      sendKitchenOrder(db, user.uid, store, selectedTable, JSON.parse(currentCart), cleanProductData);
-    } catch (error) {
-      console.error('Kitchen order failed', error);
-      window.alert('Could not send to kitchen. Check the ticket.');
-    }
-  };
+  const withKitchen = useKitchenAction(db, user?.uid, store, selectedTable, cleanProductData);
 
   const deskUid = user?.uid;
   const cartPress = usePressGuard();
@@ -1328,7 +1314,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       setUnfinishedAction(paymentAction);
     } else {
       // 直接执行支付
-      executePayment(paymentAction);
+      withKitchen(() => executePayment(paymentAction));
     }
   };
 
@@ -1336,10 +1322,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const executePayment = (paymentAction) => {
     if (paymentAction === 'card') {
       setMyModalVisible(true);
-      SendToKitchen();
     } else if (paymentAction === 'cash') {
       openUniqueModal();
-      SendToKitchen();
       setInputValue("");
       setResult(null);
       setExtra(0);
@@ -1811,7 +1795,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
             </a>
 
             <a
-              onClick={() => { setSplitPaymentModalOpen(true); SendToKitchen(); localStorage.setItem("splitSubtotalTotalPrice", Math.round(totalPrice * 100) / 100); localStorage.setItem("splitSubtotalCurrentPrice", 0) }}
+              onClick={() => withKitchen(() => {
+                setSplitPaymentModalOpen(true);
+                localStorage.setItem("splitSubtotalTotalPrice", Math.round(totalPrice * 100) / 100);
+                localStorage.setItem("splitSubtotalCurrentPrice", 0);
+              })}
               className="mt-3 btn btn-sm btn-warning mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
@@ -2422,11 +2410,10 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           <button type="button" className="btn btn-outline-secondary" onClick={() => unpaidDialog.current.close()}>
             {fanyi("Cancel")}
           </button>
-          <button type="button" className="btn btn-danger bg-danger" disabled={!canConfirmUnpaid} onClick={() => {
+          <button type="button" className="btn btn-danger bg-danger" disabled={!canConfirmUnpaid} onClick={() => withKitchen(() => {
             unpaidDialog.current.close();
-            SendToKitchen();
             MarkAsUnPaid();
-          }}>
+          }, () => unpaidDialog.current?.hasAttribute('open'))}>
             {fanyi("Confirm Unpaid")}
           </button>
         </div>

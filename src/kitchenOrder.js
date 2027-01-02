@@ -22,15 +22,20 @@ export function kitchenChanges(sent, cart) {
 
 // Update the local baseline before a second tap can read it. The job and
 // baseline must succeed or fail together, including queued offline writes.
-export function sendKitchenOrder(db, uid, store, selectedTable, cart, clean) {
+export function sendKitchenOrder(db, uid, store, selectedTable, cart, clean, history) {
   const key = store + '-' + selectedTable + '-isSent';
-  const previous = localStorage.getItem(key);
+  const previous = history === undefined ? localStorage.getItem(key) : history;
+  const sent = JSON.parse(previous);
+  if (!Array.isArray(sent)) throw new Error('Kitchen history not verified');
   const product = JSON.stringify(cart);
-  if (previous === product || (!previous && !cart.length)) return;
+  if (previous === product) {
+    if (localStorage.getItem(key) !== previous) localStorage.setItem(key, previous);
+    return;
+  }
   const shop = doc(db, 'stripe_customers', uid, 'TitleLogoNameContent', store);
   const batch = writeBatch(db);
   const date = new Date().toISOString().slice(0, 22).replace(/[T:.]/g, '-');
-  for (const [name, rows] of kitchenChanges(JSON.parse(previous || '[]'), cart)) {
+  for (const [name, rows] of kitchenChanges(sent, cart)) {
     batch.set(doc(collection(shop, name)), { date, data: clean(rows), selectedTable });
   }
   batch.set(doc(shop, 'TableIsSent', key), { product, date });

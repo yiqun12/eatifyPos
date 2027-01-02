@@ -8,6 +8,7 @@ import Cart from './inStore_shop_cart';
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
+  getDocFromCache: async () => null,
   writeBatch: () => ({ set: jest.fn(), commit: async () => {} }),
   collection: jest.fn(), query: jest.fn(), onSnapshot: () => () => {},
   setDoc: jest.fn(), doc: () => ({}), addDoc: jest.fn()
@@ -24,13 +25,13 @@ beforeEach(() => {
   addDoc.mockResolvedValue({ id: 'test' });
 });
 
-test('exact tender shows zero change and adding a tip never disables collection', () => {
+test('exact tender shows zero change and adding a tip never disables collection', async () => {
   localStorage.setItem('shop-A', JSON.stringify([{
     name: 'Tea', CHI: '茶', quantity: 2, itemTotalPrice: 13.5, attributeSelected: {}
   }]));
   localStorage.setItem('shop-A-isSent', '[]');
   render(<MyHookProvider><Cart store="shop" selectedTable="A" TaxRate={0} /></MyHookProvider>);
-  fireEvent.click(screen.getByText('Cash Pay'));
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   const input = screen.getByText('Enter the Cash Received').parentElement.querySelector('input');
   fireEvent.change(input, { target: { value: '13.50' } });
   fireEvent.click(screen.getByText('Calculate Give Back Cash'));
