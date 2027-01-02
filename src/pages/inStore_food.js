@@ -118,11 +118,9 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
         tableItemFromModal.tableRemarks // 确保备注被传递
       );
 
-      // 立即设置开台状态的 startTime，使用传入的 id 和 count
-      const startTimeKey = `${store}-${tableItemFromModal.id}-${receivedCount}-isSent_startTime`;
-      localStorage.setItem(startTimeKey, Date.now().toString());
-
-      // 注意：此函数不再需要返回商品对象，因为 TableTimingModal 已不再依赖其返回值来获取 count
+      if (!tableItemFromModal.posTimer) {
+        localStorage.setItem(`${store}-${tableItemFromModal.id}-${receivedCount}-isSent_startTime`, String(Date.now()));
+      }
     } else {
       console.error('handleTableStart (Food.js) 接收到的 tableItem 无效或缺少 count:', tableItemFromModal);
     }
@@ -737,6 +735,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
         count: count,
         itemTotalPrice: Math.round(100 * subtotal) / 100,
         CHI: CHI,
+        ...(isTableItem && item?.posTimer && { posTimer: item.posTimer }),
         isTableItem: isTableItem, // 添加开台标识
         tableRemarks: tableRemarks, // Explicitly add tableRemarks
       });

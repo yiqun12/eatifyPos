@@ -1,4 +1,4 @@
-import { moveTableTimers } from '../tableTimer';
+import { moveTableTimers, tableRunning } from '../tableTimer';
 import { groupAndSumItems, lineTotal } from '../cartLine';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react'
@@ -96,6 +96,17 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   useEffect(() => {
     setProducts(JSON.parse(readCart(cartKey) || "[]"));
   }, [id, cartKey]);
+
+  const liveTimer = selectedTableItem?.posTimer && products?.find(row =>
+    row.id === selectedTableItem.id && row.count === selectedTableItem.count
+  )?.posTimer;
+  useEffect(() => {
+    // A different register may have ended or moved this opening.
+    if (selectedTableItem?.posTimer && !liveTimer) {
+      setIsTableTimingModalOpen(false);
+      setSelectedTableItem(null);
+    }
+  }, [selectedTableItem, liveTimer]);
 
   // 监听来自TableTimingModal的更新事件
   useEffect(() => {
@@ -301,7 +312,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           // product.isTableItem && // Consider if this flag is reliably set, or rely on other attributes
           product.attributeSelected &&
           product.attributeSelected['开台商品'] && // This is a key identifier
-          product.count === tableItem.count // count is crucial for uniqueness
+          product.count === tableItem.count && (!tableItem.posTimer || product.posTimer?.timerSetAt === tableItem.posTimer.timerSetAt)
         );
 
         if (productIndex !== -1) {
@@ -311,6 +322,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           // 更新商品价格和相关信息
           updatedProductsArray[productIndex] = {
             ...updatedProductsArray[productIndex],
+            ...(tableItem.posTimer && { posTimer: null }),
             subtotal: finalPrice, // This is the total timed charge
             itemTotalPrice: Math.round(finalPrice * updatedProductsArray[productIndex].quantity * 100) / 100,
             // Optionally, you can store information about the timing being ended
@@ -1356,7 +1368,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       product.isTableItem && 
       product.attributeSelected && 
       product.attributeSelected['开台商品'] &&
-      localStorage.getItem(`${store}-${product.id}-${product.count}-isSent_startTime`)
+      tableRunning(store, product)
     );
     
     return unfinishedTables.length > 0;
@@ -1714,7 +1726,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                               Edit
                             </button> : <></>}
                           {/* 开台/结台按钮 */}
-                          {localStorage.getItem(`${store}-${product.id}-${product.count}-isSent_startTime`) && (
+                          {tableRunning(store, product) && (
                             <button
                               onClick={() => {
                                 // 创建商品对象用于结台
@@ -1728,6 +1740,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                                   subtotal: parseFloat(product.subtotal) || 0,
                                   image: product.image,
                                   attributeSelected: product.attributeSelected || {},
+                                  posTimer: product.posTimer,
                                   count: product.count, // Essential for unique identification and timer lookup
                                   // quantity: product.quantity, // Not directly used by modal for rate calculation if subtotal is hourly rate
                                   // isTableItem: product.isTableItem, // Pass if used by handleTableEnd or for other logic
@@ -2464,6 +2477,16 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         tableItem={selectedTableItem}
         onTableStart={handleTableStartFromCart}
         onTableEnd={handleTableEnd}
+        liveTimer={liveTimer}
+        onRuleChange={(item, settings) => {
+          const rows = JSON.parse(readCart(cartKey) || '[]');
+          const row = rows.find(r => r.id === item.id && r.count === item.count);
+          if (row?.posTimer?.timerSetAt === item.posTimer.timerSetAt) {
+            row.posTimer = { ...row.posTimer, ...settings };
+            SetTableInfo(cartKey, JSON.stringify(rows));
+            setProducts(rows);
+          }
+        }}
         onRemarksUpdate={SetTableInfo} // 传递SetTableInfo函数用于保存备注到数据库
         fanyi={fanyi} // Pass the fanyi function as a prop
       />

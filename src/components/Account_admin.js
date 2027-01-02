@@ -1,3 +1,4 @@
+import { createTableTimers } from '../sharedTableTimers';
 import { applyCartSnapshot, forgetCart } from "../cartRevision";
 //import Navbar from './Navbar'
 import 'bootstrap/dist/css/bootstrap.css';
@@ -372,6 +373,7 @@ const Account = () => {
         if (!user || !user.uid) return;
         if (!storeID) return;
         const collectionRef = collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "Table");
+        const timers = createTableTimers(db, () => saveId(Math.random()));
         // clearDemoLocalStorage();
         // Listen for changes in the collection
         const unsubscribe = onSnapshot(query(collectionRef), (snapshot) => {
@@ -388,9 +390,13 @@ const Account = () => {
                     }
                     // On reopen the first snapshot reflects what actually reached IndexedDB.
                     // A pending marker left by a closed tab must not hide it.
-                    applyCartSnapshot(doc.id, doc.data(), change.type === "modified" && doc.metadata.hasPendingWrites);
+                    const data = doc.data();
+                    if (applyCartSnapshot(doc.id, data, change.type === "modified" && doc.metadata.hasPendingWrites)) {
+                        timers.update(doc.ref, data.product);
+                    }
                 } else if (change.type === "removed") {
                     setDocIds(prevDocIds => prevDocIds.filter(id => id !== docId));
+                    timers.clear(doc.id);
                     forgetCart(doc.id);
                 }
             });
@@ -402,7 +408,7 @@ const Account = () => {
         });
 
         // Cleanup subscription on unmount
-        return () => unsubscribe();
+        return () => { timers.dispose(); unsubscribe(); };
     }, [storeID]); // Dependencies for useEffect
 
 

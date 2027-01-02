@@ -24,7 +24,7 @@ export function findTableTimer(store, table, item) {
 
 export function moveTableTimers(store, from, to, rows) {
   for (const row of rows) {
-    if (!row.isTableItem || !row.count) continue;
+    if (!row.isTableItem || !row.count || row.posTimer !== undefined) continue;
     const current = findTableTimer(store, from, row);
     if (!current || current.table === to) continue;
     try {
@@ -37,4 +37,10 @@ export function moveTableTimers(store, from, to, rows) {
       console.warn('Could not move table timer', error);
     }
   }
+}
+
+// Absence means an opening created before timer sync. Null means settled.
+export function tableRunning(store, row) {
+  return row.posTimer !== undefined ? !!row.posTimer :
+    !!localStorage.getItem(`${store}-${row.id}-${row.count}-isSent_startTime`);
 }
