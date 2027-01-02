@@ -57,7 +57,7 @@ test('reads the updated table on open even without a quantity button click', () 
   expect(payments()[0].amount_received).toBe(300);
 });
 
-test.each(['regular', 'gratuity'])('%s collection recalculates from the latest cart without reopening', mode => {
+test.each(['regular', 'gratuity'])('%s collection shows the changed due and keeps the cash window open', mode => {
   const warning = jest.spyOn(window, 'alert').mockImplementation(() => {});
   fireEvent.click(screen.getByText('Cash Pay'));
   if (mode === 'gratuity') {
@@ -67,6 +67,14 @@ test.each(['regular', 'gratuity'])('%s collection recalculates from the latest c
   }
   storeRows([tea]);
   fireEvent.click(screen.getByText(mode === 'regular' ? /^Collect \$8.50/ : /^Collect \$20.00/));
+  expect(payments()).toHaveLength(0);
+  expect(screen.getByText(/Total changed/)).toBeTruthy();
+  expect(screen.getByText(/^Collect \$3.00/)).toBeTruthy();
+  if (mode === 'gratuity') {
+    expect(screen.getByText('Enter the Cash Received').parentElement.querySelector('input').value).toBe('20');
+    expect(screen.getByText(/Give Back Cash:/).textContent).toContain('$17');
+  }
+  fireEvent.click(screen.getByText(mode === 'regular' ? /^Collect \$3.00/ : /^Collect \$20.00/));
   expect(warning).not.toHaveBeenCalled();
   warning.mockRestore();
   expect(payments()).toHaveLength(1);
@@ -74,6 +82,41 @@ test.each(['regular', 'gratuity'])('%s collection recalculates from the latest c
   expect(receipt.amount_received).toBe(mode === 'regular' ? 300 : 2000);
   expect(receipt.metadata).toMatchObject({ subtotal: 3, tips: mode === 'regular' ? 0 : 17 });
   expect(JSON.parse(receipt.receiptData)).toMatchObject([{ id: 'b', itemTotalPrice: 3 }]);
+});
+
+test('late additions refresh the amount and cannot leave a stale change-as-tip button', () => {
+  fireEvent.click(screen.getByText('Cash Pay'));
+  const input = screen.getByText('Enter the Cash Received').parentElement.querySelector('input');
+  fireEvent.change(input, { target: { value: '10' } });
+  fireEvent.click(screen.getByText('Calculate Give Back Cash'));
+  storeRows([coffee, tea, coffee]);
+  fireEvent.click(screen.getByText(/^Collect \$10.00/));
+  expect(payments()).toHaveLength(0);
+  expect(screen.queryByText(/^Collect \$10.00/)).toBeNull();
+  expect(input.value).toBe('10');
+  fireEvent.click(screen.getByText(/^Collect \$14.00/));
+  expect(payments()[0].amount_received).toBe(1400);
+});
+
+test('a storage update from another tab refreshes the amount before the tap', () => {
+  fireEvent.click(screen.getByText('Cash Pay'));
+  storeRows([tea]);
+  fireEvent(window, new StorageEvent('storage', { key: 'shop-B' }));
+  expect(screen.getByText(/^Collect \$8.50/)).toBeTruthy();
+  fireEvent(window, new StorageEvent('storage', { key: 'shop-A' }));
+  fireEvent.click(screen.getByText(/^Collect \$3.00/));
+  expect(payments()[0].amount_received).toBe(300);
+});
+
+test('opening a timer while cash is open uses the existing unfinished table warning', () => {
+  fireEvent.click(screen.getByText('Cash Pay'));
+  const timer = { ...tea, isTableItem: true, posTimer: { timerSetAt: Date.now(), hourlyRate: 3 },
+    attributeSelected: { 开台商品: ['开台时间-1'] } };
+  storeRows([coffee, timer]);
+  fireEvent.click(screen.getByText(/^Collect /));
+  expect(screen.getByText('Unfinished Tables Warning')).toBeTruthy();
+  expect(payments()).toHaveLength(0);
+  expect(JSON.parse(localStorage.getItem('shop-A'))).toEqual([coffee, timer]);
 });
 
 test.each(['0', '2.123', ''])('cash input "%s" does not gate the regular Collect button', value => {
@@ -109,4 +152,28 @@ test('a new timer after opening cash payment blocks the final collection', () =>
   fireEvent.click(screen.getByText(/^Collect /));
   expect(screen.getByText('Unfinished Tables Warning')).toBeTruthy();
   expect(payments()).toHaveLength(0);
+});
+
+test.each(['regular', 'gratuity'])('an old %s cash dialog cannot settle a replacement order with the same items', mode => {
+  const warning = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  try {
+    localStorage.setItem('posOrder:shop-A', JSON.stringify({ id: 'first', number: 1 }));
+    fireEvent.click(screen.getByText('Tax Exempt'));
+    fireEvent.click(screen.getByText('Cash Pay'));
+    if (mode === 'gratuity') {
+      fireEvent.change(screen.getByText('Enter the Cash Received').parentElement.querySelector('input'),
+        { target: { value: '20' } });
+      fireEvent.click(screen.getByText('Calculate Give Back Cash'));
+    }
+    localStorage.setItem('posOrder:shop-A', JSON.stringify({ id: 'second', number: 1 }));
+    fireEvent.click(screen.getByText(mode === 'regular' ? /^Collect \$8.50/ : /^Collect \$20.00/));
+    expect(payments()).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem('shop-A'))).toEqual([coffee, tea]);
+    expect(screen.queryByText('Enter the Cash Received')).toBeNull();
+    expect(screen.getByText('Tax Exempt')).toBeTruthy();
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("Different order"));
+  } finally {
+    warning.mockRestore();
+  }
 });

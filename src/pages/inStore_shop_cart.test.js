@@ -123,3 +123,40 @@ test('Edit Total beside the total opens the existing price editor', () => {
   fireEvent.click(edit);
   expect(screen.getByPlaceholderText('Enter new total price').value).toBe('10.00');
 });
+
+const timedItem = {
+  id: 'desk', count: 'one', name: 'Desk', CHI: '台费', quantity: 1, subtotal: 6, itemTotalPrice: 6,
+  isTableItem: true, attributeSelected: { '开台商品': ['开台时间-1000'] },
+  posTimer: { timerSetAt: 1000, hourlyRate: 6 }
+};
+
+test('Edit Total waits for the last timer and keeps the payment warning separate', () => {
+  const ended = { ...timedItem, count: 'two', posTimer: null };
+  localStorage.setItem('shop-A', JSON.stringify([ended, timedItem]));
+  localStorage.setItem('shop-A-isSent', '[]');
+  render(<MyHookProvider><Cart store="shop" selectedTable="A" TaxRate={0} /></MyHookProvider>);
+  fireEvent.click(screen.getByText('Edit Total'));
+  expect(screen.getByText(/before editing the total/)).toBeTruthy();
+  expect(screen.queryByPlaceholderText('Enter new total price')).toBeNull();
+  fireEvent.click(screen.getByText('OK'));
+  fireEvent.click(screen.getByText('Cash Pay'));
+  expect(screen.getByText(/before payment/)).toBeTruthy();
+  fireEvent.click(screen.getByText('OK'));
+  localStorage.setItem('shop-A', JSON.stringify([ended, { ...timedItem, posTimer: null }]));
+  fireEvent(window, new CustomEvent('cartUpdated', { detail: { store: 'shop', selectedTable: 'A' } }));
+  fireEvent.click(screen.getByText('Edit Total'));
+  expect(screen.getByPlaceholderText('Enter new total price').value).toBe('12.00');
+});
+
+test.each(['Adjust Total', '$20'])('%s rechecks the current cart before changing the price', button => {
+  renderOrder();
+  fireEvent.click(screen.getByText('Edit Total'));
+  fireEvent.change(screen.getByPlaceholderText('Enter new total price'), { target: { value: '20' } });
+  // Another register started a timer before React re-rendered the cart.
+  localStorage.setItem('shop-A', JSON.stringify([timedItem]));
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  expect(screen.getByText(/before editing the total/)).toBeTruthy();
+  expect(screen.queryByPlaceholderText('Enter new total price')).toBeNull();
+  expect(writeCart).not.toHaveBeenCalled();
+  expect(addDoc).not.toHaveBeenCalled();
+});

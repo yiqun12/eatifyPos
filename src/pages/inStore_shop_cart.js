@@ -106,7 +106,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const [selectedTableItem, setSelectedTableItem] = useState(null);
 
   // 未结台提示弹窗状态
-  const [showUnfinishedTableWarning, setShowUnfinishedTableWarning] = useState(false);
+  const [unfinishedAction, setUnfinishedAction] = useState(null);
 
   const { id, saveId } = useMyHook(null);
   useEffect(() => {
@@ -246,6 +246,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "Cash Pay", output: "现金支付" },
     { input: "Enter the Cash Received", output: "输入收到的现金" },
     { input: "Calculate Give Back Cash", output: "计算返还现金" },
+    { input: "Different order at this table. Review it and reopen Cash Pay.", output: "这张桌已换单，请核对订单后重新打开现金收款。" },
+    { input: "Total changed. Check the new amount and tap Collect again.", output: "应收金额已更新，请核对后再次点击现收。" },
     { input: "Receivable Payment", output: "应收付款" },
     { input: "Give Back Cash", output: "返还现金" },
     { input: "Add return cash as a gratuity", output: "添加返还现金作为小费" },
@@ -281,6 +283,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "No service fee", output: "无服务费" },
     { input: "Apply", output: "应用" },
     { input: "Unfinished Tables Warning", output: "未结台提醒" },
+    { input: "This order still has timed items running.", output: "本桌还有商品正在计费。" },
+    { input: "Please end all timed items before editing the total.", output: "请先完成本桌所有计时商品的结台，再改价。" },
     { input: "There are unfinished tables that need to be ended before payment.", output: "有未结台的桌子需要先结台才能支付。" },
     { input: "Please end all tables first, then proceed with payment.", output: "请先结台所有桌子，再进行支付。" },
     { input: "Go to End Tables", output: "去结台" },
@@ -295,13 +299,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     }
     return input;
   }, [translations]);
-
-  const handleOpenCustomPriceModal = () => {
-    const originalTotal = calculateOriginalTotalPrice();
-    setCustomTotalPrice(originalTotal); // Initialize with the current cart total
-    setModalTaxExempt(isTaxExempt); // Sync modal's tax exempt state with global
-    setIsCustomPriceModalOpen(true);
-  };
 
   // Function to apply percentage discount
   const handlePercentageDiscount = (multiplier) => {
@@ -952,22 +949,35 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const CashCheckOut = async (keepChange = false) => {
     // Use one current cart for both the receipt and the amount, even before React gets the update.
     const rows = JSON.parse(readCart(cartKey) || "[]");
-    if (checkUnfinishedTables(rows)) {
-      setUniqueModalOpen(false);
-      return;
-    }
-    if (!rows.length) {
-      setProducts([]);
+    // A new party can have the same items, amount and daily number.
+    const order = orderFields(cartKey);
+    if (!rows.length || cashOrder.current?.key !== cartKey || cashOrder.current.id !== order.posOrder?.id) {
+      closeUniqueModal();
+      setProducts(rows);
       setExtra(0);
       setInputValue("");
       setDiscount("");
+      setIsTaxExempt(false);
       setTips("");
       setResult(null);
-      localStorage.removeItem(cartKey + "-isSent_startTime");
+      if (!rows.length) localStorage.removeItem(cartKey + "-isSent_startTime");
+      else window.alert(fanyi("Different order at this table. Review it and reopen Cash Pay."));
       return;
     }
     const subtotal = subtotalFor(rows);
     const due = totalFor(subtotal);
+    // A local edit can reach the cache before React receives the cart update.
+    if (checkUnfinishedTables(rows)) {
+      setProducts(rows);
+      closeUniqueModal();
+      return;
+    }
+    if (due !== finalPrice) {
+      setProducts(rows);
+      setErrorMessage(fanyi("Total changed. Check the new amount and tap Collect again."));
+      return;
+    }
+    closeUniqueModal();
     const changeTip = keepChange ? Math.max(0, roundToTwoDecimals(Number(inputValue) - due)) : 0;
     const extra_tip = roundToTwoDecimals((parseFloat(extra) || 0) + changeTip);
     const total = roundToTwoDecimals(due + changeTip);
@@ -977,7 +987,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const accepted = await settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
-        ...orderFields(store + "-" + selectedTable),
+        ...order,
         amount: Math.round(total * 100),
         amount_capturable: 0,
         amount_details: { tip: { amount: 0 } },
@@ -1131,6 +1141,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   // 自定义改价功能处理函数
   const handleCustomPriceClick = () => {
+    if (blockPriceEdit()) return;
+
     let effectiveTargetSubtotalToShow;
     const originalItemsSubtotal = parseFloat(calculateOriginalTotalPrice());
 
@@ -1187,6 +1199,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   };
 
   const applyCustomPrice = (newPriceString, taxChoice) => {
+    if (blockPriceEdit()) return;
+
     const newPriceTarget = parseFloat(newPriceString);
 
     if (newPriceString === null || newPriceString === undefined || newPriceString.trim() === '' || isNaN(newPriceTarget) || newPriceTarget < 0) {
@@ -1365,7 +1379,21 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     };
   }, [inputValue]);
 
+  useEffect(() => {
+    if (!isUniqueModalOpen) return;
+    const refreshCash = event => {
+      if (event.key === cartKey || event.key === null) {
+        setProducts(JSON.parse(readCart(cartKey) || "[]"));
+      }
+    };
+    window.addEventListener('storage', refreshCash);
+    return () => window.removeEventListener('storage', refreshCash);
+  }, [isUniqueModalOpen, cartKey]);
+
+  const cashOrder = useRef(null);
   const openUniqueModal = () => {
+    cashOrder.current = { key: cartKey, id: currentOrder(cartKey)?.id };
+    setErrorMessage("");
     setUniqueModalOpen(true);
     resetKeypadProps(); // Reset keypadProps to default values
   };
@@ -1373,9 +1401,18 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   // 检查是否有未结台的桌子
   const [paymentSource, setPaymentSource] = useState();
-  const checkUnfinishedTables = rows => {
+  const checkUnfinishedTables = (rows, action = 'payment') => {
     if (!rows.some(row => tableRunning(store, row))) return false;
-    setShowUnfinishedTableWarning(true);
+    setUnfinishedAction(action);
+    return true;
+  };
+
+  // A timer can be added or moved here while the price editor is open.
+  const blockPriceEdit = () => {
+    const current = JSON.parse(readCart(cartKey) || "[]");
+    if (!checkUnfinishedTables(current, 'editTotal')) return false;
+    setProducts(current);
+    handleCancelCustomPrice();
     return true;
   };
 
@@ -1403,13 +1440,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       setResult(null);
       setExtra(0);
     }
-  };
-
-  // 关闭警告弹窗，用户需要先去结台
-  const closeWarningAndEndTables = () => {
-    setShowUnfinishedTableWarning(false);
-    // 这里可以添加跳转到结台页面的逻辑
-    // 或者显示未结台商品的列表
   };
 
   // Effect for closing number pad removed - now controlled by KeypadModal
@@ -2033,10 +2063,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                       {fanyi("Give Back Cash")}: <span className='notranslate'>${Math.round((result - finalPrice) * 100) / 100}</span>
                     </p>
                     {Math.round(result * 100) > Math.round(finalPrice * 100) && <button
-                      onClick={() => {
-                        CashCheckOut(true);
-                        closeUniqueModal();
-                      }}
+                      onClick={() => CashCheckOut(true)}
                       style={uniqueModalStyles.buttonStyle}
                       className="notranslate mt-2 mb-2 bg-gray-500 text-white px-4 py-2 rounded-md w-full"
                     >
@@ -2048,10 +2075,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 )}
 
                 <button
-                  onClick={() => {
-                    CashCheckOut();
-                    closeUniqueModal();
-                  }}
+                  onClick={() => CashCheckOut()}
                   style={uniqueModalStyles.buttonStyle}
                   className="notranslate mt-2 mb-2 bg-blue-500 text-white px-4 py-2 rounded-md w-full"
                 >
@@ -2531,7 +2555,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       </dialog>
 
       {/* 未结台警告弹窗 */}
-      {showUnfinishedTableWarning && (
+      {unfinishedAction && (
         <div className="confirmation-overlay" style={{
           position: 'fixed',
           top: 0,
@@ -2566,14 +2590,18 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               fontSize: '14px',
               color: '#666'
             }}>
-              {fanyi("There are unfinished tables that need to be ended before payment.")}
+              {unfinishedAction === 'editTotal'
+                ? fanyi("This order still has timed items running.")
+                : fanyi("There are unfinished tables that need to be ended before payment.")}
             </p>
             <p style={{
               margin: '0 0 20px 0',
               fontSize: '12px',
               color: '#999'
             }}>
-              {fanyi("Please end all tables first, then proceed with payment.")}
+              {unfinishedAction === 'editTotal'
+                ? fanyi("Please end all timed items before editing the total.")
+                : fanyi("Please end all tables first, then proceed with payment.")}
             </p>
             <div style={{
               display: 'flex',
@@ -2581,7 +2609,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               justifyContent: 'center'
             }}>
               <button 
-                onClick={closeWarningAndEndTables}
+                onClick={() => setUnfinishedAction(null)}
                 style={{
                   padding: '10px 24px',
                   border: 'none',
