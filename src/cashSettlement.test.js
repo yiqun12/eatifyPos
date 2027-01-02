@@ -13,7 +13,7 @@ jest.mock('firebase/firestore', () => ({
 }));
 
 const store = { id: 'shop', path: 'shops/shop', parent: { parent: { id: 'u' } } };
-const order = { id: 'opened', localNumber: 'LTEST' };
+const order = { id: 'opened', localNumber: 'LTEST', openedAt: '2027-01-02-12-00-00-00', day: '2027-01-01' };
 const payment = { powerBy: 'Paid by Cash', tableNum: 'A', posOrder: order,
   dateTime: '2027-01-02-13-00-00-00', store: 'shop', uid: 'u' };
 const marker = 'posCheckout:shops/shop/payment-id';
@@ -43,7 +43,7 @@ test('cash, empty cart, empty kitchen and order closure share one commit', async
   expect(batch.set.mock.calls.map(([ref]) => ref.parent.id)).toEqual([
     'success_payment', 'TableIsSent', 'Table', 'Orders'
   ]);
-  expect(batch.set.mock.calls[3][1]).toMatchObject({state:'Closed', closedAt:payment.dateTime});
+  expect(batch.set.mock.calls[3][1]).toMatchObject({...order, tableNum:'A', state:'Closed', closedAt:payment.dateTime});
   expect(batch.commit).toHaveBeenCalledTimes(1);
   expect(currentOrder('shop-A')).toBeNull();
   await Promise.resolve();

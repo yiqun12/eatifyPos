@@ -117,7 +117,7 @@ export function persistCart(ref, data, previous, write, action = {}) {
   let summary;
   let allocate = false;
   if (action.transfer) {
-    summary = { tableNum };
+    summary = { ...order, tableNum, state: 'Open' };
   } else if (!empty && !old && (!previous || previous === '[]') && !action.legacy) {
     const seed = storedOrder(key)?.nextId;
     order = newOrder(seed || doc(ref.parent).id, data.date, zones.get(store.id) || 'America/Los_Angeles');
@@ -131,7 +131,9 @@ export function persistCart(ref, data, previous, write, action = {}) {
     // Keep the identity until the last kitchen cancellation has been emitted.
     if (action.close || !sent || sent === '[]') {
       if (action.close !== 'Moved') {
-        summary = { state: action.close || 'Canceled', closedAt: data.date };
+        // A refresh can keep the local cart while interrupting its first
+        // IndexedDB write. A close must be a complete record even then.
+        summary = { ...old, tableNum, state: action.close || 'Canceled', closedAt: data.date };
         if (action.mergedInto) summary.mergedInto = action.mergedInto;
       }
       order = null;

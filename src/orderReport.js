@@ -5,7 +5,9 @@ export function orderReport(orders, voids, sessions, status, table, zone) {
   const matches = row => (!status || row.status === status) &&
     (!table || String(row.tableNum ?? '') === table);
   const paidOrders = orders.filter(matches);
-  const byId = new Map(sessions.map(o => [o.id, o]));
+  // Incomplete summaries cannot supply an opening time. Prefer the identity
+  // on the payment/void, or leave an unlinked legacy row untouched.
+  const byId = new Map(sessions.filter(o => o?.id && o.openedAt).map(o => [o.id, o]));
   const intents = new Map();
   const rootOf = ticket => {
     let root = byId.get(ticket.id) || ticket;

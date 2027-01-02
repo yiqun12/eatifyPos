@@ -69,3 +69,11 @@ test('an order on two days keeps its first number and only counts in the payment
   expect(next.paidOrders).toEqual([payments[0]]);
   expect(next.displayedOrders.map(row => orderLabel(row.ticket, b.day))).toEqual(['#001','01/01 #001']);
 });
+
+test('an interrupted opening with a partial summary cannot break the report', () => {
+  const partial = { state:'Closed', closedAt:payments[0].timestamp };
+  const { displayedOrders } = report([payments[0]], [canceled], [partial, { ...partial, id:a.id }]);
+  expect(displayedOrders).toHaveLength(1);
+  expect(displayedOrders[0].ticket).toEqual(a);
+  expect(displayedOrders[0].voids).toEqual([canceled]);
+});
