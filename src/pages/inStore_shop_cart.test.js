@@ -1,3 +1,4 @@
+import { LanguageProvider, LanguageSelector } from '../Language';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { addDoc, setDoc } from 'firebase/firestore';
@@ -159,4 +160,49 @@ test.each(['Adjust Total', '$20'])('%s rechecks the current cart before changing
   expect(screen.queryByPlaceholderText('Enter new total price')).toBeNull();
   expect(writeCart).not.toHaveBeenCalled();
   expect(addDoc).not.toHaveBeenCalled();
+});
+
+test('switching languages inside cash checkout preserves tender, change and cart', () => {
+  const cart = JSON.stringify([{name: 'Tea', quantity: 2, itemTotalPrice: 13.5, attributeSelected: {}}]);
+  localStorage.setItem('shop-A', cart);
+  localStorage.setItem('shop-A-isSent', '[]');
+  render(<LanguageProvider><LanguageSelector /><MyHookProvider>
+    <Cart store="shop" selectedTable="A" TaxRate={0} />
+  </MyHookProvider></LanguageProvider>);
+  const picker = screen.getByLabelText('Language / 语言');
+  fireEvent.change(picker, { target: { value: 'zh' } });
+  expect(addDoc).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('现金支付'));
+  // The existing cash flow sends unsent items to the kitchen once.
+  expect(addDoc).toHaveBeenCalledTimes(1);
+  expect(addDoc.mock.calls[0][1]).toMatchObject({ selectedTable: 'A', data: JSON.parse(cart) });
+  const input = screen.getByText('输入收到的现金').parentElement.querySelector('input');
+  fireEvent.change(input, { target: { value: '20' } });
+  fireEvent.click(screen.getByText('计算返还现金'));
+  expect(screen.getByText(/返还现金:/).textContent).toContain('$6.5');
+  fireEvent.change(picker, { target: { value: 'en' } });
+  expect(input.value).toBe('20');
+  expect(screen.getByText(/Give Back Cash:/).textContent).toContain('$6.5');
+  expect(localStorage.getItem('shop-A')).toBe(cart);
+  fireEvent.change(picker, { target: { value: 'auto' } });
+  expect(addDoc).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['加价！', 'en', 'Edit Total', 'Enter new total price', 'Adjust Total'],
+  ['Surcharge!', 'zh', '改价', '输入新的总价', '全桌改价'],
+])('reopening a cart with a saved %s in another language keeps one surcharge', (name, lang, edit, placeholder, confirm) => {
+  const item = { id: 'tea', name: 'Tea', quantity: 1, itemTotalPrice: 10, attributeSelected: {} };
+  const fee = { ...item, id: 'SURCHARGE_ITEM', name, itemTotalPrice: 2 };
+  localStorage.setItem('shop-A', JSON.stringify([item, fee]));
+  localStorage.setItem('shop-A-isSent', '[]');
+  render(<LanguageProvider><LanguageSelector /><MyHookProvider>
+    <Cart store="shop" selectedTable="A" TaxRate={0} />
+  </MyHookProvider></LanguageProvider>);
+  fireEvent.change(screen.getByLabelText('Language / 语言'), { target: { value: lang } });
+  fireEvent.click(screen.getByText(edit));
+  expect(screen.getByPlaceholderText(placeholder).value).toBe('12.00');
+  fireEvent.click(screen.getByRole('button', { name: confirm }));
+  const saved = JSON.parse(writeCart.mock.calls.at(-1)[2].product);
+  expect(saved).toEqual([item, expect.objectContaining({ id: 'SURCHARGE_ITEM', itemTotalPrice: 2 })]);
 });

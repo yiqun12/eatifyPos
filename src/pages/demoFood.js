@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect } from 'react'
 import './Food.css';
 import $ from 'jquery';
@@ -17,6 +18,7 @@ import pinyin from 'pinyin';
 
 
 const Food = () => {
+  const { t } = useLanguage();
   const [location, getLocation] = useGeolocation();
   const [isCreatingStore, setIsCreatingStore] = useState(false);
   const handleFormSubmit = async (e, name, storeNameCHI, TaxRate,address, image, id, physical_address, Description, State, ZipCode, Phone) => {
@@ -418,7 +420,7 @@ const Food = () => {
               disabled={isCreatingStore}
             >
               <i className="bi bi-geo-alt-fill me-2"></i>
-              Auto Fill Address
+              {t("Auto Fill Address")}
             </button>
 
             <button
@@ -432,12 +434,12 @@ const Food = () => {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                   </svg>
-                  Creating...
+                  {t("Creating...")}
                 </>
               ) : (
                 <>
                   <i className="bi bi-house me-2" style={{ color: "#FFFFFF" }}></i>
-                  Create Store
+                  {t("Create Store")}
                 </>
               )}
             </button>
@@ -448,7 +450,7 @@ const Food = () => {
           <div className="flex flex-wrap -mx-3 mb-6">
             <div className="w-full px-3">
               <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="storeName">
-                Store Display Name
+                {t("Store Display Name")}
               </label>
               <input
                 className="appearance-none block w-full bg-gray-200 text-gray-700 border border-red-500 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white"
@@ -464,7 +466,7 @@ const Food = () => {
 
             <div className="w-full px-3">
               <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="storeNameCHI">
-                Store Display Name in Second Language (Optional)
+                {t("Store Display Name in Second Language (Optional)")}
               </label>
               <input
                 className="appearance-none block w-full bg-gray-200 text-gray-700 border border-red-500 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white"
@@ -480,7 +482,7 @@ const Food = () => {
             </div>
             <div className="w-full px-3">
               <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="TaxRate">
-                Tax Rate (%)
+                {t("Tax Rate (%)")}
               </label>
               <input
                 className={`appearance-none block w-full bg-gray-200 text-gray-700 border ${error ? 'border-red-500' : 'border-gray-300'} rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white`}
@@ -496,7 +498,7 @@ const Food = () => {
             </div>
             <div className="w-full px-3">
               <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="physical_address">
-                Street
+                {t("Street")}
               </label>
               <input
                 className=
@@ -512,7 +514,7 @@ const Food = () => {
             </div>
             <div className="w-full px-3">
               <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="city">
-                City
+                {t("City")}
               </label>
               <input
                 className="no translate appearance-none block w-full bg-gray-200 text-gray-700 border border-gray-200 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white focus:border-gray-500"
@@ -528,7 +530,7 @@ const Food = () => {
 
             <div className="w-full px-3">
               <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="State">
-                State
+                {t("State")}
               </label>
               <input
                 className=
@@ -544,7 +546,7 @@ const Food = () => {
             </div>
             <div className="w-full px-3">
               <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="ZipCode">
-                Zip Code
+                {t("Zip Code")}
               </label>
               <input
                 className=
@@ -560,7 +562,7 @@ const Food = () => {
             </div>
             <div className="w-full px-3">
               <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="Phone">
-                Phone
+                {t("Phone")}
               </label>
               <input
                 className=

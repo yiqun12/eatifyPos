@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 /**
 * Use the CSS tab above to style your Element's container.
 */
@@ -16,6 +17,7 @@ import Eshopingcart from './e-shopingcart.png';  // Import the image
 
 
 function PayFullhistory() {
+  const { t, isChinese } = useLanguage();
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
@@ -142,24 +144,6 @@ function PayFullhistory() {
 
   }, []); // Make sure to update the dependencies array if you have other dependencies
 
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = (text) => {
-    // const trans = sessionStorage.getItem("translations")
-    //console.log(trans)
-    //console.log(sessionStorage.getItem("translationsMode"))
-
-    if (trans != null) {
-      if (sessionStorage.getItem("translationsMode") != null) {
-        // return the translated text with the right mode
-        if (trans[text] != null) {
-          if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-            return trans[text][sessionStorage.getItem("translationsMode")]
-        }
-      }
-    }
-    // base case to just return the text if no modes/translations are found
-    return text
-  }
   const [showDetails, setShowDetails] = useState(false);
 
   //console.log(elements.getElement(CardElement))
@@ -197,15 +181,15 @@ function PayFullhistory() {
                                 >
                                   <span className='notranslate'>
                                     {
-                                      localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(order?.storeNameCHI) : (order?.storeName)
+                                      (isChinese && order?.storeNameCHI) || order?.storeName || order?.storeNameCHI
                                     }
                                   </span>
                                 </div>
                                 <div className="mb-1 d-block text-base text-muted font-semibold">
-                                  Paid <span>
+                                  {t("Paid")} <span>
 
 
-                                    ${order.amount / 100}</span> at<span className='notranslate'>&nbsp;{order.date}</span></div>
+                                    ${order.amount / 100}</span> {t("at")}<span className='notranslate'>&nbsp;{order.date}</span></div>
                               </div>
 
                             </div>
@@ -247,7 +231,7 @@ function PayFullhistory() {
                                         <p className="notranslate mb-1 text-black text-left text-base font-semibold">
                                           {item.quantity} x&nbsp;
                                           {
-                                            localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(item?.CHI) : (item?.name)
+                                            (isChinese && item?.CHI) || item?.name || item?.CHI
                                           }
                                         </p>
                                         <p className="mb-1 text-black text-right text-base font-semibold notranslate">

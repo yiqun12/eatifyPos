@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 //import { data } from '../data/data.js'
 import { motion, AnimatePresence } from "framer-motion"
@@ -17,15 +18,10 @@ import { Helmet } from 'react-helmet';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faTimes } from '@fortawesome/free-solid-svg-icons';
 import useDynamicAttributes from './useDynamicAttributes';
-import pinyin from "pinyin";
+import { matchesFood } from '../foodSearch';
 import LazyLoad from 'react-lazy-load';
 
 
-function convertToPinyin(text) {
-  return pinyin(text, {
-    style: pinyin.STYLE_NORMAL,
-  }).join('');
-}
 
 function parseMenu(key) {
   const items = JSON.parse(key);
@@ -75,6 +71,7 @@ export async function saveMenuDraft({ store, uid, key, session }, currentUid, on
 }
 
 const Food = ({ store, menuDraft }) => {
+  const { t, isChinese } = useLanguage();
   const initialGlobal = [
     { "type": "外卖", "price": 0, "typeCategory": "要求添加" },
     { "type": "加酱料", "price": 0, "typeCategory": "要求添加" },
@@ -298,15 +295,7 @@ const Food = ({ store, menuDraft }) => {
   const params = new URLSearchParams(window.location.search);
   const [selectedFoodType, setSelectedFoodType] = useState("");
   const [selectedName, setSelectedName] = useState('');
-  const [selectedCHI, setSelectedCHI] = useState('');
-  const handleNameChange = (event) => {
-    setSelectedName(event.target.value);
-  };
-
-  // Function to handle the change in the CHI input
-  const handleCHIChange = (event) => {
-    setSelectedCHI(event.target.value);
-  };
+  const handleNameChange = event => setSelectedName(event.target.value);
   const { user, user_loading } = useUserContext();
 
   const scrollingWrapperRef = useRef(null);
@@ -494,25 +483,7 @@ const Food = ({ store, menuDraft }) => {
   //const timesClicked = new Map();
 
 
-  // for translations sake
-  const [translationsMode_, settranslationsMode_] = useState("en");
 
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-    settranslationsMode_(sessionStorage.getItem("translationsMode"))
-
-    return (text) => {
-      if (trans != null && translationsMode != null) {
-        if (trans[text] != null && trans[text][translationsMode] != null) {
-          return trans[text][translationsMode];
-        }
-      }
-
-      return text;
-    };
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
   //const foodTypes = ['burger', 'pizza', 'salad', 'chicken'];
   //      <b style={{fontSize:"20px",color: 'red'}}>ATTENTION: YOU ARE IN ADMIN MODE!</b>
   const [foodTypes, setFoodTypes] = useState(() => [...new Set(arr.map(item => item.category))]);
@@ -856,7 +827,7 @@ const Food = ({ store, menuDraft }) => {
           className="mb-2 btn d-inline-flex btn-sm btn-neutral">
 
           <span>
-            <i class="fa fa-refresh"></i> Refresh Data</span>
+            <i class="fa fa-refresh"></i> {t("Refresh Data")}</span>
         </div>
         <button type="button" disabled={!ready} onClick={updateKey} className="mb-2 btn d-inline-flex btn-sm btn-primary">
           <span className="pe-2">
@@ -864,13 +835,13 @@ const Food = ({ store, menuDraft }) => {
           </span>
           <span
           >
-            {"Save Changes"}
+            {t("Save Changes")}
           </span>
         </button>
       </div>
       {!ready && <div role="status">{loadState === 'error'
-        ? 'Menu unavailable. Please retry with Refresh Data.'
-        : 'Loading menu…'}</div>}
+        ? t("Menu unavailable. Please retry with Refresh Data.")
+        : t("Loading menu…")}</div>}
       <div inert={ready ? undefined : ""}>
       <div className="mr-1 flex justify-between mt-1">
 
@@ -881,7 +852,7 @@ const Food = ({ store, menuDraft }) => {
           </span>
           <span
           >
-            {"Rename Category"}
+            {t("Rename Category")}
           </span>
         </div>
 
@@ -904,7 +875,7 @@ const Food = ({ store, menuDraft }) => {
             <i class="bi bi-gear-wide-connected"></i>
           </span>
           <span>
-            Add Global Changes
+            {t("Add Global Changes")}
           </span>
         </div>
       </div>
@@ -925,7 +896,7 @@ const Food = ({ store, menuDraft }) => {
               </div>
                {/* Assign the ref to the scrollable container and add styles */}
                <div className="px-4 py-2 bg-yellow-100 text-sm text-gray-700 rounded mb-2">
-                 <i className="fas fa-info-circle mr-1"></i> Press Shift key to modify prices in bulk
+                 <i className="fas fa-info-circle mr-1"></i> {t("Press Shift key to modify prices in bulk")}
                </div>
 
               <div ref={modalScrollContainerRef} className="p-4 overflow-y-auto" style={{ maxHeight: '70vh' }} onMouseMove={handleContainerMouseMove}>
@@ -934,22 +905,22 @@ const Food = ({ store, menuDraft }) => {
                   onClick={addNewItem}
                   className="mb-4 mr-2 bg-green-500 hover:bg-green-700 text-white font-bold py-2 px-4 rounded"
                 >
-                  Add New Item
+                  {t("Add New Item")}
                 </button>
                 <button
                   onClick={saveGlobalChanges}
                   className="mb-4 bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
                 >
-                  Global Save
+                  {t("Global Save")}
                 </button>
                 <div className="overflow-x-auto relative">
                   <table className="w-full text-sm text-left text-gray-500 dark:text-gray-400">
                     <thead className="text-xs text-gray-700 uppercase bg-gray-50 dark:bg-gray-700 dark:text-gray-400">
                       <tr>
-                        <th scope="col" className="py-3 px-6">Type</th>
-                        <th scope="col" className="py-3 px-6">Price</th>
-                        <th scope="col" className="py-3 px-6">Type Category</th>
-                        <th scope="col" className="py-3 px-6">Delete</th>
+                        <th scope="col" className="py-3 px-6">{t("Type")}</th>
+                        <th scope="col" className="py-3 px-6">{t("Price")}</th>
+                        <th scope="col" className="py-3 px-6">{t("Type Category")}</th>
+                        <th scope="col" className="py-3 px-6">{t("Delete")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1019,27 +990,15 @@ const Food = ({ store, menuDraft }) => {
               <span className='input-group-text pe-2 rounded-start-pill'>
                 <i className='bi bi-search'></i>
               </span>
-              {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
-                <input
+                            <input
                   translate="no"
-                  class="form-control text-base shadow-none rounded-end-pill" placeholder="Search for items..."
-                  type="text"
-                  value={selectedCHI}
-                  onChange={handleCHIChange}
-                  style={{ fontSize: '16px' }}
-
-                />
-                :
-                <input
-                  translate="no"
-                  class="form-control text-base shadow-none rounded-end-pill" placeholder="Search for items..."
+                  class="form-control text-base shadow-none rounded-end-pill" placeholder={t("Search for items...")}
                   type="text"
                   value={selectedName}
                   onChange={handleNameChange}
                   style={{ fontSize: '16px' }}
 
                 />
-              }
 
 
               {/* <input  translate="no"  class="form-control text-sm shadow-none rounded-end-pill" placeholder="Search for items..." onChange={handleSearchChange}>
@@ -1072,8 +1031,8 @@ const Food = ({ store, menuDraft }) => {
                       style={{ display: 'inline-flex', textUnderlineOffset: '0.5em' }}
                     >
                       <div>
-                        {foodType && foodType.length > 1
-                          ? t(foodType.charAt(0).toUpperCase() + foodType.slice(1))
+                        {foodType && foodType.length > 0
+                          ? foodType.charAt(0).toUpperCase() + foodType.slice(1)
                           : ''}
                       </div>
                     </button>
@@ -1131,8 +1090,8 @@ const Food = ({ store, menuDraft }) => {
                     style={{ display: 'inline-block', textUnderlineOffset: '0.5em' }}
                   >
                     <div>
-                      {foodType && foodType.length > 1
-                        ? t(foodType.charAt(0).toUpperCase() + foodType.slice(1))
+                      {foodType && foodType.length > 0
+                        ? foodType.charAt(0).toUpperCase() + foodType.slice(1)
                         : ''}
                     </div>
                   </button>
@@ -1154,11 +1113,11 @@ const Food = ({ store, menuDraft }) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <i className="bi bi-info-circle-fill text-blue-600" style={{ fontSize: '1.2rem', flexShrink: 0 }}></i>
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
-              <strong style={{ marginRight: '6px' }}>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? 
+              <strong style={{ marginRight: '6px' }}>{isChinese ?
                 "开台功能提示：" : 
                 "Table Start Feature:"
               }</strong>
-              <span>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? 
+              <span>{isChinese ?
                 "请确保创建一个中文名称包含\"开台\"的商品（例如：\"开台xx\"、\"xx开台\" 等），价格设为 0。该商品将用于开台计时功能。" : 
                 "Please ensure you create an item with Chinese name (CHI field) containing '开台' (e.g., '开台xx', 'xx开台'), set price to 0. This item is required for the table timing feature."
               }</span>
@@ -1280,7 +1239,7 @@ const Food = ({ store, menuDraft }) => {
                           className='text-md font-semibold'
                           style={{ width: "50%" }}
                           type="text" name="category"
-                          placeholder={selectedFoodType === "" ? "Temporary Use" : selectedFoodType}
+                          placeholder={selectedFoodType === "" ? t("Temporary Use") : selectedFoodType}
                           value={selectedFoodType === "" ? newItem.category : selectedFoodType}
                           onChange={handleInputChange}
                           translate="no" />
@@ -1311,31 +1270,31 @@ const Food = ({ store, menuDraft }) => {
                     <div>
                       <p className="mb-1">
                         <span className='text-black'>
-                          {" Options:"}
+                           {t("Options:")}
                         </span>
                       </p>
                       {expandOptions ? <div><div className='d-block text-md font-semibold'>
                         <button onClick={() => setShowAdjustion(!showAdjustion)}
                           className="btn d-inline-flex d-inline-flex btn-sm btn-light">
-                          Edit Dish Revision Category
+                          {t("Edit Dish Revision Category")}
                         </button>
                         {
                           showAdjustion ? (
                             <>
                               <div className='flex'>
                                 <span className='text-black'>
-                                  Dish Revise Category:&nbsp;
+                                  {t("Dish Revise Category:")}&nbsp;
                                 </span>
                                 <input
                                   className='text-md font-semibold'
                                   style={{ width: "50%" }}
                                   value={currentAttribute}
                                   onChange={(e) => setCurrentAttribute(e.target.value)}
-                                  placeholder="Size"
+                                  placeholder={t("Size")}
                                   translate="no"
                                 />
                               </div>
-                              <small className='text-blue-500'>default: 'Option' (E.g.: Portion Size)</small>
+                              <small className='text-blue-500'>{t("default: 'Option' (E.g.: Portion Size)")}</small>
                             </>
                           ) : null
                         }
@@ -1345,7 +1304,7 @@ const Food = ({ store, menuDraft }) => {
                         <div className='flex'>
 
                           <span className='text-black'>
-                            Dish Revise Details:&nbsp;
+                            {t("Dish Revise Details:")}&nbsp;
                           </span>
 
                           <input
@@ -1353,11 +1312,11 @@ const Food = ({ store, menuDraft }) => {
                             style={{ width: "50%" }}
                             value={currentVariation.type}
                             onChange={(e) => setCurrentVariation({ ...currentVariation, type: e.target.value })}
-                            placeholder=" Big"
+                            placeholder={t(" Big")}
                             translate="no"
                           />
                         </div>
-                        <small className='text-blue-500'>E.g.: Big</small>
+                        <small className='text-blue-500'>{t("E.g.: Big")}</small>
                         <div className='flex'>
 
                           <span className='text-black'>
@@ -1394,7 +1353,7 @@ const Food = ({ store, menuDraft }) => {
                           className="mr-1 btn d-inline-flex d-inline-flex btn-sm btn-warning"
                         >
                           <span>
-                            {!expandOptions ? "Adjust Dish Revision Option" : "Confirm"}
+                            {!expandOptions ? t("Adjust Dish Revision Option") : t("Confirm")}
                           </span>
                         </a>
                       </div>
@@ -1415,7 +1374,7 @@ const Food = ({ store, menuDraft }) => {
                                 translate="no"
                               />
                             </div>
-                            {" Multi-Select"} { }
+                             {t("Multi-Select")} { }
                           </p>
 
                           <div className='flex flex-wrap'>
@@ -1444,7 +1403,7 @@ const Food = ({ store, menuDraft }) => {
                       <p className="mb-1">
                         <span className='text-black'>
 
-                          Time Range Availability:
+                          {t("Time Range Availability:")}
                         </span>
 
                       </p>
@@ -1479,7 +1438,7 @@ const Food = ({ store, menuDraft }) => {
                     className="btn d-inline-flex d-inline-flex btn-sm btn-light">
 
                     <span>
-                      {expandDetails ? "Hide Details" : "Edit Details"}
+                      {expandDetails ? t("Hide Details") : t("Edit Details")}
                     </span>
                   </a>
                   <div>
@@ -1506,15 +1465,7 @@ const Food = ({ store, menuDraft }) => {
                 // Filter by selected food category
                 .filter(food => selectedFoodType === "" || food.category === selectedFoodType)
                 // Filter by name, if provided
-                .filter(food => selectedName === "" || food.name.toLowerCase().includes(selectedName.toLowerCase()))
-                // Filter by CHI, if provided
-                .filter(food => {
-                  if (selectedCHI === "") {
-                    return true;
-                  }
-                  const pinyinCHI = convertToPinyin(food.CHI).toLowerCase();
-                  return food.CHI.includes(selectedCHI) || pinyinCHI.includes(selectedCHI.toLowerCase());
-                })
+                .filter(food => matchesFood(food, selectedName))
                 .filter(item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称"))
                 ?.map((item, index) => (
 
@@ -1542,6 +1493,7 @@ const Food = ({ store, menuDraft }) => {
 
 
 const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id, translateToEnglish, translateToChinese, foodTypes, fullItems }) => {
+  const { t } = useLanguage();
   const [showAdjustion, setShowAdjustion] = useState(false);
 
   const {
@@ -1713,21 +1665,6 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
   };
 
   // for translations sake
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-
-    return (text) => {
-      if (trans != null && translationsMode != null) {
-        if (trans[text] != null && trans[text][translationsMode] != null) {
-          return trans[text][translationsMode];
-        }
-      }
-
-      return text;
-    };
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
   const [isCategoryModalOpen, setCategoryModalOpen] = useState(false);
 
   return (
@@ -1755,8 +1692,8 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                     style={{ display: 'inline-flex', textUnderlineOffset: '0.5em' }}
                   >
                     <div>
-                      {foodType && foodType.length > 1
-                        ? t(foodType.charAt(0).toUpperCase() + foodType.slice(1))
+                      {foodType && foodType.length > 0
+                        ? foodType.charAt(0).toUpperCase() + foodType.slice(1)
                         : ''}
                     </div>
                   </button>
@@ -2026,7 +1963,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                 {/* {fullItems.filter(item => item.isValid === true).length}
                 {String(item.isValid)} */}
                 <span className="font-size: 16px; font-weight: bold">
-                  Currently Unavailable
+                  {t("Currently Unavailable")}
                 </span>
               </div>
 
@@ -2057,10 +1994,10 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                   {fullItems.filter(item => item.isFeatured === true).length}
                   {String(item.isFeatured)}
                 </span> */}
-                    <span className="font-size: 16px; font-weight: bold">Strongly recommend
+                    <span className="font-size: 16px; font-weight: bold">{t("Strongly recommend")}
                     </span>
                     <div>
-                      <span className="font-size: 14px">You can add up to 10 strongly recommended food items with images.</span>
+                      <span className="font-size: 14px">{t("You can add up to 10 strongly recommended food items with images.")}</span>
                     </div>
 
                     {/* <p>{fullItems.filter(item => item.isFeatured === true).length}</p> */}
@@ -2090,10 +2027,10 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                 {fullItems.filter(item => item.isFeatured === true).length}
                 {String(item.isFeatured)}
               </span> */}
-                    <span className="font-size: 16px; font-weight: bold">Strongly recommend
+                    <span className="font-size: 16px; font-weight: bold">{t("Strongly recommend")}
                     </span>
                     <div>
-                      <span className="font-size: 14px">You can add up to 10 strongly recommended food items with images.</span>
+                      <span className="font-size: 14px">{t("You can add up to 10 strongly recommended food items with images.")}</span>
                     </div>
 
                     {/* <p>{fullItems.filter(item => item.isFeatured === true).length}</p> */}
@@ -2112,13 +2049,13 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
             <div>
               <p className="mb-1">
                 <span className='text-black'>
-                  {" Options:"}
+                   {t("Options:")}
                 </span>
               </p>
               {expandOptions ? <div><div className='d-block text-md font-semibold'>
                 <button onClick={() => setShowAdjustion(!showAdjustion)}
                   className="btn d-inline-flex d-inline-flex btn-sm btn-light">
-                  Edit Dish Revision Category
+                  {t("Edit Dish Revision Category")}
                 </button>
                 {
                   showAdjustion ? (
@@ -2126,7 +2063,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                       <div className='flex'>
 
                         <span className='text-black'>
-                          Dish Revise Category:&nbsp;
+                          {t("Dish Revise Category:")}&nbsp;
 
                         </span>
                         <input
@@ -2134,11 +2071,11 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                           style={{ width: "50%" }}
                           value={currentAttribute}
                           onChange={(e) => setCurrentAttribute(e.target.value)}
-                          placeholder="Size"
+                          placeholder={t("Size")}
                           translate="no"
                         />
                       </div>
-                      <small className='text-blue-500'>default: 'Option'(E.g.: Portion Size)</small>
+                      <small className='text-blue-500'>{t("default: 'Option'(E.g.: Portion Size)")}</small>
                     </div>
                   ) : null
                 }
@@ -2147,7 +2084,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                 <div className='flex'>
 
                   <span className='text-black'>
-                    Dish Revise Details:&nbsp;
+                    {t("Dish Revise Details:")}&nbsp;
 
                   </span>
 
@@ -2156,11 +2093,11 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                     style={{ width: "50%" }}
                     value={currentVariation.type}
                     onChange={(e) => setCurrentVariation({ ...currentVariation, type: e.target.value })}
-                    placeholder="BG"
+                    placeholder={t("BG")}
                     translate="no"
                   />
                 </div>
-                <small className='text-blue-500'>E.g.: Big</small>
+                <small className='text-blue-500'>{t("E.g.: Big")}</small>
 
                 <div className='flex'>
 
@@ -2197,7 +2134,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                   className="mr-1 btn d-inline-flex d-inline-flex btn-sm btn-warning"
                 >
                   <span>
-                    {!expandOptions ? "Adjust Dish Revision Option" : "Confirm"}
+                    {!expandOptions ? t("Adjust Dish Revision Option") : t("Confirm")}
                   </span>
                 </a>
               </div>
@@ -2219,7 +2156,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
                         translate="no"
                       />
                     </div>
-                    {" Multi-Select"} { }
+                     {t("Multi-Select")} { }
                   </p>
 
                   <div className='flex flex-wrap'>
@@ -2248,7 +2185,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
               <p className="mb-1">
                 <span className='text-black'>
 
-                  Time Range Availability:
+                  {t("Time Range Availability:")}
                 </span>
 
               </p>
@@ -2283,7 +2220,7 @@ const Item = ({ selectedFoodType, item, updateItem, deleteFood_array, saveId, id
             className="btn d-inline-flex d-inline-flex btn-sm btn-light">
 
             <span>
-              {expandDetails ? "Hide Details" : "Edit Details"}
+              {expandDetails ? t("Hide Details") : t("Edit Details")}
             </span>
           </a>
 

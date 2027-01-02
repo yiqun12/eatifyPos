@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect, useRef } from 'react';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
@@ -70,7 +71,7 @@ const translations = {
 
 export default function SignUp() {
   // 翻译和语言状态
-  const [language, setLanguage] = useState('en');
+  const { language, preference, setLanguage } = useLanguage();
   const t = translations[language];
   const handleLanguageChange = (e, newLang) => {
     if (newLang) setLanguage(newLang);
@@ -142,13 +143,14 @@ export default function SignUp() {
 
               {/* 语言切换按钮 */}
               <ToggleButtonGroup
-                value={language}
+                value={preference}
                 exclusive
                 onChange={handleLanguageChange}
                 size="small"
                 sx={{ mb: 2 }}
                 aria-label={t.langLabel}
               >
+                <ToggleButton value="auto">{language === "zh" ? "自动" : "Auto"}</ToggleButton>
                 <ToggleButton value="en">EN</ToggleButton>
                 <ToggleButton value="zh">中文</ToggleButton>
               </ToggleButtonGroup>

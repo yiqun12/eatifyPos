@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import { paymentAllowed } from "../paymentGuard";
 import { orderFields } from "../serviceOrders";
 import { cashWarning } from "../checkoutGuard";
@@ -30,6 +31,7 @@ import KeypadModal from '../components/KeypadModal'; // Import KeypadModal compo
 
 
 function Item({ item, updateItems, whole_item_groups, numberOfGroups }) {
+  const { isChinese } = useLanguage();
 
   // 清理商品数据中的开台时间信息用于显示
   const cleanItemForDisplay = (item) => {
@@ -48,8 +50,7 @@ function Item({ item, updateItems, whole_item_groups, numberOfGroups }) {
                     const hours = date.getHours().toString().padStart(2, '0');
                     const minutes = date.getMinutes().toString().padStart(2, '0');
                     const formattedTime = `${hours}:${minutes}`;
-                    const lang = localStorage.getItem("Google-language");
-                    if (lang?.includes("Chinese") || lang?.includes("中")) {
+                    if (isChinese) {
                         return `开台时间: ${formattedTime}`;
                     } else {
                         return `Start Time: ${formattedTime}`;
@@ -112,7 +113,7 @@ function Item({ item, updateItems, whole_item_groups, numberOfGroups }) {
       {/* <p className="font-bold text-2xl">{item.name}</p> */}
       <span className="notranslate">
 
-        {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? (displayItem?.CHI) : (displayItem?.name)}&nbsp;x&nbsp;
+        {(isChinese && displayItem?.CHI) || displayItem?.name || displayItem?.CHI}&nbsp;x&nbsp;
         <b>{
           Math.round((Math.round(displayItem.quantity) / Math.round(numberOfGroups)) * 100) / 100
         }</b>
@@ -155,17 +156,18 @@ function SortableItem(props) {
 
 // Popup component
 function ConfirmationPopup({ onConfirm, onCancel }) {
+  const { t } = useLanguage();
   return (
     <div className="popup">
-      <p>Are you sure you want to delete?</p>
-      <button onClick={onConfirm}>Confirm</button>
-      <button onClick={onCancel}>Cancel</button>
+      <p>{t("Are you sure you want to delete?")}</p>
+      <button onClick={onConfirm}>{t("Confirm")}</button>
+      <button onClick={onCancel}>{t("Cancel")}</button>
     </div>
   );
 }
 
 // 添加cleanProductData函数
-const cleanProductData = (products) => {
+const cleanProductData = (products, isChinese) => {
   return products.map(product => {
     const cleanedProduct = { ...product };
     
@@ -182,8 +184,7 @@ const cleanProductData = (products) => {
                     const hours = date.getHours().toString().padStart(2, '0');
                     const minutes = date.getMinutes().toString().padStart(2, '0');
                     const formattedTime = `${hours}:${minutes}`;
-                    const lang = localStorage.getItem("Google-language");
-                    if (lang?.includes("Chinese") || lang?.includes("中")) {
+                    if (isChinese) {
                         return `开台时间: ${formattedTime}`;
                     } else {
                         return `Start Time: ${formattedTime}`;
@@ -204,6 +205,7 @@ const cleanProductData = (products) => {
 };
 
 function Container(props) {
+  const { t, isChinese } = useLanguage();
   const [products, setProducts] = useState([]);
   const { isPaidArray, setIsPaidArray } = props;
 
@@ -465,7 +467,7 @@ function Container(props) {
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "CustomerReceipt"), {
         ...orderFields(store + "-" + selectedTable),
         date: date,
-        data: cleanProductData(checkout(containerId)),
+        data: cleanProductData(checkout(containerId), isChinese),
         selectedTable: selectedTable,
         discount: discount === "" ? 0 : discount,
         service_fee: tips === "" ? 0 : tips,
@@ -484,7 +486,7 @@ function Container(props) {
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "MerchantReceipt"), {
         ...orderFields(store + "-" + selectedTable),
         date: date,
-        data: cleanProductData(checkout(containerId)),
+        data: cleanProductData(checkout(containerId), isChinese),
         selectedTable: selectedTable,
         discount: discount === "" ? 0 : discount,
         service_fee: tips === "" ? 0 : tips,
@@ -503,7 +505,7 @@ function Container(props) {
       const rawData = readCart(store + "-" + selectedTable) !== null ? JSON.parse(readCart(store + "-" + selectedTable)) : [];
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "OpenCashDraw"), {
         date: date,
-        data: cleanProductData(rawData),
+        data: cleanProductData(rawData, isChinese),
         selectedTable: selectedTable
       });
       console.log("Document written with ID: ", docRef.id);
@@ -569,7 +571,7 @@ function Container(props) {
         payment_method_types: ["Paid_by_Cash"],
         powerBy: "Paid by Cash",
         processing: null,
-        receiptData: JSON.stringify(cleanProductData(checkout(containerId))),
+        receiptData: JSON.stringify(cleanProductData(checkout(containerId), isChinese)),
         receipt_email: null,
         review: null,
         setup_future_usage: null,
@@ -650,7 +652,7 @@ function Container(props) {
     return translation ? translation.output : "Translation not found";
   }
   function fanyi(input) {
-    return localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(input) : input
+    return isChinese ? translate(input) : input
   }
 
 
@@ -844,11 +846,11 @@ function Container(props) {
                       className="modal-body"
                       style={{ overflowX: 'auto', maxWidth: '100%', paddingBottom: "0.5rem" }}
                     >
-                      If this is deleted, all the items here will be placed in group 0
+                      {t("If this is deleted, all the items here will be placed in group 0")}
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <button type="button" class="btn btn-secondary" onClick={closePopup} style={{ margin: "5px" }}>Cancel</button>
-                      <button type="button" class="btn btn-primary" onClickCapture={confirmDelete} style={{ margin: "5px" }}>Confirm</button>
+                      <button type="button" class="btn btn-secondary" onClick={closePopup} style={{ margin: "5px" }}>{t("Cancel")}</button>
+                      <button type="button" class="btn btn-primary" onClickCapture={confirmDelete} style={{ margin: "5px" }}>{t("Confirm")}</button>
                     </div>
                   </div>
                 </div>
@@ -879,10 +881,10 @@ function Container(props) {
                       className="modal-body"
                       style={{ overflowX: 'auto', maxWidth: '100%', paddingBottom: "0.5rem" }}
                     >
-                      Group0 cannot be deleted
+                      {t("Group0 cannot be deleted")}
                     </div>
                     <div style={{ display: "flex", justifyContent: "center" }}>
-                      <button type="button" class="btn btn-primary" onClickCapture={closeGroup0DeleteModal} style={{ margin: "5px" }}>Confirm</button>
+                      <button type="button" class="btn btn-primary" onClickCapture={closeGroup0DeleteModal} style={{ margin: "5px" }}>{t("Confirm")}</button>
                     </div>
                   </div>
                 </div>
@@ -925,13 +927,13 @@ function Container(props) {
               className="mt-3 btn btn-sm btn-success mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
-              <span>{"Add Service Fee"}</span>
+              <span>{t("Add Service Fee")}</span>
             </a>
             {isTipsModalOpen && (
               <KeypadModal
                 isOpen={isTipsModalOpen}
                 onClose={() => setTipsModalOpen(false)}
-                title="Add Service Fee"
+                title={t("Add Service Fee")}
                 numberPadValue={tips}
                 onNumberPadChange={(newValue) => {
                   setTips(newValue);
@@ -986,7 +988,7 @@ function Container(props) {
                     <input
                       type="text"
                       inputMode="decimal"
-                      placeholder="Enter percent"
+                      placeholder={t("Enter percent")}
                       value={customPercentage}
                       onChange={handleCustomPercentageChange}
                       className="px-4 py-2 ml-2 form-control tips-no-spinners"
@@ -996,7 +998,7 @@ function Container(props) {
                   <input
                     type="text"
                     inputMode="decimal"
-                    placeholder="Enter service fee by amount"
+                    placeholder={t("Enter service fee by amount")}
                     value={tips}
                     className="form-control tips-no-spinners"
                     onChange={(e) => {
@@ -1014,10 +1016,10 @@ function Container(props) {
 
                   <div className="mt-4 text-right">
                     <button type="button" className="btn btn-secondary mr-2" onClick={() => handleCancelTip()}>
-                      <FontAwesomeIcon icon={faTimes} className="mr-1" /> Cancel Add
+                      <FontAwesomeIcon icon={faTimes} className="mr-1" /> {t("Cancel Add")}
                     </button>
                     <button type="button" className="btn btn-danger" onClick={() => setTipsModalOpen(false)}>
-                      Add Service Fee
+                      {t("Add Service Fee")}
                     </button>
                   </div>
                 </div>
@@ -1028,14 +1030,14 @@ function Container(props) {
               className="mt-3 btn btn-sm btn-danger mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
-              <span>{"Add Discount"}</span>
+              <span>{t("Add Discount")}</span>
             </a>
 
             {isDiscountModalOpen && (
               <KeypadModal
                 isOpen={isDiscountModalOpen}
                 onClose={() => setDiscountModalOpen(false)}
-                title="Add Discount"
+                title={t("Add Discount")}
                 numberPadValue={discount}
                 onNumberPadChange={(newValue) => applyDiscount(newValue)}
                 onNumberPadConfirm={(confirmedValue) => {
@@ -1086,7 +1088,7 @@ function Container(props) {
                     <input
                       type="text"
                       inputMode="decimal"
-                      placeholder="Enter percent"
+                      placeholder={t("Enter percent")}
                       value={customDiscountPercentage}
                       onChange={handleCustomDiscountPercentageChange}
                       className="px-4 py-2 ml-2 form-control discounts-no-spinners"
@@ -1097,7 +1099,7 @@ function Container(props) {
                   <input
                     type="text"
                     inputMode="decimal"
-                    placeholder="Enter discount by amount"
+                    placeholder={t("Enter discount by amount")}
                     value={discount}
                     className="form-control discounts-no-spinners"
                     onChange={(e) => {
@@ -1115,10 +1117,10 @@ function Container(props) {
 
                   <div className="mt-4 text-right">
                     <button type="button" className="btn btn-secondary mr-2" onClick={handleCancelDiscount}>
-                      <FontAwesomeIcon icon={faTimes} className="mr-1" /> Cancel Add
+                      <FontAwesomeIcon icon={faTimes} className="mr-1" /> {t("Cancel Add")}
                     </button>
                     <button type="button" className="btn btn-danger" onClick={() => setDiscountModalOpen(false)}>
-                      Add Discount
+                      {t("Add Discount")}
                     </button>
                   </div>
                 </div>
@@ -1129,7 +1131,7 @@ function Container(props) {
               className="mt-3 btn btn-sm btn-secondary mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
-              <span>{"Print Receipt"}</span>
+              <span>{t("Print Receipt")}</span>
             </a>
 
             <a
@@ -1137,14 +1139,14 @@ function Container(props) {
               className="mt-3 btn btn-sm btn-primary mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
-              <span>{"Card Pay"}</span>
+              <span>{t("Card Pay")}</span>
             </a>
             {isMyModalVisible && (
               <div id="addTipsModal" className="modal fade show" role="dialog" style={{ display: 'block', backgroundColor: 'rgba(0, 0, 0, 0.5)' }}>
                 <div className="modal-dialog" role="document">
                   <div className="modal-content">
                     <div className="modal-header">
-                      <h5 className="modal-title">Select your POS Machine:</h5>
+                      <h5 className="modal-title">{t("Select your POS Machine:")}</h5>
                       <button style={uniqueModalStyles.closeBtnStyle}
                         onClick={() => { setMyModalVisible(false); setReceived(false) }}>
                         &times;
@@ -1152,7 +1154,7 @@ function Container(props) {
                     </div>
                     <div className="modal-body pt-0">
                       <PaymentSplit expectedCart={props.expectedCart}
-                        subtotal={subtotal} setDiscount={setDiscount} setTips={setTips} setExtra={setExtra} setInputValue={setInputValue} setProducts={setProducts} setIsPaymentClick={setIsPaymentClick} isPaymentClick={isPaymentClick} received={received} setReceived={setReceived} selectedTable={selectedTable} storeID={store} chargeAmount={finalPrice} discount={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount)} service_fee={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips)} connected_stripe_account_id={acct} checkout_JSON={cleanProductData(checkout(containerId))} totalPrice={Math.round(subtotal * 100)}
+                        subtotal={subtotal} setDiscount={setDiscount} setTips={setTips} setExtra={setExtra} setInputValue={setInputValue} setProducts={setProducts} setIsPaymentClick={setIsPaymentClick} isPaymentClick={isPaymentClick} received={received} setReceived={setReceived} selectedTable={selectedTable} storeID={store} chargeAmount={finalPrice} discount={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount)} service_fee={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips)} connected_stripe_account_id={acct} checkout_JSON={cleanProductData(checkout(containerId), isChinese)} totalPrice={Math.round(subtotal * 100)}
                         isPaidArray={isPaidArray}
                         setIsPaidArray={setIsPaidArray}
                         containerId={containerId}
@@ -1172,7 +1174,7 @@ function Container(props) {
               }}
               className="mt-3 btn btn-sm btn-info mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}>
-              <span>{"Cash Pay"}</span>
+              <span>{t("Cash Pay")}</span>
             </a>
             {isUniqueModalOpen && (
               <KeypadModal
@@ -1189,7 +1191,7 @@ function Container(props) {
                     className="mt-3 btn btn-md btn-info"
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
                   >
-                    <span>Open Cash Drawer</span>
+                    <span>{t("Open Cash Drawer")}</span>
                   </a>
                 }
                 showCloseButton={true}
@@ -1202,9 +1204,9 @@ function Container(props) {
               >
                 <div>
                   <div role="status" className="text-warning-emphasis">
-                    {cashWarning(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), orderFields(store + "-" + selectedTable).posOrder)}
+                    {t(cashWarning(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), orderFields(store + "-" + selectedTable).posOrder))}
                   </div>
-                  <p className="mb-2">Enter the Cash Received</p>
+                  <p className="mb-2">{t("Enter the Cash Received")}</p>
                   <input
                     type="text"
                     value={inputValue}
@@ -1223,7 +1225,7 @@ function Container(props) {
                     style={uniqueModalStyles.buttonStyle}
                     className="mb-4 bg-gray-500 text-white px-4 py-2 rounded-md w-full"
                   >
-                    Calculate Give Back Cash
+                    {t("Calculate Give Back Cash")}
                   </button>
                   {errorMessage && (
                     <div className="text-red-500 font-semibold mt-2">
@@ -1231,14 +1233,14 @@ function Container(props) {
                     </div>
                   )}
                   {(extra !== null && extra !== 0) && (
-                    <p className="">Gratuity: <span className='notranslate'>${Math.round((extra) * 100) / 100} </span></p>
+                    <p className="">{t("Gratuity:")} <span className='notranslate'>${Math.round((extra) * 100) / 100} </span></p>
                   )}
-                  <p className="mt-1">Final Payment: <span className='notranslate'>${finalPrice}</span> </p>
+                  <p className="mt-1">{t("Final Payment:")} <span className='notranslate'>${finalPrice}</span> </p>
 
                   {result !== null && (
                     <div>
                       <p className="mt-1 mb-4 ">
-                        Give Back Cash:
+                        {t("Give Back Cash:")}
                         <span className='notranslate'>${Math.round((result - finalPrice) * 100) / 100}</span>
                       </p>
                       <button
@@ -1280,7 +1282,7 @@ function Container(props) {
                   </button>
 
                   <div className="mt-4">
-                    <p className="mb-4">Gratuity:</p>
+                    <p className="mb-4">{t("Gratuity:")}</p>
                     <div className="flex justify-between mb-4">
                       <button onClick={() => { calculateExtra(15); setCustomAmountVisible(false) }} className="bg-purple-500 text-white px-4 py-2 rounded-md w-full mr-2">
                         15%
@@ -1292,13 +1294,13 @@ function Container(props) {
                         20%
                       </button>
                       <button onClick={toggleCustomAmountVisibility} className="bg-orange-500 text-white px-4 py-2 rounded-md w-full ml-2">
-                        Other
+                        {t("Other")}
                       </button>
                     </div>
 
                     {isCustomAmountVisible && (
                       <div>
-                        <p className="mb-2">Custom Gratuity:</p>
+                        <p className="mb-2">{t("Custom Gratuity:")}</p>
                         <div className="flex">
                           <input
                             type="text"
@@ -1331,7 +1333,7 @@ function Container(props) {
                             onClick={() => calculateCustomAmount(customAmount)}
                             className="bg-orange-500 text-white p-2 rounded-md w-1/3"
                           >
-                            Add
+                            {t("Add")}
                           </button>
                         </div>
                       </div>
@@ -1340,18 +1342,18 @@ function Container(props) {
                 </div>
               </KeypadModal>
             )}
-            <div className={`text-right`}>Subtotal: <span className='notranslate'>${round2digtNum(subtotal).toFixed(2)}</span> </div>
+            <div className={`text-right`}>{t("Subtotal:")} <span className='notranslate'>${round2digtNum(subtotal).toFixed(2)}</span> </div>
             {discount && (
-              <div className={`text-right`}>Discount: <span className='notranslate'>-${round2digtNum(discount)} </span></div>
+              <div className={`text-right`}>{t("Discount:")} <span className='notranslate'>-${round2digtNum(discount)} </span></div>
             )}
             {tips && (
-              <div className={`text-right`}>Service Fee: <span className='notranslate'>${round2digtNum(tips)}</span> </div>
+              <div className={`text-right`}>{t("Service Fee:")} <span className='notranslate'>${round2digtNum(tips)}</span> </div>
             )}
             {(extra !== null && extra !== 0) && (
-              <div className={`text-right`}>Gratuity: <span className='notranslate'>{round2digtNum(extra)} </span></div>
+              <div className={`text-right`}>{t("Gratuity:")} <span className='notranslate'>{round2digtNum(extra)} </span></div>
             )}
-            <div className={`text-right `}>Tax ({(Number(TaxRate))}%): <span className='notranslate'>${round2digtNum(subtotal * (Number(TaxRate) / 100))}</span>  </div>
-            <div className={`text-right `}>Total Price: <span className='notranslate'>${round2digtNum(finalPrice)}</span>  </div>
+            <div className={`text-right `}>{t("Tax (")}{(Number(TaxRate))}%): <span className='notranslate'>${round2digtNum(subtotal * (Number(TaxRate) / 100))}</span>  </div>
+            <div className={`text-right `}>{t("Total Price:")} <span className='notranslate'>${round2digtNum(finalPrice)}</span>  </div>
 
           </div>
         </div>

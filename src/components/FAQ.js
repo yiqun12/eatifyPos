@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline';
@@ -30,6 +31,7 @@ const faqs = [
 ];
 
 const FAQ = () => {
+  const { t } = useLanguage();
   const [openIndex, setOpenIndex] = useState(null);
 
   const toggleQuestion = (index) => {
@@ -47,7 +49,7 @@ const FAQ = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5 }}
           >
-            Frequently Asked Questions
+            {t("Frequently Asked Questions")}
           </motion.h2>
           <motion.p 
             className="section-subtitle"
@@ -56,7 +58,7 @@ const FAQ = () => {
             viewport={{ once: true }}
             transition={{ duration: 0.5, delay: 0.2 }}
           >
-            We've collected some questions you might have. If you have other questions, feel free to contact us.
+            {t("We've collected some questions you might have. If you have other questions, feel free to contact us.")}
           </motion.p>
         </div>
 
@@ -76,7 +78,7 @@ const FAQ = () => {
                     onClick={() => toggleQuestion(index)}
                     className="flex justify-between items-center w-full text-left font-medium text-gray-900 focus:outline-none"
                   >
-                    <span>{faq.question}</span>
+                    <span>{t(faq.question)}</span>
                     <span className="ml-6 flex-shrink-0">
                       {openIndex === index ? (
                         <ChevronUpIcon className="h-6 w-6 text-orange-500" />
@@ -96,7 +98,7 @@ const FAQ = () => {
                   transition={{ duration: 0.3 }}
                 >
                   <p className="text-base text-gray-500">
-                    {faq.answer}
+                    {t(faq.answer)}
                   </p>
                 </motion.dd>
               </motion.div>

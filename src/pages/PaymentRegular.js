@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
+import { useLanguage } from '../Language';
 import firebase from 'firebase/compat/app';
 import { collection, doc, getDocFromServer, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase/index';
@@ -18,6 +19,7 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
   setIsPaymentClick, isPaymentClick, received, setReceived, selectedTable, storeID,
   chargeAmount, connected_stripe_account_id, discount, service_fee, totalPrice,
   split = false, subtotal, checkout_JSON, setIsPaidArray, containerId }) {
+  const { t } = useLanguage();
   const { user } = useUserContext();
   const store = useMemo(() => doc(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', storeID), [user.uid, storeID]);
   const key = storeID + '-' + selectedTable;
@@ -193,7 +195,7 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
 
   return (
     <div className="mt-2">
-      {!items.length && <span>Merchant Does Not Have Available Credit Card Swiper</span>}
+      {!items.length && <span>{t('Merchant Does Not Have Available Credit Card Swiper')}</span>}
       {items.map((item, index) => (
         <div key={item.id}>
           <label className="flex">
@@ -201,31 +203,31 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
               style={{ marginRight: '5px' }} value={item.id} translate="no"
               disabled={busy || resetting} checked={selectedId === item.id}
               onChange={() => setSelectedId(item.id)} />
-            POS Machine No.{split ? index + 1 : items.length - index} --- Added in {item.date.split('-').slice(1, 3).join('/')}/{item.date.slice(0, 4)}
+            {t('POS Machine No.')}{split ? index + 1 : items.length - index} {t('--- Added in')} {item.date.split('-').slice(1, 3).join('/')}/{item.date.slice(0, 4)}
           </label>
         </div>
       ))}
       {isPaymentClick && received ? (
         <div className="mt-2 d-flex">
           <img className="mr-2" src={myImage} alt="" width="30" height="30" />
-          We have received the payment.
+          {t('We have received the payment.')}
         </div>
       ) : (
         <>
-          {previousId && !confirmed && <p role="status">{retryWarning}</p>}
+          {previousId && !confirmed && <p role="status">{t(retryWarning)}</p>}
           <div className="mt-2 row margin pad">
             <button id="create-payment-button" className="btn btn-primary"
               disabled={!reader || checking || confirmed || busy || resetting} onClick={event => { if (event.detail < 2) makePayment(); }}>
-              {busy ? 'Processing…' : previousId ? 'Retry Card Payment' : 'Process Payment'}
+              {t(busy ? 'Processing…' : previousId ? 'Retry Card Payment' : 'Process Payment')}
             </button>
           </div>
           <div className="mt-2 row margin pad">
             <button id="cancel-payment-button" className="btn btn-danger"
               disabled={resetting || (busy && !intent) || (!reader && !intent)} onClick={cancelPayment}>
-              Reset POS Machine
+              {t('Reset POS Machine')}
             </button>
           </div>
-          {error && <p role="alert" style={{ color: 'red' }}>{error}</p>}
+          {error && <p role="alert" style={{ color: 'red' }}>{t(error)}</p>}
         </>
       )}
     </div>

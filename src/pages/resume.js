@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 // File: src/App.js
 import React, { useState, useEffect } from 'react';
 import 'tailwindcss/tailwind.css';
@@ -6,6 +7,7 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js`;
 
 const App = () => {
+  const { t } = useLanguage();
   const [formData, setFormData] = useState({
     fullName: '',
     address: '',
@@ -160,7 +162,7 @@ const App = () => {
   return (
     <div className="min-h-screen bg-gray-100 flex flex-col items-center justify-center p-4">
       <div className="bg-white shadow-lg rounded-lg p-6 w-full max-w-4xl">
-        <h1 className="text-2xl font-bold text-center mb-4">Job Application Form</h1>
+        <h1 className="text-2xl font-bold text-center mb-4">{t("Job Application Form")}</h1>
         <CurrentStepComponent
           formData={formData}
           onChange={handleChange}
@@ -169,12 +171,12 @@ const App = () => {
           onOpenModal={openModal}
         />
         <div className="flex justify-between mt-6">
-          {currentStep > 0 && <Button onClick={handleBack}>Back</Button>}
+          {currentStep > 0 && <Button onClick={handleBack}>{t("Back")}</Button>}
           <div className="flex justify-end w-full">
             {currentStep < steps.length - 1 ? (
-              <Button onClick={handleNext}>Next</Button>
+              <Button onClick={handleNext}>{t("Next")}</Button>
             ) : (
-              <Button onClick={() => console.log("Submitting form")}>Submit</Button>
+              <Button onClick={() => console.log("Submitting form")}>{t("Submit")}</Button>
             )}
           </div>
         </div>
@@ -185,7 +187,7 @@ const App = () => {
           onClick={closeModal} // Close modal on background click
         >
           <div className="relative">
-            <img src={modalImage} alt="Large Preview" className="max-w-full max-h-screen rounded shadow-lg" />
+            <img src={modalImage} alt={t("Large Preview")} className="max-w-full max-h-screen rounded shadow-lg" />
             <button
               onClick={closeModal}
               className="absolute top-2 right-2 bg-white text-black rounded-full p-2"
@@ -267,6 +269,11 @@ const WorkAuthorization = ({ formData, onChange }) => (
 
 
 const EmploymentStatus = ({ formData, onChange }) => {
+  const { t, isChinese } = useLanguage();
+  const selectLabels = {
+    getOptionLabel: option => t(option.label),
+    noOptionsMessage: () => t("No options"),
+  };
   const [jobTitleInput, setJobTitleInput] = useState('');
   const [locationInput, setLocationInput] = useState('');
   const [locationType, setLocationType] = useState('Remote'); // Default to Remote
@@ -332,6 +339,11 @@ const EmploymentStatus = ({ formData, onChange }) => {
     { value: 'director', label: 'Director' },
     { value: 'executive', label: 'Executive' },
   ];
+
+  const formatValues = (values, options, separator) => values.map(value => {
+    const option = options.find(item => item.value === value);
+    return isChinese && option ? t(option.label) : value;
+  }).join(separator);
 
   const handleMultiSelectChange = (selectedOptions, fieldName) => {
     onChange({
@@ -404,11 +416,12 @@ const EmploymentStatus = ({ formData, onChange }) => {
         onChange={onChange}
       />
       <div className="mb-4">
-        <label className="block text-gray-700 font-medium mb-2">Desired Employment Status</label>
+        <label className="block text-gray-700 font-medium mb-2">{t("Desired Employment Status")}</label>
         <Select
+          {...selectLabels}
           options={employmentStatusOptions}
           isMulti
-          placeholder="Select Desired Employment Status"
+          placeholder={t("Select Desired Employment Status")}
           onChange={(options) => handleMultiSelectChange(options, 'desiredEmploymentStatus')}
           value={employmentStatusOptions.filter((option) =>
             formData.desiredEmploymentStatus.includes(option.value)
@@ -416,11 +429,12 @@ const EmploymentStatus = ({ formData, onChange }) => {
         />
       </div>
       <div className="mb-4">
-        <h3 className="text-gray-700 font-medium mb-2">Location Preferences</h3>
+        <h3 className="text-gray-700 font-medium mb-2">{t("Location Preferences")}</h3>
         <Select
+          {...selectLabels}
           isMulti
           options={locationOptions}
-          placeholder="Select preferred locations"
+          placeholder={t("Select preferred locations")}
           onChange={handleLocationChange}
           value={locationOptions.filter((option) =>
             formData.locationPreferences.includes(option.value)
@@ -430,11 +444,12 @@ const EmploymentStatus = ({ formData, onChange }) => {
         />
       </div>
       <div className="mb-4">
-        <h3 className="text-gray-700 font-medium mb-2">Work Type Preferences</h3>
+        <h3 className="text-gray-700 font-medium mb-2">{t("Work Type Preferences")}</h3>
         <Select
+          {...selectLabels}
           isMulti
           options={workTypeOptions}
-          placeholder="Select work types"
+          placeholder={t("Select work types")}
           onChange={handleWorkTypeChange}
           value={workTypeOptions.filter((option) =>
             formData.workTypePreferences.includes(option.value)
@@ -444,11 +459,12 @@ const EmploymentStatus = ({ formData, onChange }) => {
         />
       </div>
       <div className="mb-4">
-        <label className="block text-gray-700 font-medium mb-2">Job Level</label>
+        <label className="block text-gray-700 font-medium mb-2">{t("Job Level")}</label>
         <Select
+          {...selectLabels}
           options={jobLevelOptions}
           isMulti
-          placeholder="Select Job Level"
+          placeholder={t("Select Job Level")}
           onChange={(options) => handleMultiSelectChange(options, 'jobLevel')}
           value={jobLevelOptions.filter((option) =>
             formData.jobLevel.includes(option.value)
@@ -456,20 +472,20 @@ const EmploymentStatus = ({ formData, onChange }) => {
         />
       </div>
       <div className="mb-4">
-        <label className="block text-gray-700 font-medium mb-2">Desired Job Titles</label>
+        <label className="block text-gray-700 font-medium mb-2">{t("Desired Job Titles")}</label>
         <div className="flex items-center gap-2">
           <input
             type="text"
             value={jobTitleInput}
             onChange={(e) => setJobTitleInput(e.target.value)}
-            placeholder="Enter a job title"
+            placeholder={t("Enter a job title")}
             className="w-full border border-gray-300 rounded px-3 py-2 focus:ring focus:ring-blue-500"
           />
           <button
             onClick={handleAddJobTitle}
             className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
           >
-            Add
+            {t("Add")}
           </button>
         </div>
         {formData.jobTitles.length > 0 && (
@@ -480,13 +496,13 @@ const EmploymentStatus = ({ formData, onChange }) => {
                 className="flex justify-between items-center bg-gray-100 border rounded px-3 py-2"
               >
                 <span>
-                  {item.levels.join('/')} {item.title} ({item.statuses.join(', ')})
+                  {formatValues(item.levels, jobLevelOptions, '/')} {item.title} ({formatValues(item.statuses, employmentStatusOptions, ', ')})
                 </span>
                 <button
                   onClick={() => handleDeleteJobTitle(item.title)}
                   className="text-red-500 hover:text-red-700"
                 >
-                  Delete
+                  {t("Delete")}
                 </button>
               </li>
             ))}
@@ -498,10 +514,11 @@ const EmploymentStatus = ({ formData, onChange }) => {
   );
 };
 
-const ResumeUpload = ({ formData, previewImages, onFileChange, onOpenModal }) => (
-  <Section title="Upload Resume">
+const ResumeUpload = ({ formData, previewImages, onFileChange, onOpenModal }) => {
+  const { t, isChinese } = useLanguage();
+  return <Section title="Upload Resume">
     <div className="mb-4">
-      <label className="block text-gray-700 font-medium mb-2">Resume</label>
+      <label className="block text-gray-700 font-medium mb-2">{t("Resume")}</label>
       <input
         type="file"
         name="resume"
@@ -511,18 +528,18 @@ const ResumeUpload = ({ formData, previewImages, onFileChange, onOpenModal }) =>
       />
       {formData.resume && (
         <div className="mt-4">
-          <p className="text-gray-700">Uploaded: {formData.resume.name}</p>
+          <p className="text-gray-700">{t("Uploaded:")} {formData.resume.name}</p>
         </div>
       )}
       {previewImages.length > 0 && (
         <div className="mt-4">
-          <h3 className="text-gray-700 font-medium mb-2">Preview:</h3>
+          <h3 className="text-gray-700 font-medium mb-2">{t("Preview:")}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {previewImages.map((src, index) => (
               <img
                 key={index}
                 src={src}
-                alt={`Page ${index + 1}`}
+                alt={isChinese ? `第 ${index + 1} 页` : `Page ${index + 1}`}
                 className="border rounded shadow cursor-pointer"
                 onClick={() => onOpenModal(src)} // Open modal on click
               />
@@ -531,8 +548,8 @@ const ResumeUpload = ({ formData, previewImages, onFileChange, onOpenModal }) =>
         </div>
       )}
     </div>
-  </Section>
-);
+  </Section>;
+};
 const PricingSection = () => (
   <Section title="Choose a Plan">
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -543,25 +560,27 @@ const PricingSection = () => (
   </Section>
 );
 
-const PricingCard = ({ title, price, features }) => (
-  <div className="bg-gray-100 border rounded-lg p-4 text-center">
-    <h3 className="text-xl font-bold mb-2">{title}</h3>
+const PricingCard = ({ title, price, features }) => {
+  const { t } = useLanguage();
+  return <div className="bg-gray-100 border rounded-lg p-4 text-center">
+    <h3 className="text-xl font-bold mb-2">{t(title)}</h3>
     <p className="text-lg font-semibold text-blue-500 mb-4">{price}</p>
     <ul className="text-sm text-gray-700 mb-4">
       {features.map((feature, index) => (
-        <li key={index}>{feature}</li>
+        <li key={index}>{t(feature)}</li>
       ))}
     </ul>
     <button className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">
-      Select
+      {t("Select")}
     </button>
-  </div>
-);
+  </div>;
+};
 
 // Reusable Components
-const Input = ({ name, label, value, onChange, type = 'text' }) => (
-  <div className="mb-4">
-    <label className="block text-gray-700 font-medium mb-2">{label}</label>
+const Input = ({ name, label, value, onChange, type = 'text' }) => {
+  const { t } = useLanguage();
+  return <div className="mb-4">
+    <label className="block text-gray-700 font-medium mb-2">{t(label)}</label>
     <input
       type={type}
       name={name}
@@ -569,29 +588,31 @@ const Input = ({ name, label, value, onChange, type = 'text' }) => (
       onChange={onChange}
       className="w-full border border-gray-300 rounded px-3 py-2 focus:ring focus:ring-blue-500"
     />
-  </div>
-);
+  </div>;
+};
 
-const Dropdown = ({ name, label, options, value, onChange }) => (
-  <div className="mb-4">
-    <label className="block text-gray-700 font-medium mb-2">{label}</label>
+const Dropdown = ({ name, label, options, value, onChange }) => {
+  const { t } = useLanguage();
+  return <div className="mb-4">
+    <label className="block text-gray-700 font-medium mb-2">{t(label)}</label>
     <select
       name={name}
       value={value}
       onChange={onChange}
       className="w-full border border-gray-300 rounded px-3 py-2 focus:ring focus:ring-blue-500"
     >
-      <option value="" disabled>Select an option</option>
+      <option value="" disabled>{t("Select an option")}</option>
       {options.map((option, index) => (
-        <option key={index} value={option}>{option}</option>
+        <option key={index} value={option}>{t(option)}</option>
       ))}
     </select>
-  </div>
-);
+  </div>;
+};
 
-const RadioGroup = ({ name, label, options, value, onChange }) => (
-  <div className="mb-4">
-    <label className="block text-gray-700 font-medium mb-2">{label}</label>
+const RadioGroup = ({ name, label, options, value, onChange }) => {
+  const { t } = useLanguage();
+  return <div className="mb-4">
+    <label className="block text-gray-700 font-medium mb-2">{t(label)}</label>
     <div className="flex gap-4">
       {options.map((option) => (
         <label key={option.value} className="flex items-center">
@@ -603,19 +624,20 @@ const RadioGroup = ({ name, label, options, value, onChange }) => (
             onChange={onChange}
             className="mr-2"
           />
-          {option.label}
+          {t(option.label)}
         </label>
       ))}
     </div>
-  </div>
-);
+  </div>;
+};
 
-const Section = ({ title, children }) => (
-  <div>
-    <h2 className="text-xl font-bold mb-4">{title}</h2>
+const Section = ({ title, children }) => {
+  const { t } = useLanguage();
+  return <div>
+    <h2 className="text-xl font-bold mb-4">{t(title)}</h2>
     {children}
-  </div>
-);
+  </div>;
+};
 
 const Button = ({ children, ...props }) => (
   <button

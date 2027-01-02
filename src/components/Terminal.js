@@ -1,9 +1,11 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import './Terminal.css';
 import { io } from 'socket.io-client';
 import { DateTime } from 'luxon';
 
 const Terminal = ({ timeZone = "America/New_York" }) => {
+    const { t, isChinese } = useLanguage();
     const [isOpen, setIsOpen] = useState(false);
     const [isConnected, setIsConnected] = useState(false);
     const [logs, setLogs] = useState([]);
@@ -19,13 +21,12 @@ const Terminal = ({ timeZone = "America/New_York" }) => {
 
     // Translation function like inStore_shop_cart.js
     const fanyi = useCallback((input) => {
-        const lang = localStorage.getItem("Google-language");
-        if (lang?.includes("Chinese") || lang?.includes("中")) {
+        if (isChinese) {
             const translation = translations.find(t => t.input.toLowerCase() === input.toLowerCase());
             return translation ? translation.output : input;
         }
         return input;
-    }, [translations]);
+    }, [translations, isChinese]);
 
     // Add log entry
     const appendLog = (type, message, timestamp) => {
@@ -156,7 +157,7 @@ const Terminal = ({ timeZone = "America/New_York" }) => {
             <div className={`terminal-panel ${isOpen ? 'open' : ''}`}>
                 <div className="terminal-header">
                     <div className="terminal-title">
-                        <span>Print Service Terminal</span>
+                        <span>{t("Print Service Terminal")}</span>
                         <div className="connection-status">
                             <span className={`status-badge ${isConnected ? 'connected' : 'disconnected'}`}>
                                 {isConnected ? 'Connected' : 'Disconnected'}
@@ -164,14 +165,14 @@ const Terminal = ({ timeZone = "America/New_York" }) => {
                         </div>
                     </div>
                     <div className="terminal-controls">
-                        <button className="btn-clear" onClick={clearLogs} title="Clear logs">
+                        <button className="btn-clear" onClick={clearLogs} title={t("Clear logs")}>
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                 <path d="M3 6h18" stroke="currentColor" strokeWidth="2"/>
                                 <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" stroke="currentColor" strokeWidth="2"/>
                                 <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" stroke="currentColor" strokeWidth="2"/>
                             </svg>
                         </button>
-                        <button className="terminal-btn-close" onClick={toggleTerminal} title="Close">
+                        <button className="terminal-btn-close" onClick={toggleTerminal} title={t("Close")}>
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                 <path d="M18 6L6 18" stroke="currentColor" strokeWidth="2"/>
                                 <path d="M6 6l12 12" stroke="currentColor" strokeWidth="2"/>
@@ -188,7 +189,7 @@ const Terminal = ({ timeZone = "America/New_York" }) => {
                     ))}
                     {logs.length === 0 && (
                         <div className="log-entry system">
-                            <span className="message">Waiting for command output...</span>
+                            <span className="message">{t("Waiting for command output...")}</span>
                         </div>
                     )}
                 </div>

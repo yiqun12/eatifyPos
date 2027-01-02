@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import { resumeCash } from "../cashSettlement";
 import { watchOpeningRevenue } from '../openingRevenue';
 import { orderReport } from '../orderReport';
@@ -96,6 +97,7 @@ const verifyCodeAndSavePasswordFunction = firebase.functions().httpsCallable('ve
 
 
 const Account = () => {
+    const { t, isChinese } = useLanguage();
     const [isOpen, setIsOpen] = useState(false);
     const [timeZone, setTimeZone] = useState('America/New_York'); // Default to Eastern Time Zone
     // --- Password Management State --- >
@@ -288,8 +290,8 @@ const Account = () => {
 
     ];
     function translate(input) {
-        const translation = translations.find(t => t.input.toLowerCase() === input.toLowerCase());
-        return translation ? translation.output : "Translation not found";
+        const translation = translations.find(t => t.input.toLowerCase() === input?.toLowerCase?.());
+        return translation ? translation.output : input;
     }
     // This function plays the sound
     const playSound = () => {
@@ -523,7 +525,7 @@ const Account = () => {
 
 
     function fanyi(input) {
-        return localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(input) : input
+        return isChinese ? translate(input) : input
     }
     //console.log(user)
     useEffect(() => {
@@ -533,24 +535,6 @@ const Account = () => {
     }
     //google login button functions
 
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = (text) => {
-        // const trans = sessionStorage.getItem("translations")
-        //console.log(trans)
-        //console.log(sessionStorage.getItem("translationsMode"))
-
-        if (trans != null) {
-            if (sessionStorage.getItem("translationsMode") != null) {
-                // return the translated text with the right mode
-                if (trans[text] != null) {
-                    if (trans[text][sessionStorage.getItem("translationsMode")] != null)
-                        return trans[text][sessionStorage.getItem("translationsMode")]
-                }
-            }
-        }
-        // base case to just return the text if no modes/translations are found
-        return text
-    }
 
     const [orders, setOrders] = useState([]);
     const [showSection, setShowSection] = useState('');
@@ -1141,6 +1125,9 @@ const Account = () => {
         }
     };
 
+    // Keep the notification listener mounted while its announcement language changes.
+    const announceInChinese = useRef(isChinese);
+    useEffect(() => { announceInChinese.current = isChinese; }, [isChinese]);
     const [documents, setDocuments] = useState([]);
     useEffect(() => {
         setNotificationData([
@@ -1159,7 +1146,7 @@ const Account = () => {
             const isInitial = snapshot.metadata.hasPendingWrites === false && snapshot.metadata.fromCache === false;
             const docs = [];
             snapshot.forEach((doc) => {
-                docs.push({ orderId: doc.id, ...doc.data() });
+                docs.push({ ...doc.data(), orderId: doc.id });
             });
 
             console.log("PendingDineInOrder");
@@ -1167,7 +1154,7 @@ const Account = () => {
             snapshot.docChanges().forEach((change) => {
                 if (!isInitial && (change.type === "added" || change.type === "modified")) {
                     if (change.doc.data().isConfirm === false) {
-                        if (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")) {
+                        if (announceInChinese.current) {
                             playSound_CHI()
                         } else {
                             playSound()
@@ -1652,11 +1639,6 @@ const Account = () => {
                 setTimeout(() => {
                     ringbell.removeClass('shake');
                 }, 0);
-                // if (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")) {
-                //   playSound_CHI()
-                // } else {
-                //   playSound()
-                // }
             }
 
 
@@ -2353,7 +2335,7 @@ const Account = () => {
                 <iframe
                     ref={iframeRef1} // Correct reference used here
                     src="http://localhost:3001"
-                    title="Localhost Iframe 1"
+                    title={t("Localhost Iframe 1")}
                     width="0"
                     height="0"        >
 
@@ -2372,7 +2354,7 @@ const Account = () => {
                                 boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
                             }}>
                                 {
-                                    (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")) ? (
+                                    (isChinese) ? (
                                         <div style={{ maxWidth: '60%', fontSize: '16px', lineHeight: '1.5' }}>
                                             <i className="bi bi-exclamation-triangle-fill" style={{ marginRight: '5px' }}></i>
                                             由于已经打开新的管理页面，这个页面打印机驱动接口已被自动终止。
@@ -2380,7 +2362,7 @@ const Account = () => {
                                     ) : (
                                         <div style={{ maxWidth: '60%', fontSize: '16px', lineHeight: '1.5' }}>
                                             <i className="bi bi-exclamation-triangle-fill" style={{ marginRight: '5px' }}></i>
-                                            Due to the recent opening of new administrative pages, the printer driver interface on this page has been automatically terminated.
+                                            {t("Due to the recent opening of new administrative pages, the printer driver interface on this page has been automatically terminated.")}
                                         </div>
                                     )
                                 }
@@ -2399,7 +2381,7 @@ const Account = () => {
                                     boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
                                 }}>
                                     <i className="bi bi-arrow-clockwise" style={{ marginRight: '5px' }}></i>
-                                    {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? '重新加载打印机驱动接口。' : 'Click here to Refresh Driver'}
+                                    {isChinese ? '重新加载打印机驱动接口。' : 'Click here to Refresh Driver'}
                                 </button>
                             </div>
                         )
@@ -2442,7 +2424,7 @@ const Account = () => {
                                 fontWeight: 'bold',
                                 color: '#333'
                             }}>
-                                Add Extra Gratuity
+                                {t("Add Extra Gratuity")}
                             </div>
                             <label htmlFor="tipAmount" style={{
                                 marginRight: '10px',
@@ -2450,7 +2432,7 @@ const Account = () => {
                                 fontSize: '17px',
                                 fontWeight: '500',
                                 color: '#555'
-                            }}>Gratuity Amount:</label>
+                            }}>{t("Gratuity Amount:")}</label>
                             <div style={{
                                 display: 'flex',
                                 flexDirection: 'column',
@@ -2536,7 +2518,7 @@ const Account = () => {
                                         fontWeight: '500'
                                     }}
                                 >
-                                    Cancel
+                                    {t("Cancel")}
                                 </button>
                                 <button
                                     onClick={() => handleConfirm()}
@@ -2550,7 +2532,7 @@ const Account = () => {
                                         fontSize: '16px',
                                         fontWeight: '500'
                                     }}>
-                                    Confirm
+                                    {t("Confirm")}
                                 </button>
                             </div>
                         </div>
@@ -2581,7 +2563,7 @@ const Account = () => {
                                 fontWeight: '600',
                                 color: '#333'
                             }}>
-                                Warning from Menu Settings:
+                                {t("Warning from Menu Settings:")}
                             </div>
                             <div style={{
                                 fontSize: '20px',
@@ -2590,7 +2572,7 @@ const Account = () => {
                                 color: '#555',
                                 lineHeight: '1.5'
                             }}>
-                                You may have unsaved changes in the Menu Settings. Do you want to save your changes?
+                                {t("You may have unsaved changes in the Menu Settings. Do you want to save your changes?")}
                             </div>
 
                             <div style={{
@@ -2615,7 +2597,7 @@ const Account = () => {
                                         fontWeight: '500'
                                     }}
                                 >
-                                    Discard Changes
+                                    {t("Discard Changes")}
                                 </button>
                                 <button
                                     onClick={updateKey}
@@ -2629,7 +2611,7 @@ const Account = () => {
                                         fontSize: '18px',
                                         fontWeight: '500'
                                     }}>
-                                    Save Changes
+                                    {t("Save Changes")}
                                 </button>
                             </div>
                         </div>
@@ -2644,7 +2626,7 @@ const Account = () => {
 
                                     <button>
                                         <i class="bi bi-bookmarks">  </i>
-                                        Open Side Bar
+                                        {t("Open Side Bar")}
                                     </button>
 
                                 </div> :
@@ -2674,7 +2656,7 @@ const Account = () => {
                                             <div>
                                                 <button>
                                                     <i class="bi bi-backspace">  </i>
-                                                    Hide Side Bar
+                                                    {t("Hide Side Bar")}
                                                 </button>
 
                                             </div> :
@@ -2713,7 +2695,7 @@ const Account = () => {
                                                     <path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm2-3a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm4 8c0 1-1 1-1 1H3s-1 0-1-1 1-4 6-4 6 3 6 4Zm-1-.004c-.001-.246-.154-.986-.832-1.664C11.516 10.68 10.289 10 8 10c-2.29 0-3.516.68-4.168 1.332-.678.678-.83 1.418-.832 1.664h10Z" />
                                                 </svg>
                                             </i>
-                                            {" Account"}
+                                             {t("Account")}
                                         </div>
                                     </button>
                                         : null
@@ -2739,13 +2721,13 @@ const Account = () => {
                                             <div style={{ alignItems: 'center', justifyContent: 'center' }}>
                                                 <i className="bi bi-pencil"></i>
 
-                                                {" Create Store"}
+                                                 {t("Create Store")}
                                             </div>
                                         </button> : null
                                     }
                                     <ul className={`text-md bold nav nav-tabs overflow-x border-0 flex flex-col `}>
                                         <li className='pt-0 pb-0'>
-                                            Select Store:
+                                            {t("Select Store:")}
                                         </li>
 
                                     </ul>
@@ -2772,8 +2754,8 @@ const Account = () => {
                                             >
                                                 <div style={{ alignItems: 'center', justifyContent: 'center' }}>
                                                     <span class="notranslate">
-                                                        {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
-                                                            data.storeNameCHI : data.Name
+                                                        {isChinese ?
+                                                            data.storeNameCHI || data.Name : data.Name || data.storeNameCHI
                                                         }
                                                     </span>
                                                 </div>
@@ -2793,7 +2775,7 @@ const Account = () => {
                                                                         <path d="M11 2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v12h.5a.5.5 0 0 1 0 1H.5a.5.5 0 0 1 0-1H1v-3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v3h1V7a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v7h1V2zm1 12h2V2h-2v12zm-3 0V7H7v7h2zm-5 0v-3H2v3h2z" />
                                                                     </svg>
                                                                 </i>
-                                                                <span style={{ marginLeft: "5%" }}>Daily Revenue</span>
+                                                                <span style={{ marginLeft: "5%" }}>{t("Daily Revenue")}</span>
                                                             </a>
                                                         </li>
 
@@ -2809,7 +2791,7 @@ const Account = () => {
                                                                         <path d="M6 1v3H1V1h5zM1 0a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1V1a1 1 0 0 0-1-1H1zm14 12v3h-5v-3h5zm-5-1a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-5zM6 8v7H1V8h5zM1 7a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H1zm14-6v7h-5V1h5zm-5-1a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1V1a1 1 0 0 0-1-1h-5z" />
                                                                     </svg>
                                                                 </i>
-                                                                <span style={{ marginLeft: "5%" }}>Dine In Ordering</span>
+                                                                <span style={{ marginLeft: "5%" }}>{t("Dine In Ordering")}</span>
                                                             </a>
                                                         </li>
 
@@ -2827,7 +2809,7 @@ const Account = () => {
                                                                         <path d="M5 6a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm4 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm4 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0z" />
                                                                     </svg>
                                                                 </i>
-                                                                <span style={{ marginLeft: "5%" }}>Notification&nbsp;<span
+                                                                <span style={{ marginLeft: "5%" }}>{t("Notification")}&nbsp;<span
                                                                     style={{
                                                                         display: 'inline-flex', // changed from 'flex' to 'inline-flex'
                                                                         alignItems: 'center',
@@ -2866,7 +2848,7 @@ const Account = () => {
                                                                                 <path fill-rule="evenodd" d="M6 3.5A1.5 1.5 0 0 1 7.5 2h1A1.5 1.5 0 0 1 10 3.5v1A1.5 1.5 0 0 1 8.5 6v1H14a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-1 0V8h-5v.5a.5.5 0 0 1-1 0V8h-5v.5a.5.5 0 0 1-1 0v-1A.5.5 0 0 1 2 7h5.5V6A1.5 1.5 0 0 1 6 4.5v-1zM8.5 5a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1zM0 11.5A1.5 1.5 0 0 1 1.5 10h1A1.5 1.5 0 0 1 4 11.5v1A1.5 1.5 0 0 1 2.5 14h-1A1.5 1.5 0 0 1 0 12.5v-1zm1.5-.5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1zm4.5.5A1.5 1.5 0 0 1 7.5 10h1a1.5 1.5 0 0 1 1.5 1.5v1A1.5 1.5 0 0 1 8.5 14h-1A1.5 1.5 0 0 1 6 12.5v-1zm1.5-.5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1zm4.5.5a1.5 1.5 0 0 1 1.5-1.5h1a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-1a1.5 1.5 0 0 1-1.5-1.5v-1zm1.5-.5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-1z" />
                                                                             </svg>
                                                                         </i>
-                                                                        <span style={{ marginLeft: "5%" }}>Menu Settings</span>
+                                                                        <span style={{ marginLeft: "5%" }}>{t("Menu Settings")}</span>
 
                                                                     </a>
 
@@ -2887,7 +2869,7 @@ const Account = () => {
                                                                                 </svg>
                                                                             </i>
 
-                                                                            <span style={{ marginLeft: "5%" }}>Store Settings</span>
+                                                                            <span style={{ marginLeft: "5%" }}>{t("Store Settings")}</span>
 
                                                                         </a>
 
@@ -2926,10 +2908,10 @@ const Account = () => {
                                         <div className="d-flex align-items-center justify-content-between">
                                             <div className="mb-0 mt-2" style={{ "cursor": "pointer" }}>
                                                 <h1 className="h2 ls-tight active">
-                                                    {activeTab === `#profile` || storeName_ === '' ? 'Account' :
+                                                    {activeTab === `#profile` || storeName_ === '' ? t('Account') :
                                                         <span className='notranslate'>
-                                                            {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
-                                                                storeCHI : storeName_
+                                                            {isChinese ?
+                                                                storeCHI || storeName_ : storeName_ || storeCHI
                                                             }
                                                         </span>}
 
@@ -2971,7 +2953,7 @@ const Account = () => {
                                                     <span className="pe-2">
                                                         <i class="bi bi-house"></i>
                                                     </span>
-                                                    <span>{"Select Store"}</span>
+                                                    <span>{t("Select Store")}</span>
                                                 </Dropdown.Toggle>
                                                 <Dropdown.Menu
                                                     className='notranslate'>
@@ -2994,8 +2976,8 @@ const Account = () => {
                                                                         window.location.hash = `charts?store=${data.id}`;
                                                                     }}
                                                                 >
-                                                                    {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
-                                                                        data.storeNameCHI : data.Name
+                                                                    {isChinese ?
+                                                                        data.storeNameCHI || data.Name : data.Name || data.storeNameCHI
                                                                     }
                                                                 </Dropdown.Item>
                                                             )) :
@@ -3015,7 +2997,7 @@ const Account = () => {
                                                         window.location.hash = 'createStore'
                                                     }}>
                                                         <i className="bi bi-pencil"></i>
-                                                        &nbsp;Create Store
+                                                        &nbsp;{t("Create Store")}
 
                                                     </Dropdown.Item>
 
@@ -3036,7 +3018,7 @@ const Account = () => {
                                                     e.preventDefault(); // Prevent the default anchor action
                                                     window.location.reload(); // Reload the page
                                                 }} className="btn d-inline-flex btn-sm btn-danger mx-1">
-                                                <i className="bi bi-arrow-clockwise"></i>&nbsp;Refresh </a>
+                                                <i className="bi bi-arrow-clockwise"></i>&nbsp;{t("Refresh")} </a>
                                             <div>
 
                                             </div>
@@ -3178,7 +3160,7 @@ const Account = () => {
                             }} className={`card-body tab-content pt-0 pb-0`} ref={elementRef}>
                                 {user_loading ?
                                     <div>
-                                        Loading...
+                                        {t("Loading...")}
                                     </div>
                                     : <div>
                                         {activeTab === '#profile' || activeTab === '' ? (
@@ -3266,9 +3248,8 @@ const Account = () => {
                                                     </div>
 
                                                     {showSection === 'stripeCard' ? <div>
-                                                        <Test_Notification_Page storeID={data.id}
+                                                        <Test_Notification_Page key={data.id} storeID={data.id}
                                                             reviewVar={numberReviewVariable}
-                                                            setReviewVar={setNumberReviewVariable}
                                                             sortedData={notificationData}
                                                             setSortedData={setNotificationData} />
                                                     </div> : <div></div>
@@ -3291,9 +3272,9 @@ const Account = () => {
                                                                 <h3 className="font-bold text-xl text-gray-900 notranslate">{data?.Name}</h3>
                                                                 <p className="font-semibold text-gray-800 notranslate">{data?.storeNameCHI}</p>
                                                                 <p className="text-gray-700 font-semibold mt-2 notranslate">{data?.Description}</p>
-                                                                <p className="text-gray-700 font-semibold mt-2">Tax Rate: {data?.TaxRate}%</p>
+                                                                <p className="text-gray-700 font-semibold mt-2">{t("Tax Rate:")} {data?.TaxRate}%</p>
                                                                 <p className="text-gray-700 text-sm mt-1 notranslate">{data?.physical_address}, {data?.Address}, {data?.City}, {data?.State} {data?.ZipCode}</p>
-                                                                <p className="text-gray-700 text-sm mt-1 notranslate">Phone: {data?.Phone}</p>
+                                                                <p className="text-gray-700 text-sm mt-1 notranslate">{t("Phone:")} {data?.Phone}</p>
                                                                 <p className="text-blue-600 hover:text-blue-800 font-semibold mt-1 notranslate cursor-pointer hover:underline break-all" onClick={() => window.open(`https://7dollar.delivery/store?store=${storeID}`, "_blank", "noopener,noreferrer")}
                                                                 >
                                                                     {`7dollar.delivery/store?store=${storeID}`}
@@ -3308,16 +3289,16 @@ const Account = () => {
                                                         </div>
                                                         {!showSyncButton && (
                                                             <button onClick={() => setShowSyncButton(true)} className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded translate-none mt-4">
-                                                                Edit Store Info
+                                                                {t("Edit Store Info")}
                                                             </button>
                                                         )}
                                                         {isLocalhost && storeID ? (
                                                             <div className="mt-4 p-4 border border-red-300 rounded-lg bg-red-50">
                                                                 <div style={{ fontWeight: 'bold' }} className="text-red-700 mb-2">
-                                                                    Developer Tools (localhost only)
+                                                                    {t("Developer Tools (localhost only)")}
                                                                 </div>
                                                                 <p className="text-sm text-red-600 mb-3">
-                                                                    Permanently delete this store document. Subcollections are not auto-deleted.
+                                                                    {t("Permanently delete this store document. Subcollections are not auto-deleted.")}
                                                                 </p>
                                                                 <button
                                                                     type="button"
@@ -3325,7 +3306,7 @@ const Account = () => {
                                                                     onClick={handleDeleteStore}
                                                                 >
                                                                     <i className="bi bi-trash me-2"></i>
-                                                                    Delete Store (dev)
+                                                                    {t("Delete Store (dev)")}
                                                                 </button>
                                                             </div>
                                                         ) : null}
@@ -3342,7 +3323,7 @@ const Account = () => {
 
                                                                     <button onClick={() => checkGeolocation()} className="bg-gray-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
                                                                         <i class="bi bi-geo-alt-fill me-2"></i>
-                                                                        Auto Fill Address
+                                                                        {t("Auto Fill Address")}
                                                                     </button>
                                                                 </div>
                                                                 <form
@@ -3354,7 +3335,7 @@ const Account = () => {
                                                                     <div className="flex flex-wrap -mx-3 mb-6">
                                                                         <div className="w-full px-3">
                                                                             <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="storeName">
-                                                                                Store Display Name
+                                                                                {t("Store Display Name")}
                                                                             </label>
                                                                             <input
                                                                                 className="appearance-none block w-full bg-gray-200 text-gray-700 border border-red-500 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white"
@@ -3370,7 +3351,7 @@ const Account = () => {
 
                                                                         <div className="w-full px-3">
                                                                             <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="storeNameCHI">
-                                                                                Store Display Name in Second Language (Optional)
+                                                                                {t("Store Display Name in Second Language (Optional)")}
                                                                             </label>
                                                                             <input
                                                                                 className="appearance-none block w-full bg-gray-200 text-gray-700 border border-red-500 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white"
@@ -3386,7 +3367,7 @@ const Account = () => {
                                                                         </div>
                                                                         <div className="w-full px-3">
                                                                             <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="Description">
-                                                                                Business Description
+                                                                                {t("Business Description")}
                                                                             </label>
                                                                             <input
                                                                                 className="appearance-none block w-full bg-gray-200 text-gray-700 border border-red-500 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white"
@@ -3401,7 +3382,7 @@ const Account = () => {
                                                                         </div>
                                                                         <div className="w-full px-3">
                                                                             <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="TaxRate">
-                                                                                Tax Rate (%)
+                                                                                {t("Tax Rate (%)")}
                                                                             </label>
                                                                             <input
                                                                                 className={`appearance-none block w-full bg-gray-200 text-gray-700 border ${error ? 'border-red-500' : 'border-gray-300'} rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white`}
@@ -3417,7 +3398,7 @@ const Account = () => {
                                                                         </div>
                                                                         <div className="w-full px-3">
                                                                             <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="physical_address">
-                                                                                Street
+                                                                                {t("Street")}
                                                                             </label>
                                                                             <input
                                                                                 className=
@@ -3433,7 +3414,7 @@ const Account = () => {
                                                                         </div>
                                                                         <div className="w-full px-3">
                                                                             <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="city">
-                                                                                City
+                                                                                {t("City")}
                                                                             </label>
                                                                             <input
                                                                                 className="no translate appearance-none block w-full bg-gray-200 text-gray-700 border border-gray-200 rounded py-3 px-4 leading-tight focus:outline-none focus:bg-white focus:border-gray-500"
@@ -3449,7 +3430,7 @@ const Account = () => {
 
                                                                         <div className="w-full px-3">
                                                                             <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="State">
-                                                                                State
+                                                                                {t("State")}
                                                                             </label>
                                                                             <input
                                                                                 className=
@@ -3465,7 +3446,7 @@ const Account = () => {
                                                                         </div>
                                                                         <div className="w-full px-3">
                                                                             <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="ZipCode">
-                                                                                Zip Code
+                                                                                {t("Zip Code")}
                                                                             </label>
                                                                             <input
                                                                                 className=
@@ -3481,7 +3462,7 @@ const Account = () => {
                                                                         </div>
                                                                         <div className="w-full px-3">
                                                                             <label style={{ fontWeight: 'bold' }} className="text-gray-700 mt-3 mb-2" htmlFor="Phone">
-                                                                                Phone
+                                                                                {t("Phone")}
                                                                             </label>
                                                                             <input
                                                                                 className=
@@ -3502,7 +3483,7 @@ const Account = () => {
 
                                                                             <button type="submit" className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
                                                                                 <i className="bi bi-house me-2" style={{ color: "#FFFFFF" }}></i>
-                                                                                Submit
+                                                                                {t("Submit")}
                                                                             </button>
                                                                         </div>
                                                                     </div>
@@ -3513,14 +3494,14 @@ const Account = () => {
                                                         <hr />
 
                                                         <div style={{ fontWeight: 'bold' }}>
-                                                            Password Management:
+                                                            {t("Password Management:")}
                                                         </div>
                                                         <div className="flex justify-start">
                                                             <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
                                                                 onClick={() => setPasswordOpen(true)}
                                                             >
                                                                 <i class="bi bi-printer-fill me-2"></i>
-                                                                Reset Password</button>
+                                                                {t("Reset Password")}</button>
 
                                                         </div>
                                                         {isPasswordOpen && (
@@ -3529,7 +3510,7 @@ const Account = () => {
                                                                 {/* Loading State */}
                                                                 {isCheckingPasswordStatus && (
                                                                     <div className="text-center text-gray-500">
-                                                                        Checking password status...
+                                                                        {t("Checking password status...")}
                                                                     </div>
                                                                 )}
 
@@ -3546,7 +3527,7 @@ const Account = () => {
                                                                             setPasswordSuccess('');
                                                                         }}
                                                                     >
-                                                                        Reset Admin/Employee Passwords
+                                                                        {t("Reset Admin/Employee Passwords")}
                                                                     </button>
                                                                 )}
 
@@ -3555,7 +3536,7 @@ const Account = () => {
                                                                 {/* Inform user if status is unknown or initial check failed */}
                                                                 {passwordsExist === null && !isCheckingPasswordStatus && !passwordError && (
                                                                     <div className="text-center text-gray-500 mt-3">
-                                                                        Could not determine password status.
+                                                                        {t("Could not determine password status.")}
                                                                     </div>
                                                                 )}
 
@@ -3622,7 +3603,7 @@ const Account = () => {
                                                                             onClick={handleSavePasswordSettings}
                                                                             disabled={isSendingCode || isVerifyingCode || isEmailModalOpen}
                                                                         >
-                                                                            {isSendingCode ? 'Sending Code...' : (passwordsExist ? 'Send Code to Reset' : 'Send Code to Set Passwords')}
+                                                                            {isSendingCode ? t("Sending Code...") : (passwordsExist ? t("Send Code to Reset") : t("Send Code to Set Passwords"))}
                                                                         </button>
                                                                     </>
                                                                 )}
@@ -3631,7 +3612,7 @@ const Account = () => {
 
 
                                                         <div style={{ fontWeight: 'bold' }}>
-                                                            QR code generator:
+                                                            {t("QR code generator:")}
                                                         </div>
 
                                                         <div className="printContainer hidden print:block">
@@ -3654,7 +3635,7 @@ const Account = () => {
                                                                 onClick={() => handlePrint()}
                                                             >
                                                                 <i class="bi bi-printer-fill me-2"></i>
-                                                                Create A4 Sized QR Code Prints</button>
+                                                                {t("Create A4 Sized QR Code Prints")}</button>
 
                                                         </div>
 
@@ -3664,7 +3645,7 @@ const Account = () => {
 
                                                             {data?.stripe_store_acct === "" ?
                                                                 <div>
-                                                                    <div className='mb-1'>Online Payment Options:</div>
+                                                                    <div className='mb-1'>{t("Online Payment Options:")}</div>
 
                                                                     <div>
                                                                         <StripeConnectButton store={data.id} user={user.uid}></StripeConnectButton>
@@ -3673,7 +3654,7 @@ const Account = () => {
 
                                                                 :
                                                                 <div>
-                                                                    <div className='mb-1' style={{ fontWeight: 'bold' }}>Online Payment Options:</div>
+                                                                    <div className='mb-1' style={{ fontWeight: 'bold' }}>{t("Online Payment Options:")}</div>
                                                                     <div className='mb-1' style={{ display: 'flex' }}>
 
                                                                         <img className='mr-2'
@@ -3684,7 +3665,7 @@ const Account = () => {
                                                                                 height: '30px',
                                                                             }}
                                                                         />
-                                                                        You already connect with Stripe to receive online payment!
+                                                                        {t("You already connect with Stripe to receive online payment!")}
 
                                                                     </div>
 
@@ -3698,26 +3679,26 @@ const Account = () => {
                                                                                     checked={data?.isJointAdvertised}
                                                                                     readOnly
                                                                                 />
-                                                                                <span>Join Our Advertising Program</span>
+                                                                                <span>{t("Join Our Advertising Program")}</span>
                                                                             </label>
                                                                             {showModal && (
                                                                                 <div class="mt-4 p-4 border border-gray-300 rounded-lg">
-                                                                                    <h2 class="text-xl font-semibold mb-2">Enter Promotion Code</h2>
+                                                                                    <h2 class="text-xl font-semibold mb-2">{t("Enter Promotion Code")}</h2>
                                                                                     <input
                                                                                         type="password"
-                                                                                        placeholder="Password"
+                                                                                        placeholder={t("Password")}
                                                                                         class="border-2 border-gray-300 p-2 w-full rounded mb-4"
                                                                                     />
                                                                                     <button
                                                                                         onClick={() => handlePasswordSubmit(document.querySelector('input[type="password"]').value)}
                                                                                         class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
                                                                                     >
-                                                                                        Submit
+                                                                                        {t("Submit")}
                                                                                     </button>
                                                                                 </div>
                                                                             )}
                                                                             <p class="text-sm text-gray-600 mt-2">
-                                                                                We will offer premier promotional resources for up to ten products in your store, ensuring a minimum of 100 orders. Please note that we will take a 30% commission on those 10 items. To boost order volumes and enhance advertising effectiveness, we also provide shipping subsidies for participating customers. Join our advertising program and let's boost your store's foot traffic and achieve great results together!
+                                                                                {t("We will offer premier promotional resources for up to ten products in your store, ensuring a minimum of 100 orders. Please note that we will take a 30% commission on those 10 items. To boost order volumes and enhance advertising effectiveness, we also provide shipping subsidies for participating customers. Join our advertising program and let's boost your store's foot traffic and achieve great results together!")}
                                                                             </p>
                                                                         </div>
 
@@ -3744,17 +3725,17 @@ const Account = () => {
                                                                                 className="px-4 py-2 bg-red-500 mt-2 text-white rounded-lg"
                                                                                 onClick={toggleModal}
                                                                             >
-                                                                                Collapse Standard Payout Schedule
+                                                                                {t("Collapse Standard Payout Schedule")}
                                                                             </button> :
                                                                             <button
                                                                                 className="px-4 py-2 bg-blue-500 mt-2 text-white rounded-lg"
                                                                                 onClick={toggleModal}
                                                                             >
-                                                                                View Standard Payout Schedule
+                                                                                {t("View Standard Payout Schedule")}
                                                                             </button>
                                                                         }
                                                                         <p className="text-gray-500 text-sm mt-2 mb-2 ">
-                                                                            <strong>Note:</strong> Opting for the standard payout schedule means your earnings will be deposited according to our regular payout cycle without any additional fees.
+                                                                            <strong>{t("Note:")}</strong> {t("Opting for the standard payout schedule means your earnings will be deposited according to our regular payout cycle without any additional fees.")}
                                                                         </p>
 
                                                                         <div className="text-center">
@@ -3766,81 +3747,81 @@ const Account = () => {
                                                                                     <table className="w-full border-collapse">
                                                                                         <thead>
                                                                                             <tr>
-                                                                                                <th className="border-b-2 p-3 text-center text-gray-700 bg-green-500 text-white">Day of Transaction</th>
-                                                                                                <th className="border-b-2 p-3 text-center text-gray-700 bg-green-500 text-white">Time Range</th>
-                                                                                                <th className="border-b-2 p-3 text-center text-gray-700 bg-green-500 text-white">Deposit Date</th>
+                                                                                                <th className="border-b-2 p-3 text-center text-gray-700 bg-green-500 text-white">{t("Day of Transaction")}</th>
+                                                                                                <th className="border-b-2 p-3 text-center text-gray-700 bg-green-500 text-white">{t("Time Range")}</th>
+                                                                                                <th className="border-b-2 p-3 text-center text-gray-700 bg-green-500 text-white">{t("Deposit Date")}</th>
                                                                                             </tr>
                                                                                         </thead>
                                                                                         <tbody>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Monday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800">12:00 AM to <span className='notranslate'>{cutoffTime}</span> </td>
-                                                                                                <td className="p-3 border-b text-gray-800">Thursday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Monday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800">{t("12:00 AM to")} <span className='notranslate'>{cutoffTime}</span> </td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Thursday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Monday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> to 11:59 PM</td>
-                                                                                                <td className="p-3 border-b text-gray-800">Friday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Monday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> {t("to 11:59 PM")}</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Friday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Tuesday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800">12:00 AM to <span className='notranslate'>{cutoffTime}</span> </td>
-                                                                                                <td className="p-3 border-b text-gray-800">Friday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Tuesday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800">{t("12:00 AM to")} <span className='notranslate'>{cutoffTime}</span> </td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Friday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Tuesday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> to 11:59 PM</td>
-                                                                                                <td className="p-3 border-b text-gray-800">Monday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Tuesday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> {t("to 11:59 PM")}</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Monday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Wednesday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800">12:00 AM to <span className='notranslate'>{cutoffTime}</span></td>
-                                                                                                <td className="p-3 border-b text-gray-800">Monday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Wednesday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800">{t("12:00 AM to")} <span className='notranslate'>{cutoffTime}</span></td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Monday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Wednesday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> to 11:59 PM</td>
-                                                                                                <td className="p-3 border-b text-gray-800">Tuesday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Wednesday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> {t("to 11:59 PM")}</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Tuesday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Thursday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800">12:00 AM to <span className='notranslate'>{cutoffTime}</span></td>
-                                                                                                <td className="p-3 border-b text-gray-800">Tuesday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Thursday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800">{t("12:00 AM to")} <span className='notranslate'>{cutoffTime}</span></td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Tuesday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Thursday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> to 11:59 PM</td>
-                                                                                                <td className="p-3 border-b text-gray-800">Wednesday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Thursday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> {t("to 11:59 PM")}</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Wednesday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Friday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800">12:00 AM to <span className='notranslate'>{cutoffTime}</span></td>
-                                                                                                <td className="p-3 border-b text-gray-800">Wednesday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Friday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800">{t("12:00 AM to")} <span className='notranslate'>{cutoffTime}</span></td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Wednesday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Friday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> to 11:59 PM</td>
-                                                                                                <td className="p-3 border-b text-gray-800">Wednesday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Friday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> {t("to 11:59 PM")}</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Wednesday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Saturday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800">12:00 AM to <span className='notranslate'>{cutoffTime}</span></td>
-                                                                                                <td className="p-3 border-b text-gray-800">Wednesday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Saturday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800">{t("12:00 AM to")} <span className='notranslate'>{cutoffTime}</span></td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Wednesday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Saturday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> to 11:59 PM</td>
-                                                                                                <td className="p-3 border-b text-gray-800">Wednesday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Saturday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> {t("to 11:59 PM")}</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Wednesday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Sunday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800">12:00 AM to <span className='notranslate'>{cutoffTime}</span></td>
-                                                                                                <td className="p-3 border-b text-gray-800">Wednesday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Sunday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800">{t("12:00 AM to")} <span className='notranslate'>{cutoffTime}</span></td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Wednesday Early Morning")}</td>
                                                                                             </tr>
                                                                                             <tr className="odd:bg-white even:bg-gray-50">
-                                                                                                <td className="p-3 border-b text-gray-800">Sunday</td>
-                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> to 11:59 PM</td>
-                                                                                                <td className="p-3 border-b text-gray-800">Thursday Early Morning</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Sunday")}</td>
+                                                                                                <td className="notranslate p-3 border-b text-gray-800"><span className='notranslate'>{cutoffTime}</span> {t("to 11:59 PM")}</td>
+                                                                                                <td className="p-3 border-b text-gray-800">{t("Thursday Early Morning")}</td>
                                                                                             </tr>
                                                                                             {/* Add other rows as needed */}
                                                                                         </tbody>
@@ -3859,7 +3840,7 @@ const Account = () => {
                                                         <hr />
 
 
-                                                        <div style={{ fontWeight: 'bold' }}>Operating Hours:</div>
+                                                        <div style={{ fontWeight: 'bold' }}>{t("Operating Hours:")}</div>
                                                         <ChangeTimeForm storeID={storeID} storeOpenTime={storeOpenTime} />
 
 
@@ -3870,10 +3851,10 @@ const Account = () => {
                                                         <div className="flex mt-3">
                                                             <div className={`w-50 ${isMobile ? 'mobile-class' : 'desktop-class'}`}>
                                                                 <div>
-                                                                    <div style={{ fontWeight: 'bold' }}>Select Date Range</div>
+                                                                    <div style={{ fontWeight: 'bold' }}>{t("Select Date Range")}</div>
                                                                     <div className={`${isMobile ? '' : 'flex'} flex-wrap`} >
                                                                         <div > {/* START DATE GROUP */}
-                                                                            <div>Start Date:</div>
+                                                                            <div>{t("Start Date:")}</div>
                                                                             <div className={!isMobile ? "flex flex-wrap" : "flex-wrap"}> {/* MODIFIED: Added flex-wrap */}
                                                                                 <button className=" btn btn-sm mt-1 mb-1 mr-2 notranslate " style={{
                                                                                     border: '1px solid #ccc',
@@ -3912,7 +3893,7 @@ const Account = () => {
                                                                         </div>
 
                                                                         <div>
-                                                                            <div>End Date:</div>
+                                                                            <div>{t("End Date:")}</div>
                                                                             {(endDate === null) ?
                                                                                  <button className=" btn btn-sm mt-1 mb-1 mr-2 notranslate " style={{
                                                                                         border: '1px solid #ccc',
@@ -3926,7 +3907,7 @@ const Account = () => {
                                                                                     }}>
                                                                                     <i className="bi bi-calendar-plus"></i>
                                                                                     &nbsp;
-                                                                                    Add End Date
+                                                                                    {t("Add End Date")}
                                                                                 </button>
                                                                                 : <div className={!isMobile ? "flex flex-wrap" : "flex-wrap"}> {/* MODIFIED: Added flex-wrap */}
                                                                                     <div className={`${isMobile ? '' : 'flex'}`} >
@@ -3981,7 +3962,7 @@ const Account = () => {
                                                                         </div>
 
                                                                     </div>
-                                                                    {canViewMonth ? <div style={{ fontWeight: 'bold' }}>Select Specific Month</div> :
+                                                                    {canViewMonth ? <div style={{ fontWeight: 'bold' }}>{t("Select Specific Month")}</div> :
                                                                             <div role="status">{fanyi('Monthly reports require an internet connection.')}</div>}
                                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                                                         {canViewMonth && <button className=" btn btn-sm mt-1 mb-1 mr-2 notranslate " style={{
@@ -3996,13 +3977,13 @@ const Account = () => {
                                                                         }}>
                                                                             <i class="bi-calendar3"></i>
                                                                             &nbsp;
-                                                                            {startDate ? format(startDate, "MM/yyyy") : "Month Year"}
+                                                                            {startDate ? format(startDate, "MM/yyyy") : t("Month Year")}
 
                                                                         </button>}
                                                                         <span style={{ fontSize: '0.75rem', color: '#6c757d', display: 'flex', alignItems: 'center', gap: '4px' }}>
                                                                             <i className="bi bi-info-circle"></i>
                                                                             <span>{
-                                                                                localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? 
+                                                                                isChinese ?
                                                                                 "默认营业日为今日早上5点到明日早上5点" : 
                                                                                 "Default business day: Today 5:00 AM to Tomorrow 5:00 AM"
                                                                             }</span>
@@ -4019,12 +4000,12 @@ const Account = () => {
                                                                                 left: 0
 
                                                                             }}>
-                                                                                {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
+                                                                                {isChinese ?
                                                                                     <DatePicker
                                                                                         selected={startDate}
                                                                                         onChange={handleChangeStartDay}
                                                                                         inline
-                                                                                        locale="zh-CN"
+                                                                                        locale={isChinese ? "zh-CN" : "en"}
                                                                                     /> :
 
                                                                                     <DatePicker
@@ -4043,12 +4024,12 @@ const Account = () => {
                                                                                     top: '100%', // Position right below the button
                                                                                     left: 0
                                                                                 }}>
-                                                                                {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
+                                                                                {isChinese ?
                                                                                     <DatePicker
                                                                                         selected={endDate}
                                                                                         onChange={handleChangeEndDay}
                                                                                         inline
-                                                                                        locale="zh-CN"
+                                                                                        locale={isChinese ? "zh-CN" : "en"}
                                                                                     /> :
 
                                                                                     <DatePicker
@@ -4067,12 +4048,12 @@ const Account = () => {
                                                                                 left: 0
                                                                             }}>
 
-                                                                                {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
+                                                                                {isChinese ?
                                                                                     <DatePicker
                                                                                         onChange={handleMonthChange}
                                                                                         showMonthYearPicker
                                                                                         inline
-                                                                                        locale="zh-CN"
+                                                                                        locale={isChinese ? "zh-CN" : "en"}
                                                                                     /> :
 
                                                                                     <DatePicker
@@ -4093,14 +4074,14 @@ const Account = () => {
                                                                             className="btn btn-sm btn-secondary d-flex align-items-center mx-1 mt-1 mb-2"
                                                                     >
                                                                         <i className="bi bi-calendar pe-2"></i>
-                                                                        <span>List All Orders</span>
+                                                                        <span>{t("List All Orders")}</span>
                                                                     </button>}
                                                                         {!isMobile && <button
                                                                         onClick={() => { OpenCashDraw() }}
                                                                         className="btn btn-sm btn-info d-flex align-items-center mx-1 mt-1 mb-2"
                                                                     >
                                                                         <i className="bi bi-cash-stack pe-2"></i>
-                                                                        <span>Cash Drawer</span>
+                                                                        <span>{t("Cash Drawer")}</span>
                                                                         </button>}
                                                                     {/* 物品销量分析按钮 */}
                                                                     <button
@@ -4351,9 +4332,9 @@ const Account = () => {
                                                                         </Pie>
                                                                         <Tooltip />
                                                                         {isMobile ? (
-                                                                            <Legend verticalAlign="top" content={renderLegend} />
+                                                                            <Legend verticalAlign="top" content={<RevenueLegend />} />
                                                                         ) : (
-                                                                            <Legend layout="vertical" align="right" verticalAlign="top" content={renderLegend} />
+                                                                            <Legend layout="vertical" align="right" verticalAlign="top" content={<RevenueLegend />} />
                                                                         )}
                                                                     </PieChart>
                                                                 )}
@@ -4364,7 +4345,7 @@ const Account = () => {
                                                                             onClick={() => setIsChartPasswordModalOpen(true)}
                                                                             className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded"
                                                                         >
-                                                                            View Data Chart
+                                                                            {t("View Data Chart")}
                                                                         </button>
                                                                     </div>
                                                                 )}
@@ -4387,15 +4368,15 @@ const Account = () => {
                                                                 className="btn btn-sm border-black d-flex align-items-center mx-1 mb-2"
                                                             >
 
-                                                                <option value="" disabled>Select Quarter</option>
-                                                                    <option value="Q1">Show First Quarter of This Year</option>
-                                                                <option value="Q2">Show Second Quarter of This Year</option>
-                                                                <option value="Q3">Show Third Quarter of This Year</option>
-                                                                <option value="Q4">Show Fourth Quarter of This Year</option>
-                                                                <option value="lastQ1">Show First Quarter of Last Year</option>
-                                                                <option value="lastQ2">Show Second Quarter of Last Year</option>
-                                                                <option value="lastQ3">Show Third Quarter of Last Year</option>
-                                                                <option value="lastQ4">Show Fourth Quarter of Last Year</option>
+                                                                <option value="" disabled>{t("Select Quarter")}</option>
+                                                                    <option value="Q1">{t("Show First Quarter of This Year")}</option>
+                                                                <option value="Q2">{t("Show Second Quarter of This Year")}</option>
+                                                                <option value="Q3">{t("Show Third Quarter of This Year")}</option>
+                                                                <option value="Q4">{t("Show Fourth Quarter of This Year")}</option>
+                                                                <option value="lastQ1">{t("Show First Quarter of Last Year")}</option>
+                                                                <option value="lastQ2">{t("Show Second Quarter of Last Year")}</option>
+                                                                <option value="lastQ3">{t("Show Third Quarter of Last Year")}</option>
+                                                                <option value="lastQ4">{t("Show Fourth Quarter of Last Year")}</option>
                                                             </select>
                                                             <div className={`${true ? 'flex flex-wrap items-start' : ''}`}>
 
@@ -4405,13 +4386,13 @@ const Account = () => {
                                                                         className="btn btn-sm btn-primary d-flex align-items-center mx-1 mt-1 mb-2"
                                                                     >
 
-                                                                        <span>Today's Orders</span>
+                                                                        <span>{t("Today's Orders")}</span>
                                                                     </button>
                                                                     <button
                                                                         onClick={() => showPeriod(addDays(today, -1))}
                                                                         className="btn btn-sm btn-outline-primary d-flex align-items-center mx-1 mt-1 mb-2"
                                                                     >
-                                                                        <span>Yesterday Orders</span>
+                                                                        <span>{t("Yesterday Orders")}</span>
                                                                     </button>
                                                                 </div>
 
@@ -4422,7 +4403,7 @@ const Account = () => {
                                                                     >
                                                                         <span>
                                                                             {
-                                                                                (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
+                                                                                (isChinese ?
                                                                                     ["一月订单", "二月订单", "三月订单", "四月订单", "五月订单", "六月订单", "七月订单", "八月订单", "九月订单", "十月订单", "十一月订单", "十二月订单"][today.getMonth()] :
                                                                                     ["January Orders", "February Orders", "March Orders", "April Orders", "May Orders", "June Orders", "July Orders", "August Orders", "September Orders", "October Orders", "November Orders", "December Orders"][today.getMonth()])
                                                                             }
@@ -4435,7 +4416,7 @@ const Account = () => {
                                                                     >
                                                                         <span>
                                                                             {
-                                                                                (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ?
+                                                                                (isChinese ?
                                                                                     ["十二月订单", "一月订单", "二月订单", "三月订单", "四月订单", "五月订单", "六月订单", "七月订单", "八月订单", "九月订单", "十月订单", "十一月订单"][today.getMonth()] :
                                                                                     ["December Orders", "January Orders", "February Orders", "March Orders", "April Orders", "May Orders", "June Orders", "July Orders", "August Orders", "September Orders", "October Orders", "November Orders"][today.getMonth()])
                                                                             }</span>
@@ -4480,7 +4461,7 @@ const Account = () => {
                                                         <hr class="opacity-50 border-t-2 border-black-1000" />
                                                         {isMobile ? <div >
                                                             <select value={order_table} onChange={(e) => setOrder_table(e.target.value)}>
-                                                                <option value="">Select Specific Dining Table Type</option>
+                                                                <option value="">{t("Select Specific Dining Table Type")}</option>
                                                                 {orderTables.map((option, index) => (
                                                                     <option className='notranslate' key={index} value={option}>{option}</option>
                                                                 ))}
@@ -4488,13 +4469,13 @@ const Account = () => {
                                                             </select>
                                                             &nbsp;
                                                             <select value={order_status} onChange={(e) => setOrder_status(e.target.value)}>
-                                                                <option value="">Select Specific Payment Type</option>
+                                                                <option value="">{t("Select Specific Payment Type")}</option>
                                                                 {Array.from(new Set(orders?.map(order => order?.status))).map((option, index) => (
-                                                                    <option class="notranslate" key={index} value={option}>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(option) : option}</option>
+                                                                    <option class="notranslate" key={index} value={option}>{isChinese ? translate(option) : option}</option>
                                                                 ))}
                                                                 {/* The options will be dynamically created here */}
                                                             </select>
-                                                            <div><b>Hint: Click on an order to see more details.</b></div>
+                                                            <div><b>{t("Hint: Click on an order to see more details.")}</b></div>
 
                                                         </div> : null
                                                         }
@@ -4514,17 +4495,17 @@ const Account = () => {
 
 
                                                                     <tr>
-                                                                        {isMobile ? null : <th className="notranslate" >Number.</th>}
+                                                                        {isMobile ? null : <th className="notranslate" >{t("Number.")}</th>}
                                                                         {(isLocalHost)
                                                                             ?
-                                                                            <th className="order-number" >Order ID</th>
+                                                                            <th className="order-number" >{t("Order ID")}</th>
                                                                             :
                                                                             <></>
                                                                         }
                                                                         <th className="order-name" >
                                                                             {!isMobile ?
                                                                                 <select value={order_table} onChange={(e) => setOrder_table(e.target.value)}>
-                                                                                    <option value="">Select Specific Dining Table Type</option>
+                                                                                    <option value="">{t("Select Specific Dining Table Type")}</option>
                                                                                     {orderTables.map((option, index) => (
                                                                                         <option className='notranslate' key={index} value={option}>{option}</option>
                                                                                     ))}
@@ -4536,17 +4517,17 @@ const Account = () => {
                                                                         <th className="order-status" >
                                                                             {!isMobile ?
                                                                                 <select value={order_status} onChange={(e) => setOrder_status(e.target.value)}>
-                                                                                    <option value="">Select Specific Payment Type</option>
+                                                                                    <option value="">{t("Select Specific Payment Type")}</option>
                                                                                     {Array.from(new Set(orders?.map(order => order?.status))).map((option, index) => (
-                                                                                        <option key={index} value={option}>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(option) : option}</option>
+                                                                                        <option key={index} value={option}>{isChinese ? translate(option) : option}</option>
                                                                                     ))}
                                                                                     {/* The options will be dynamically created here */}
                                                                                 </select>
-                                                                                : "Type"
+                                                                                : t("Type")
                                                                             }
                                                                         </th>
-                                                                        <th className="order-total" >Price</th>
-                                                                        <th className="order-date" >Date</th>
+                                                                        <th className="order-total" >{t("Price")}</th>
+                                                                        <th className="order-date" >{t("Date")}</th>
                                                                     </tr>
                                                                 </thead>
 
@@ -4634,8 +4615,8 @@ const Account = () => {
                                                                                                 :
                                                                                                 null
                                                                                             }
-                                                                                            {order.tableNum === "" ? "Takeout" : order.tableNum}</td>
-                                                                                        <td className="order-status notranslate" data-title="Status" style={{ whiteSpace: "nowrap" }}>{localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(order.status) : order.status} </td>
+                                                                                            {order.tableNum === "" ? t("Takeout") : order.tableNum}</td>
+                                                                                        <td className="order-status notranslate" data-title="Status" style={{ whiteSpace: "nowrap" }}>{isChinese ? translate(order.status) : order.status} </td>
                                                                                         <td className="order-total" data-title="Total" style={{ whiteSpace: "nowrap" }}><span className=" amount">
                                                                                             <span className='notranslate'>
                                                                                                 {"$" + roundToTwoDecimalsTofix(order.total)}
@@ -4716,14 +4697,14 @@ const Account = () => {
                                                                                                     </button>
                                                                                                     <button className="border-black p-2 m-2 bg-orange-500 text-white hover:bg-orange-700 focus:outline-none focus:ring-2 focus:ring-orange-300" onClick={() => MerchantReceipt(order.store, order.receiptData, order.metadata.discount, order.tableNum, order.metadata.service_fee, order.total, order.metadata.tips)}>
 
-                                                                                                        Print Receipt
+                                                                                                        {t("Print Receipt")}
                                                                                                     </button>
                                                                                                     {/* <button onClick={() => deleteDocument(order.id)}>
                                                   Delete Document
                                                 </button> */}
                                                                                                     <button className="border-black p-2 m-2 bg-gray-500 text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-300" onClick={() => toggleExpandedOrderId(order.id)}
                                                                                                     >
-                                                                                                        {expandedOrderIds.includes(order.id) ? "Close Details" : "View Details"}
+                                                                                                        {expandedOrderIds.includes(order.id) ? t("Close Details") : t("View Details")}
                                                                                                     </button>
                                                                                                 </td>
                                                                                             )
@@ -4749,24 +4730,24 @@ const Account = () => {
                                                                                                                 </button>
                                                                                                                 <button className="border-black p-2 m-2 bg-orange-500 text-white hover:bg-orange-700 focus:outline-none focus:ring-2 focus:ring-orange-300" onClick={() => MerchantReceipt(order.store, order.receiptData, order.metadata.discount, order.tableNum, order.metadata.service_fee, order.total, order.metadata.tips)}>
 
-                                                                                                                    Print Receipt
+                                                                                                                    {t("Print Receipt")}
                                                                                                                 </button>
                                                                                                                 {/* <button onClick={() => deleteDocument(order.id)}>
                                                                                                                                   Delete Document
                                                                                                                                 </button> */}
                                                                                                                 <button className="border-black p-2 m-2 bg-gray-500 text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-300" onClick={() => toggleExpandedOrderId(order.id)}
                                                                                                                 >
-                                                                                                                    {expandedOrderIds.includes(order.id) ? "Close Details" : "View Details"}
+                                                                                                                    {expandedOrderIds.includes(order.id) ? t("Close Details") : t("View Details")}
                                                                                                                 </button>
                                                                                                             </div>
                                                                                                             : null
                                                                                                         }
                                                                                                         {order.status !== "Canceled" &&
                                                                                                             <span>
-                                                                                                                Order ID: {order.id}</span>
+                                                                                                                {t("Order ID:")} {order.id}</span>
                                                                                                         }
                                                                                                         {isMobile
-                                                                                                            ? <p>Date: <span className='notranslate'>{order.date}</span></p>
+                                                                                                            ? <p>{t("Date:")} <span className='notranslate'>{order.date}</span></p>
                                                                                                             : null}
 
 
@@ -4776,11 +4757,7 @@ const Account = () => {
                                                                                                         {JSON.parse(order.receiptData).map((item, index) => (
                                                                                                             <div className="receipt-item" key={item.id}>
                                                                                                                 <p className='notranslate'>
-                                                                                                                    {(/^#@%\d+#@%/.test(item?.name)) ? 
-                                                                                                                    localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")
-                                                                                                                     ? t(item?.CHI) : (item?.name.replace(/^#@%\d+#@%/, ''))
-                                                                                                                        : localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") 
-                                                                                                                        ? t(item?.CHI) : (item?.name)} 
+                                                                                                                    {(isChinese && item?.CHI) || item?.name?.replace(/^#@%\d+#@%/, '') || item?.CHI}
                                                                                                                         {Object.entries(item?.attributeSelected || {}).length > 0 ? 
                                                                                                                         "(" + Object.entries(item?.attributeSelected).map(([key, value]) => {
                                                                                                                             // 如果是开台商品的特殊属性，显示友好的信息
@@ -4797,8 +4774,7 @@ const Account = () => {
                                                                                                                                             const hours = date.getHours().toString().padStart(2, '0');
                                                                                                                                             const minutes = date.getMinutes().toString().padStart(2, '0');
                                                                                                                                             const formattedTime = `${hours}:${minutes}`;
-                                                                                                                                            const lang = localStorage.getItem("Google-language");
-                                                                                                                                            if (lang?.includes("Chinese") || lang?.includes("中")) {
+                                                                                                                                            if (isChinese) {
                                                                                                                                                 return `开台时间: ${formattedTime}`;
                                                                                                                                             } else {
                                                                                                                                                 return `Start Time: ${formattedTime}`;
@@ -4814,17 +4790,17 @@ const Account = () => {
                                                                                                                     &nbsp;x&nbsp;{(/^#@%\d+#@%/.test(item?.name)) ? round2digt(Math.round(item.quantity) / (item?.name.match(/#@%(\d+)#@%/)?.[1])) : item.quantity}
                                                                                                                     &nbsp;@&nbsp; ${(/^#@%\d+#@%/.test(item?.name)) ? ((roundToTwoDecimalsTofix(item.itemTotalPrice)) / roundToTwoDecimalsTofix(Math.round(item.quantity) / (item?.name.match(/#@%(\d+)#@%/)?.[1]))) :
                                                                                                                         roundToTwoDecimalsTofix(roundToTwoDecimalsTofix(item.itemTotalPrice) / roundToTwoDecimalsTofix(Math.round(item.quantity)))}
-                                                                                                                    &nbsp;each = ${roundToTwoDecimalsTofix(item.itemTotalPrice)}</p>
+                                                                                                                    &nbsp;{t("each = $")}{roundToTwoDecimalsTofix(item.itemTotalPrice)}</p>
                                                                                                             </div>
                                                                                                         ))}
                                                                                                         {order.status !== "Canceled" && (
                                                                                                             <>
-                                                                                                                <p>Discount: $ <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.discount)}</span></p>
-                                                                                                                <p>Subtotal: $ <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.subtotal)}</span></p>
-                                                                                                                <p>Service fee: $ <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.service_fee)}</span></p>
-                                                                                                                <p>Tax: $ <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.tax)}</span></p>
-                                                                                                                <p>Gratuity: $ <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.tips)}</span></p>
-                                                                                                                <p>Total: $ <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.total)}</span></p>
+                                                                                                                <p>{t("Discount: $")} <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.discount)}</span></p>
+                                                                                                                <p>{t("Subtotal: $")} <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.subtotal)}</span></p>
+                                                                                                                <p>{t("Service fee: $")} <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.service_fee)}</span></p>
+                                                                                                                <p>{t("Tax: $")} <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.tax)}</span></p>
+                                                                                                                <p>{t("Gratuity: $")} <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.tips)}</span></p>
+                                                                                                                <p>{t("Total: $")} <span className='notranslate'>{roundToTwoDecimalsTofix(order?.metadata?.total)}</span></p>
                                                                                                             </>
                                                                                                         )}
 
@@ -4880,7 +4856,8 @@ const Account = () => {
 }
 
 
-const renderLegend = (props) => {
+const RevenueLegend = (props) => {
+    const { t, isChinese } = useLanguage();
     const { payload } = props;
     let revenue = 0;
     payload.forEach(entry => {
@@ -4891,12 +4868,12 @@ const renderLegend = (props) => {
 
     ];
     function translate(input) {
-        const translation = translations.find(t => t.input.toLowerCase() === input.toLowerCase());
-        return translation ? translation.output : "Translation not found";
+        const translation = translations.find(t => t.input.toLowerCase() === input?.toLowerCase?.());
+        return translation ? translation.output : input;
     }
 
     function fanyi(input) {
-        return localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(input) : input
+        return isChinese ? translate(input) : input
     }
     return (
         <ul>
@@ -4915,7 +4892,7 @@ const renderLegend = (props) => {
                 </div>
             ) : (
                 <li key="revenue">
-                    No Business Data On Date Range
+                    {t("No Business Data On Date Range")}
                 </li>
             )}
 
