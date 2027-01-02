@@ -7,6 +7,7 @@ import Cart from './inStore_shop_cart';
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
+  writeBatch: () => ({ set: jest.fn(), commit: async () => {} }),
   collection: (...parts) => parts.pop(), query: jest.fn(), onSnapshot: () => () => {},
   setDoc: async () => {}, doc: jest.fn(), addDoc: jest.fn()
 }));

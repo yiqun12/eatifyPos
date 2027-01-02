@@ -24,14 +24,18 @@ export function lineTotal(item) {
   return Math.round(unit * (item.quantity ?? 1) * 100) / 100;
 }
 
+export function cartLineKey(item) {
+  // Two openings can share a timestamp and product but have independent timers.
+  return item.isTableItem && item.count
+    ? JSON.stringify([item.id, item.count])
+    : item.id + '-' + JSON.stringify(item.attributeSelected);
+}
+
 export function groupAndSumItems(items) {
   const groups = new Map();
   // Keep the original row ID when a new item is prepended to the cart.
   for (const item of [...items].reverse()) {
-    // Two openings can share a timestamp and product but have independent timers.
-    const key = item.isTableItem && item.count
-      ? JSON.stringify([item.id, item.count])
-      : item.id + '-' + JSON.stringify(item.attributeSelected);
+    const key = cartLineKey(item);
     const previous = groups.get(key);
     const total = lineTotal(item);
     if (!previous) {

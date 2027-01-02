@@ -8,6 +8,7 @@ import Cart from './inStore_shop_cart';
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
+  writeBatch: () => ({ set: jest.fn(), commit: async () => {} }),
   collection: jest.fn(), query: jest.fn(), onSnapshot: () => () => {},
   setDoc: jest.fn(), doc: () => ({}), addDoc: jest.fn()
 }));
@@ -19,6 +20,7 @@ jest.mock('./dnd_test', () => () => null);
 
 beforeEach(() => {
   localStorage.clear();
+  setDoc.mockResolvedValue(undefined);
   addDoc.mockResolvedValue({ id: 'test' });
 });
 
