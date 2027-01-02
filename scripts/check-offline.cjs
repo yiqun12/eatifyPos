@@ -142,3 +142,60 @@ test('seat board reuses only unchanged customer layouts and refreshes occupancy'
   });
   for (const [step, passed] of Object.entries(result)) assert.equal(passed, true, step);
 });
+
+test('touch swipes across the seat iframe scroll without opening a table', {timeout: 20000}, async t => {
+  const root = path.resolve(process.env.BUILD_PATH || 'build');
+  const browser = await chromium.launch({channel:'chrome'});
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport:{width:390, height:480}, isMobile:true, hasTouch:true, deviceScaleFactor:2
+  });
+  await page.route('http://pos.test/**', route => {
+    const name = new URL(route.request().url()).pathname;
+    if (name === '/') return route.fulfill({contentType:'text/html', body:`
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <body style="margin:0"><script>
+        window.events = [];
+        window.onmessage = e => events.push(e.data);
+      </script><iframe src="/seat.html" width="390" height="380" style="border:0"></iframe>`});
+    return /^\/(seat\.html|pos-assets\/)/.test(name)
+      ? route.fulfill({path:path.join(root, name)}) : route.abort();
+  });
+  await page.goto('http://pos.test/');
+  await page.evaluate(() => {
+    const key = 'demo_restaurant_seat_arrangement';
+    localStorage.setItem(key, JSON.stringify({chair:[], wall:[], table:[
+      {type:'rect', tableName:'A', left:180, top:80, width:80, height:80},
+      {type:'circle', tableName:'B', left:1400, top:516, radius:29}
+    ]}));
+    document.querySelector('iframe').contentWindow.postMessage(key, '*');
+  });
+  await page.waitForFunction(() => events.includes('customer mode active'));
+  const frame = page.frames()[1];
+  const point = name => frame.evaluate(id => {
+    const rect = canvas.upperCanvasEl.getBoundingClientRect();
+    const center = canvas.getObjects().find(o => o.tableName === id).getCenterPoint();
+    return [rect.left + center.x, rect.top + center.y];
+  }, name);
+  const cdp = await page.context().newCDPSession(page);
+  async function swipe([x, y], dx, dy) {
+    for (let i = 0; i <= 8; i++) {
+      await cdp.send('Input.dispatchTouchEvent', {type:i ? 'touchMove' : 'touchStart',
+        touchPoints:[{x:x + dx * i / 8, y:y + dy * i / 8}]});
+    }
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  }
+  await swipe(await point('A'), -165, 0);
+  await frame.waitForFunction(() => document.querySelector('#canvas-container').scrollLeft > 80);
+  for (let i = 0; i < 5; i++) await swipe([345, 200], -295, 0);
+  await frame.waitForFunction(() => {
+    const host = document.querySelector('#canvas-container');
+    return host.scrollLeft + host.clientWidth >= host.scrollWidth - 1;
+  });
+  await swipe([210, 330], 0, -295);
+  await frame.waitForFunction(() => canvas.upperCanvasEl.getBoundingClientRect().bottom <= innerHeight);
+  assert.deepEqual(await page.evaluate(() => events), ['customer mode active']);
+  await page.touchscreen.tap(...await point('B'));
+  await page.waitForFunction(() => events.includes('selected_table B'));
+  assert.deepEqual(await page.evaluate(() => events), ['customer mode active', 'selected_table B']);
+});
