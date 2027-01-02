@@ -177,3 +177,64 @@ test("a rejected edit restores both the ticket and its latest shared timer rule"
     ...row.posTimer, billingRule: "first_hour_block_then_15min"
   });
 });
+
+describe('opening a table', () => {
+  const snapshot = product => ({ exists: () => true, data: () => ({ product }) });
+  const active = () => true;
+
+  test('cached orders and known empty tables open without network access', async () => {
+    const { prepareTableCart } = require('./cartRevision');
+    const load = jest.fn();
+    localStorage.setItem('A', '[{"quantity":1}]');
+    localStorage.setItem('B', '[]');
+    await prepareTableCart('A', load, active);
+    await prepareTableCart('B', load, active);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  test('cold open waits for the order and preserves a newer live snapshot', async () => {
+    const { prepareTableCart, readCart, applyCartSnapshot } = require('./cartRevision');
+    let reply;
+    const ready = prepareTableCart('A', () => new Promise(resolve => { reply = resolve; }), active);
+    expect(readCart('A')).toBeNull();
+    applyCartSnapshot('A', { product: '[{"quantity":2}]' });
+    reply(snapshot('[{"quantity":1}]'));
+    await ready;
+    expect(readCart('A')).toBe('[{"quantity":2}]');
+  });
+
+  test('missing or damaged local data is recovered without initializing the remote cart', async () => {
+    const { prepareTableCart, readCart } = require('./cartRevision');
+    localStorage.setItem('A', 'bad');
+    await prepareTableCart('A', () => snapshot('[{"quantity":1}]'), active);
+    expect(readCart('A')).toBe('[{"quantity":1}]');
+    await prepareTableCart('B', () => ({ exists: () => false, metadata: {fromCache:false} }), active);
+    expect(readCart('B')).toBe('[]');
+  });
+
+  test('a failed, invalid or unconfirmed read does not create an empty cart', async () => {
+    const { prepareTableCart, readCart } = require('./cartRevision');
+    for (const load of [
+      () => Promise.reject(new Error('offline')),
+      () => snapshot('null'),
+      () => ({ exists: () => false, metadata: {fromCache:true} })
+    ]) {
+      await expect(prepareTableCart('A', load, active)).rejects.toThrow();
+      expect(readCart('A')).toBeNull();
+    }
+    await prepareTableCart('A', () => snapshot('[]'), () => false);
+    expect(readCart('A')).toBeNull();
+  });
+});
+
+test('a cold table read restores the original opening and preserves the next empty seat ID', async () => {
+  const { prepareTableCart, readCart } = require('./cartRevision');
+  const { currentOrder, storedOrder } = require('./serviceOrders');
+  const order = { id: 'party', openedAt: '2027-01-01-12-59-59-99', day: '2026-12-31', number: 7 };
+  const load = data => () => ({ exists: () => true, data: () => data });
+  await prepareTableCart('shop-A', load({ product: '[{"quantity":1}]', posOrder: order }), () => true);
+  expect(readCart('shop-A')).toEqual('[{"quantity":1}]');
+  expect(currentOrder('shop-A')).toEqual(order);
+  await prepareTableCart('shop-B', load({ product: '[]', nextOrderId: 'next' }), () => true);
+  expect(storedOrder('shop-B')).toEqual({ nextId: 'next' });
+});

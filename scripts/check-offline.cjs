@@ -280,3 +280,54 @@ test('editing on a phone zooms the visible map without changing the table', {tim
   await touch('touchEnd');
   assert.equal(await page.evaluate(() => canvas.getObjects('rect')[0].left), 150);
 });
+
+test('late seat saves keep the draft locked and recover an empty viewport', {timeout: 15000}, async t => {
+  const root = path.resolve(process.env.BUILD_PATH || 'build');
+  const browser = await chromium.launch({channel:'chrome'});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    return url.origin === 'http://pos.test' && /^\/(seat\.html|pos-assets\/)/.test(url.pathname)
+      ? route.fulfill({path:path.join(root, url.pathname)}) : route.abort();
+  });
+  await page.goto('http://pos.test/seat.html');
+  await page.evaluate(() => {
+    const key = 'shop_restaurant_seat_arrangement';
+    localStorage.setItem(key, JSON.stringify({table:[
+      {type:'rect', tableName:'A', width:60, height:60, left:120, top:90}
+    ]}));
+    window.postMessage(key, location.origin);
+  });
+  await page.waitForFunction(() => canvas.getObjects('rect').length === 1);
+  await page.click('.admin-mode');
+  const result = await page.evaluate(() => {
+    window.alert = () => {};
+    canvas.setViewportTransform([4,0,0,4,-1500,-900]);
+    const original = window.setTimeout;
+    let timeout;
+    window.setTimeout = (fn, delay, ...args) => {
+      if (delay === 30000) timeout = fn;
+      return original(fn, delay, ...args);
+    };
+    saveButton.click();
+    window.setTimeout = original;
+    const {id, layout} = pendingLayout;
+    timeout();
+    document.querySelector('.customer-mode').click();
+    const locked = current_mode === 'admin' && document.body.inert && pendingLayout?.id === id;
+    const reply = data => window.dispatchEvent(new MessageEvent('message', {
+      source:window, origin:location.origin, data
+    }));
+    reply({type:'seatLayoutResult', store, id, cached:false});
+    const confirmed = current_mode === 'customer' && !document.body.inert && !pendingLayout;
+    reply({type:'seatLayoutFallback', store, layout});
+    const table = canvas.getObjects('rect')[0];
+    const box = table.getBoundingRect();
+    const view = visibleCanvas();
+    return {locked, confirmed, unchanged:table.left === 120 && table.top === 90,
+      visible:box.left >= view.left && box.top >= view.top &&
+        box.left + box.width <= view.right && box.top + box.height <= view.bottom};
+  });
+  for (const [step, passed] of Object.entries(result)) assert.equal(passed, true, step);
+});

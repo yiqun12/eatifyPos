@@ -174,3 +174,37 @@ export async function commitCarts(store, date, changes, addWrites) {
   }
   await Promise.all(writes);
 }
+
+function validCart(raw) {
+  try {
+    return Array.isArray(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
+// Opening a table must never write a cart to Firestore. A missing local key
+// may just mean the shop's initial snapshot hasn't arrived yet.
+export async function prepareTableCart(key, load, current) {
+  if (validCart(readCart(key))) return;
+  let snapshot;
+  try {
+    snapshot = await load();
+  } catch (error) {
+    if (!current() || validCart(readCart(key))) return;
+    throw error;
+  }
+  // A live listener can populate the cart while the read is in flight.
+  if (!current() || validCart(readCart(key))) return;
+  if (!snapshot.exists()) {
+    if (snapshot.metadata?.fromCache) throw new Error('Unconfirmed table');
+  }
+  const data = snapshot.exists() ? snapshot.data() : { product: '[]' };
+  const product = cartWithTimerRules(data);
+  if (!validCart(product)) throw new Error('Invalid order');
+  // Restore the opening identity (or nextOrderId) with the cart, just as
+  // the live listener does. Never write an empty cart when opening a table.
+  if (!applyCartSnapshot(key, { ...data, product }, snapshot.metadata?.hasPendingWrites)) {
+    throw new Error('Stale order');
+  }
+}

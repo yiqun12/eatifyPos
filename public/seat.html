@@ -226,6 +226,7 @@
 
     let baseLayout
     let pendingLayout = null
+    let uncachedView
     const saveButton = document.querySelector('.save-mode')
     const saveLabel = saveButton.innerHTML
     function finishSaving() {
@@ -288,30 +289,34 @@
           return
         }
         baseLayout = layout
+        showCustomerBoard()
+        let cached = event.data.cached !== false
         try {
-          localStorage.setItem(store, layout)
+          // Older hosts only acknowledge the transaction.
+          if (event.data.cached === undefined) localStorage.setItem(store, layout)
           saveViewportState()
         } catch {
-          alert('Layout saved online. Could not update this device’s cache.')
+          cached = false
         }
-        showCustomerBoard()
-        alert('Updated Successful')
+        alert(cached ? 'Updated Successful' : 'Layout saved online. Could not update this device’s cache.')
         return
       }
-      if (typeof event.data !== 'string' || !event.data.endsWith('_restaurant_seat_arrangement')) return
+      const fallback = event.data?.type === 'seatLayoutFallback' ? event.data : null
+      const key = fallback ? fallback.store : event.data
+      if (typeof key !== 'string' || !key.endsWith('_restaurant_seat_arrangement')) return
       // Order snapshots must not interrupt a drag or replace an unsaved layout.
-      if (current_mode === 'admin' && event.data === store) {
+      if (current_mode === 'admin' && key === store) {
         readDemoItems()
         canvas.requestRenderAll()
         return
       }
-      store = event.data
+      store = key
       if (pendingLayout) finishSaving()
-      loadBoard()
-      showCustomerBoard()
+      const reloaded = loadBoard(fallback?.layout)
+      showCustomerBoard(reloaded)
     })
 
-    function showCustomerBoard() {
+    function showCustomerBoard(checkView = true) {
       readDemoItems()
       canvas.discardActiveObject()
       canvas.forEachObject(o => {
@@ -324,12 +329,16 @@
       canvas.selection = false
       canvas.hoverCursor = 'pointer'
       canvas.defaultCursor = 'default'
-      canvas.renderAll()
       document.querySelector('.admin-menu').style.display = 'none'
       document.querySelector('.admin_hello').style.display = 'block'
       document.querySelector('.canvas-controls').style.display = 'none'
       setSeatMode('customer')
       panMode = isSpacePressed = false
+      if (checkView) {
+        ensureTablesVisible()
+        if (loadedBoard) loadedBoard.transform = canvas.viewportTransform.join()
+      }
+      canvas.renderAll()
       window.parent.postMessage('customer mode active', '*')
     }
 
@@ -350,7 +359,33 @@
       return JSON.stringify(layout)
     }
 
-    // New function to save viewport state separately
+    // A saved pan or zoom can leave every table outside the canvas. Customer
+    // mode cannot pan, so fit the layout only when no table can be reached.
+    function ensureTablesVisible() {
+      const [scale, , , , tx, ty] = canvas.viewportTransform
+      if (scale === 1 && tx === 0 && ty === 0) return
+      const tables = canvas.getObjects().filter(o => o.type === 'rect' || o.type === 'circle')
+      if (!tables.length) return
+      const view = visibleCanvas()
+      const width = view.right - view.left
+      const height = view.bottom - view.top
+      if (width <= 0 || height <= 0) return
+      const bounds = tables.map(o => o.getBoundingRect(true, true))
+      if (bounds.some(b => {
+        const x = (b.left + b.width / 2) * scale + tx
+        const y = (b.top + b.height / 2) * scale + ty
+        return x >= view.left && x < view.right && y >= view.top && y < view.bottom
+      })) return
+      const left = Math.min(...bounds.map(b => b.left))
+      const top = Math.min(...bounds.map(b => b.top))
+      const right = Math.max(...bounds.map(b => b.left + b.width))
+      const bottom = Math.max(...bounds.map(b => b.top + b.height))
+      const zoom = Math.min(1, width / (right - left + 24), height / (bottom - top + 24))
+      canvas.setViewportTransform([zoom, 0, 0, zoom,
+        view.left + (width - (left + right) * zoom) / 2,
+        view.top + (height - (top + bottom) * zoom) / 2])
+    }
+
     function saveViewportState() {
       const viewportState = {
         viewportTransform: canvas ? canvas.viewportTransform.slice() : null,
@@ -358,11 +393,14 @@
       };
       
       console.log("💾 Saving viewport state:", viewportState);
-      window.localStorage.setItem(store + "_viewport_state", JSON.stringify(viewportState));
+      uncachedView = { store, viewportState }
+      window.localStorage.setItem(store + "_viewport_state", JSON.stringify(viewportState))
+      uncachedView = null
     }
     
     // New function to load viewport state separately  
     function loadViewportState() {
+      if (uncachedView?.store === store) return uncachedView.viewportState
       const savedState = window.localStorage.getItem(store + "_viewport_state");
       if (savedState) {
         try {
@@ -376,8 +414,7 @@
       return null;
     }
 
-    function loadBoard() {
-      const layout = localStorage.getItem(store)
+    function loadBoard(layout = localStorage.getItem(store)) {
       const viewport = localStorage.getItem(store + "_viewport_state")
       const size = [widthEl.value, heightEl.value].join(":")
       // Only reuse an unchanged customer board. Occupancy is refreshed on every message.
@@ -391,7 +428,7 @@
           loadedBoard.size = size
         }
         canvas.calcOffset()
-        return
+        return false
       }
 
       clearBoard()
@@ -399,6 +436,7 @@
       baseLayout = layout
       loadedBoard = { store, layout, viewport, size,
         dpr: window.devicePixelRatio, transform: canvas.viewportTransform.join() }
+      return true
     }
 
     function clearBoard() {
@@ -1163,7 +1201,8 @@
     })
 
     document.querySelector('.customer-mode').addEventListener('click', () => {
-      loadBoard()
+      if (pendingLayout) return
+      loadBoard(baseLayout)
       showCustomerBoard()
       window.parent.postMessage('reload', '*')
     })
@@ -1174,8 +1213,9 @@
       const layout = serializeLayout()
       const id = generateId()
       const timeout = setTimeout(() => {
-        finishSaving()
-        alert('Save not confirmed. Check the connection and reopen the layout to verify.')
+        // Firestore may still commit. Keep the request ID and draft locked
+        // until the parent reports success or failure, even after a long wait.
+        saveButton.textContent = 'Still saving… Check connection.'
       }, 30000)
       pendingLayout = { id, layout, timeout }
       saveButton.textContent = 'Saving…'
