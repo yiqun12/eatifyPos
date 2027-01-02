@@ -112,11 +112,24 @@ test.each([
   expect(kitchenChanges([first, second], [second])).toEqual([['DeletedSendToKitchen', [first]]]);
 });
 
-test('whole-bill surcharges never print, even when removed from old orders', () => {
-  const fee = { ...tea('a'), id: 'SURCHARGE_ITEM' };
-  expect(kitchenChanges([], [fee])).toEqual([]);
-  expect(kitchenChanges([fee], [])).toEqual([]);
-  expect(kitchenChanges([fee], [tea('b')])).toEqual([['SendToKitchen', [tea('b')]]]);
+const surcharge = (amount, count) => ({
+  id: 'SURCHARGE_ITEM', count, quantity: 1, subtotal: amount, itemTotalPrice: amount
+});
+
+test('adding or removing a surcharge prints just that change alongside already sent dishes', () => {
+  const fee = surcharge(4, 'first');
+  const order = [tea('a')];
+  expect(kitchenChanges(order, [...order, fee])).toEqual([['SendToKitchen', [fee]]]);
+  expect(kitchenChanges([...order, fee], order)).toEqual([['DeletedSendToKitchen', [fee]]]);
+  expect(kitchenChanges([fee], [surcharge(4, 'rebuilt')])).toEqual([]);
+});
+
+test('changing a sent surcharge replaces the previous amount even with quantity one', () => {
+  const first = surcharge(4, 'first');
+  const next = surcharge(6.5, 'second');
+  expect(kitchenChanges([first], [next])).toEqual([
+    ['SendToKitchen', [next]], ['DeletedSendToKitchen', [first]]
+  ]);
 });
 
 test('two registers share a ticket for the same edit, but a later reorder gets a fresh ticket', () => {

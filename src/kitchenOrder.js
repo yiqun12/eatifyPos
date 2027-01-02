@@ -2,12 +2,11 @@ import uuidv5 from 'uuid/v5';
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { lineTotal } from './cartLine';
 
-// Only whole-bill surcharges are excluded from kitchen changes.
-export function isKitchenItem(row) {
-  return row.id !== 'SURCHARGE_ITEM';
-}
-
 function kitchenKey(row) {
+  // A surcharge is itself the amount. Re-entering it can change the row ID.
+  if (row.id === 'SURCHARGE_ITEM') {
+    return JSON.stringify(['surcharge', Math.round(lineTotal(row) * 100 / row.quantity)]);
+  }
   // A timer's price and display text can change without opening a new session.
   if (row.isTableItem || row.posTimer || row.attributeSelected?.['开台商品']) {
     return JSON.stringify(['timer', row.id, row.count]);
@@ -27,7 +26,6 @@ function kitchenKey(row) {
 function kitchenLines(rows) {
   const lines = new Map();
   for (const row of rows) {
-    if (!isKitchenItem(row)) continue;
     const key = kitchenKey(row);
     const quantity = Number(row.quantity);
     if (!Number.isFinite(quantity) || quantity < 0) throw new Error('Invalid kitchen quantity');

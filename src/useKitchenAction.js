@@ -3,7 +3,7 @@ import { doc, getDocFromCache, getDocFromServer } from 'firebase/firestore';
 import { useLanguage } from './Language';
 import { readCart } from './cartRevision';
 import { cartWithTimerRules } from './tableTimer';
-import { isKitchenItem, sendKitchenOrder } from './kitchenOrder';
+import { sendKitchenOrder } from './kitchenOrder';
 
 const checking = new Set();
 
@@ -74,7 +74,7 @@ export function useKitchenAction(db, uid, store, table, clean) {
       const before = localStorage.getItem(sentKey);
       if (before !== raw) {
         const shop = doc(db, 'stripe_customers', uid, 'TitleLogoNameContent', store);
-        const hasDishes = cart.some(isKitchenItem);
+        const hasDishes = cart.length > 0;
         const baseline = await kitchenHistory(shop, key, raw, hasDishes);
         let history = baseline?.product ?? null;
         if (!active()) return;
