@@ -1,5 +1,6 @@
 
 "use client";
+import { useLanguage } from '../Language';
 import React, { useLayoutEffect, useRef } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -16,6 +17,7 @@ const milestones = [
 ] as const;
 
 export default function RoadTimeline() {
+  const { t } = useLanguage();
   const containerRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const pathRef = useRef<SVGPathElement>(null);
@@ -205,10 +207,10 @@ export default function RoadTimeline() {
       
       <div className="absolute top-32 left-0 right-0 z-20 text-center pointer-events-none">
         <h2 className="text-4xl md:text-5xl font-bold text-white">
-          From Concept to Creation,
+          {t("From Concept to Creation,")}
         </h2>
         <h3 className="text-4xl md:text-5xl font-bold text-white mt-2">
-          Our Journey
+          {t("Our Journey")}
         </h3>
       </div>
 
@@ -297,7 +299,7 @@ export default function RoadTimeline() {
             </svg>
 
             <div className="year-text absolute left-1/2 -translate-x-1/2 bottom-full mb-2 text-xl text-white opacity-70 text-center transition-all duration-300 whitespace-nowrap">
-              {milestone.year}
+              {t(milestone.year)}
             </div>
 
             <div className={`text-container absolute top-14 -translate-y-16 ${
@@ -321,14 +323,14 @@ export default function RoadTimeline() {
                   </svg>
                 )}
                 
-                <span className="text-content">{milestone.text}</span>
+                <span className="text-content">{t(milestone.text)}</span>
               </div>
             </div>
           </div>
         ))}
 
         <div ref={futureTextRef} className="future-text absolute text-white text-3xl md:text-4xl font-bold text-center">
-          Hope to build the future with you
+          {t("Hope to build the future with you")}
         </div>
       </div>
     </div>

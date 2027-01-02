@@ -349,7 +349,7 @@ const Food = ({ store }) => {
             key: localStorage.getItem(store)
         });
         localStorage.setItem("Old_" + store, localStorage.getItem(store));
-        alert("Saved Successful");
+        alert(t("Saved Successful"));
 
     };
 
@@ -1158,7 +1158,7 @@ const FoodItem = ({ item, updateItem, deleteFood_array }) => {
                                                 loading="lazy"
                                                 className="h-[80px] w-[80px] hover:scale-125 transition-all cursor-pointer object-cover rounded-md"
                                                 src={gen_img}
-                                                alt={`Generated image ${index + 1}`}
+                                                alt={`${t("Generated image")} ${index + 1}`}
                                                 onClick={() => selectPic(gen_img, item)}
                                             />
                                         </div>

@@ -1239,7 +1239,7 @@ const Food = ({ store, menuDraft }) => {
                           className='text-md font-semibold'
                           style={{ width: "50%" }}
                           type="text" name="category"
-                          placeholder={selectedFoodType === "" ? "Temporary Use" : selectedFoodType}
+                          placeholder={selectedFoodType === "" ? t("Temporary Use") : selectedFoodType}
                           value={selectedFoodType === "" ? newItem.category : selectedFoodType}
                           onChange={handleInputChange}
                           translate="no" />

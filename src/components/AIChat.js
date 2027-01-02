@@ -73,7 +73,7 @@ const AIChat = () => {
   };
 
   const handleSuggestionClick = (suggestion) => {
-    const userMessage = { id: messages.length + 1, text: suggestion, isBot: false };
+    const userMessage = { id: messages.length + 1, text: suggestion, isBot: false, isSuggestion: true };
     setMessages([...messages, userMessage]);
 
     setIsThinking(true);
@@ -144,7 +144,7 @@ const AIChat = () => {
                 key={message.id}
                 className={`ai-chat-message ${message.isBot ? 'ai-bot-message' : 'ai-user-message'}`}
               >
-                {message.text}
+                {message.isBot || message.isSuggestion ? t(message.text) : message.text}
               </div>
             ))}
             {isThinking && <ThinkingIndicator />}
@@ -161,7 +161,7 @@ const AIChat = () => {
                     className="ai-suggestion-btn"
                     onClick={() => handleSuggestionClick(suggestion)}
                   >
-                    {suggestion}
+                    {t(suggestion)}
                   </button>
                 ))}
               </div>

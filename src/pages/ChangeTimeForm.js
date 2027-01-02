@@ -14,6 +14,8 @@ import { useMemo } from 'react';
 
 
 function TimeDropdown({ day, pairIndex, timeType, selectedTime, onTimeChange }) {
+    const { t, isChinese } = useLanguage();
+    const label = timeType === 'Open' ? t('Opening time') : t('Closing time');
     const generateTimeOptions = () => {
         const options = [];
         for (let i = 0; i < 24; i++) {
@@ -30,7 +32,7 @@ function TimeDropdown({ day, pairIndex, timeType, selectedTime, onTimeChange }) 
 
     return (
         <div className="time-row" style={{ whiteSpace: 'nowrap', overflowX: 'auto' }}>
-            <label>{timeType}: </label>
+            <label>{isChinese ? label : timeType}: </label>
             <select
                 value={selectedTime}
                 onChange={(e) => onTimeChange(day, pairIndex, timeType, e.target.value)}
@@ -51,7 +53,7 @@ function DayTimeSelectors({ day, selectedTimePairs, onAddTime, onTimeChange, onD
     return (
         <div>
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
-                <div >{day}</div>
+                <div>{t(day)}</div>
                 <div style={{ display: "flex", margin: "5px" }}>
                     <input
                         className='form-check-input'
@@ -62,7 +64,7 @@ function DayTimeSelectors({ day, selectedTimePairs, onAddTime, onTimeChange, onD
                         translate="no" 
                     />
                     <label >
-                        {selectedTimePairs.closed ? t('Closed') : t('Closed')}
+                        {t('Closed')}
                     </label>
                 </div>
             </div>
@@ -275,7 +277,7 @@ function ChangeTimeForm({ storeID, storeOpenTime }) {
           Open_time: JSON.stringify(businessHours)
         });
         console.log(businessHours)
-        alert("Updated Successful");
+        alert(t("Updated Successful"));
 
         // console.log(bus)
     };

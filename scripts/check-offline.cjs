@@ -325,13 +325,20 @@ test('late seat saves keep the draft locked and recover an empty viewport', {tim
     const reply = data => window.dispatchEvent(new MessageEvent('message', {
       source:window, origin:location.origin, data
     }));
+    reply({type:'seatLanguage', language:'zh'});
+    const localized = saveButton.textContent.includes('仍在保存') &&
+      document.querySelector('.rectangle').textContent.includes('添加方桌') &&
+      document.body.inert && pendingLayout?.id === id && pendingLayout.layout === layout;
     reply({type:'seatLayoutResult', store, id, cached:false});
+    const restoredLabel = saveButton.textContent.includes('保存更改');
+    reply({type:'seatLanguage', language:'en'});
+    const english = saveButton.textContent.includes('Save Change');
     const confirmed = current_mode === 'customer' && !document.body.inert && !pendingLayout;
     reply({type:'seatLayoutFallback', store, layout});
     const table = canvas.getObjects('rect')[0];
     const box = table.getBoundingRect();
     const view = visibleCanvas();
-    return {locked, confirmed, unchanged:table.left === 120 && table.top === 90,
+    return {locked, localized, restoredLabel, english, confirmed, unchanged:table.left === 120 && table.top === 90,
       visible:box.left >= view.left && box.top >= view.top &&
         box.left + box.width <= view.right && box.top + box.height <= view.bottom};
   });

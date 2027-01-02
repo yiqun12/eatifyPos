@@ -72,7 +72,7 @@ const Gallery = () => {
               <div className="relative pt-[56.25%]">
                 <img
                   src={image.src}
-                  alt={image.alt}
+                  alt={t(image.alt)}
                   className="absolute inset-0 w-full h-full object-contain bg-gray-100"
                 />
               </div>

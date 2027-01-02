@@ -756,7 +756,7 @@ const Food = () => {
             <div className="modal-content_ flex notranslate">
               <img className='mr-2'
                 src={myImage}  // Use the imported image here
-                alt="Description"
+                alt={t("Description")}
                 style={{
                   width: '30px',
                   height: '30px',
@@ -1107,7 +1107,7 @@ const Food = () => {
                         {item.image !== "https://imagedelivery.net/D2Yu9GcuKDLfOUNdrm2hHQ/b686ebae-7ab0-40ec-9383-4c483dace800/public" ?
                           <img loading="lazy" className="w-[190px] h-[100px] transition-all cursor-pointer object-cover border-0" src={item.image} alt="" />
                           :
-                          <img className="w-[190px] h-[100px] transition-all cursor-pointer object-cover border-0" src={'https://imagedelivery.net/D2Yu9GcuKDLfOUNdrm2hHQ/89cb3a8a-0904-4774-76c9-3ffaa41c5200/public'} alt="White placeholder" />
+                          <img className="w-[190px] h-[100px] transition-all cursor-pointer object-cover border-0" src={'https://imagedelivery.net/D2Yu9GcuKDLfOUNdrm2hHQ/89cb3a8a-0904-4774-76c9-3ffaa41c5200/public'} alt={t("White placeholder")} />
                         }
                       </div>
                       <div className="text-align-top" style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'flex-start' }}>

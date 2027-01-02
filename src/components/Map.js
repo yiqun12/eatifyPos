@@ -46,7 +46,7 @@ const MapComponent = () => {
               <Marker
                 key={location.name}
                 position={location.pos}
-                title={location.name}
+                title={t(location.name)}
               />
             ))}
           </GoogleMap>

@@ -63,7 +63,7 @@ const Testimonials = () => {
                 viewport={{ once: true }}
                 transition={{ duration: 0.5, delay: index * 0.1 }}
               >
-                <p className="text-sm sm:text-base text-gray-600 mb-4 sm:mb-6">"{testimonial.content}"</p>
+                <p className="text-sm sm:text-base text-gray-600 mb-4 sm:mb-6">"{t(testimonial.content)}"</p>
                 <div className="flex items-center">
                   <img
                     className="h-10 w-10 sm:h-12 sm:w-12 rounded-full object-cover"
@@ -72,7 +72,7 @@ const Testimonials = () => {
                   />
                   <div className="ml-3 sm:ml-4">
                     <h4 className="text-base sm:text-lg font-semibold text-gray-900">{testimonial.author}</h4>
-                    <p className="text-sm sm:text-base text-gray-500">{testimonial.role}</p>
+                    <p className="text-sm sm:text-base text-gray-500">{t(testimonial.role)}</p>
                   </div>
                 </div>
               </motion.div>
