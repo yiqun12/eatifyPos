@@ -244,11 +244,38 @@
       canvas.upperCanvasEl.style.touchAction = mode === 'customer' ? 'manipulation' : 'none'
     }
 
-    // Fabric 4 cancels touchstart even with allowTouchScrolling. In customer
-    // mode the browser scrolls on a swipe and sends a mouse event only for a tap.
-    document.getElementById('canvas-container').addEventListener('touchstart', event => {
-      if (current_mode === 'customer') event.stopPropagation()
+    const seatHost = document.getElementById('canvas-container')
+    let seatTouch = null
+    let scrollingUntil = 0
+
+    // Horizontal scrolling belongs to the map, vertical scrolling to the iframe.
+    // Older browsers without scrollend fall back to a short quiet period.
+    document.addEventListener('scroll', event => {
+      if (event.target !== seatHost && event.target !== document) return
+      scrollingUntil = performance.now() + 80
+      seatTouch = null
     }, { capture: true, passive: true })
+    document.addEventListener('scrollend', event => {
+      if (event.target === seatHost || event.target === document) scrollingUntil = 0
+    }, true)
+
+    // Let the browser scroll instead of letting Fabric cancel touchstart.
+    // Remember a stop gesture now, before momentum ends under the finger.
+    seatHost.addEventListener('touchstart', event => {
+      if (current_mode !== 'customer') return
+      event.stopPropagation()
+      seatTouch = event.touches.length === 1 && performance.now() >= scrollingUntil
+        ? { target: canvas.findTarget(event) } : null
+    }, { capture: true, passive: true })
+
+    seatHost.addEventListener('touchend', event => {
+      const start = seatTouch
+      seatTouch = null
+      if (current_mode !== 'customer' || !event.cancelable) return
+      // Suppress the synthetic mouse click if the finger crossed a table edge.
+      if (!start || start.target !== canvas.findTarget(event)) event.preventDefault()
+    }, { passive: false })
+    seatHost.addEventListener('touchcancel', () => { seatTouch = null })
 
     // let external_board = {
     window.addEventListener('message', function (event) {

@@ -165,6 +165,7 @@ test('touch swipes across the seat iframe scroll without opening a table', {time
   await page.evaluate(() => {
     const key = 'demo_restaurant_seat_arrangement';
     localStorage.setItem(key, JSON.stringify({chair:[], wall:[], table:[
+      {type:'rect', tableName:'C', left:98, top:80, width:80, height:80},
       {type:'rect', tableName:'A', left:180, top:80, width:80, height:80},
       {type:'circle', tableName:'B', left:1400, top:516, radius:29}
     ]}));
@@ -185,6 +186,24 @@ test('touch swipes across the seat iframe scroll without opening a table', {time
     }
     await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
   }
+  // Move less than the browser's swipe threshold, across the gap from A to C.
+  const [x, y] = await point('A');
+  await swipe([x - 37, y], -8, 0);
+  // Reproduce the ordering of a tap that arrests momentum without depending
+  // on the speed or duration of a particular device's inertial scroll.
+  await frame.evaluate(() => {
+    const host = document.querySelector('#canvas-container');
+    document.addEventListener('touchstart', () => {
+      host.dispatchEvent(new Event('scroll'));
+      host.addEventListener('touchstart', () => host.dispatchEvent(new Event('scrollend')),
+        { once:true, capture:true });
+    }, { once:true, capture:true });
+  });
+  await page.touchscreen.tap(x, y);
+  assert.deepEqual(await page.evaluate(() => events), ['customer mode active']);
+  await page.touchscreen.tap(x, y);
+  await page.waitForFunction(() => events.includes('selected_table A'));
+  assert.deepEqual(await page.evaluate(() => events.splice(1)), ['selected_table A']);
   await swipe(await point('A'), -165, 0);
   await frame.waitForFunction(() => document.querySelector('#canvas-container').scrollLeft > 80);
   for (let i = 0; i < 5; i++) await swipe([345, 200], -295, 0);
@@ -192,8 +211,12 @@ test('touch swipes across the seat iframe scroll without opening a table', {time
     const host = document.querySelector('#canvas-container');
     return host.scrollLeft + host.clientWidth >= host.scrollWidth - 1;
   });
+  await frame.evaluate(() => {
+    window.stopped = false;
+    document.addEventListener('scrollend', () => { window.stopped = true; }, {once:true});
+  });
   await swipe([210, 330], 0, -295);
-  await frame.waitForFunction(() => canvas.upperCanvasEl.getBoundingClientRect().bottom <= innerHeight);
+  await frame.waitForFunction(() => window.stopped && canvas.upperCanvasEl.getBoundingClientRect().bottom <= innerHeight);
   assert.deepEqual(await page.evaluate(() => events), ['customer mode active']);
   await page.touchscreen.tap(...await point('B'));
   await page.waitForFunction(() => events.includes('selected_table B'));
