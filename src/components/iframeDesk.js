@@ -1,9 +1,10 @@
 import { orderFields, currentOrder, orderLabel, recoverNumber } from "../serviceOrders";
+import { saveSeatLayout, SeatLayoutError } from '../seatLayout';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
 import './style.css';
 import { useCallback, useState, useEffect } from 'react';
-import { collection, doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, deleteField } from "firebase/firestore";
+import { collection, doc, getDoc, addDoc, setDoc } from "firebase/firestore";
 import { db } from '../firebase/index';
 import { useMyHook } from '../pages/myHook';
 import Button from '@mui/material/Button';
@@ -33,7 +34,10 @@ const Iframe = forwardRef(({ src, width, height, storeName, title, seatActive },
         }
     }, [storeName, seatActive]);
 
-    useImperativeHandle(ref, () => ({ sendMessage }), [sendMessage]);
+    useImperativeHandle(ref, () => ({
+        sendMessage,
+        owns: source => iframeRef.current?.contentWindow === source
+    }), [sendMessage]);
     useEffect(() => {
         sendMessage();
     }, [title, sendMessage]);
@@ -124,7 +128,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                 localStorage.setItem("TitleLogoNameContent", JSON.stringify(rest));
                 console.log("rest")
                 console.log(rest.restaurant_seat_arrangement)
-                localStorage.setItem(store + '_restaurant_seat_arrangement', rest.restaurant_seat_arrangement)
+                localStorage.setItem(store + '_restaurant_seat_arrangement', rest.restaurant_seat_arrangement ?? 'null')
                 setTitle(Math.random())
                 saveId(Math.random());
             }
@@ -305,7 +309,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
     const [selectedSeatMode, setSelectedSeatMode] = useState("customer");
     // the below messageHandler + useEffect() below allows for communication from iframe to parent window
     const messageHandler = useCallback((event) => {
-        // console.log(event.data);
+        if (typeof event.data !== 'string') return;
 
         // the code serves to communicate with the iframe
         if (event.data.includes('selected_table')) {
@@ -334,9 +338,6 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         } else if (event.data === "customer mode active") {
             setSelectedSeatMode("customer");
             //synOldLayOut(store)
-        } else if (event.data === "save mode active") {
-            setSelectedSeatMode("customer");
-            handleFormSubmit(store)
         } else if (event.data === "table_deselected") {
             setSelectedTable("null");
             saveId(Math.random());
@@ -453,55 +454,32 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         sessionStorage.setItem(sessionStorage.getItem("tableMode"), JSON.stringify(cartItems));
     }
 
-    function compareLayouts(layout1, layout2) {
-        const getTableNames = (layout) => layout.table.map(t => t.tableName);
-        const tableNames1 = getTableNames(layout1);
-        const tableNames2 = getTableNames(layout2);
-
-        const added = tableNames2.filter(name => !tableNames1.includes(name)).map(name => ({ name, change: 'added' }));
-        const deleted = tableNames1.filter(name => !tableNames2.includes(name)).map(name => ({ name, change: 'deleted' }));
-
-        return [...added, ...deleted];
-    }
-
     const synOldLayOut = async (store) => {
         const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
         const old_layout = await getDoc(docRef)
         //console.log("hello")
-        localStorage.setItem(store + "_restaurant_seat_arrangement", old_layout.data().restaurant_seat_arrangement)
+        localStorage.setItem(store + "_restaurant_seat_arrangement", old_layout.data().restaurant_seat_arrangement ?? 'null')
         setTitle(Math.random())
         handleClick()
         saveId(Math.random());
     }
 
-    const handleFormSubmit = async (store) => {
-
-        const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
-        const old_layout = await getDoc(docRef)
-        const combined = compareLayouts(JSON.parse(old_layout.data().restaurant_seat_arrangement), JSON.parse(localStorage.getItem(store + "_restaurant_seat_arrangement")))
-        console.log(combined)
-        combined.forEach(async (item) => {
-            if (item.change === 'added') {
-                console.log("added")
-                const docRefTable_ = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", store + "-" + item.name)
-                // Corrected the syntax for concatenating `store` and `item.id`
-                await setDoc(docRefTable_, { product: "[]", nextOrderId: doc(docRefTable_.parent).id }, { merge: true });
-                console.log(`Added: ${item.name}`);
-            } else if (item.change === 'deleted') {
-                // Corrected the syntax here as well
-                await deleteDoc(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", store + "-" + item.name));
-                console.log(`Deleted: ${item.name}`);
+    useEffect(() => {
+        const save = async event => {
+            const request = event.data;
+            if (request?.type !== 'saveSeatLayout' || event.origin !== window.location.origin ||
+                !iframeRef.current?.owns(event.source) || request.store !== store + '_restaurant_seat_arrangement') return;
+            let error;
+            try {
+                await saveSeatLayout(db, user.uid, store, request.base, request.layout);
+            } catch (e) {
+                error = e instanceof SeatLayoutError ? e.message : 'Layout not saved. Check your connection and try again.';
             }
-        });
-        //console.log(compareLayouts(JSON.parse(old_layout.data().restaurant_seat_arrangement), JSON.parse(localStorage.getItem(store + "_restaurant_seat_arrangement"))))
-
-        // Update the 'key' field to the value retrieved from localStorage
-        await updateDoc(docRef, {
-            restaurant_seat_arrangement: localStorage.getItem(store + "_restaurant_seat_arrangement")
-
-        });
-        alert("Updated Successful");
-    };
+            event.source.postMessage({ type: 'seatLayoutResult', store: request.store, id: request.id, error }, event.origin);
+        };
+        window.addEventListener('message', save);
+        return () => window.removeEventListener('message', save);
+    }, [store, user?.uid]);
 
     // for split payment modal
 
