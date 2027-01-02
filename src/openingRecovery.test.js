@@ -1,4 +1,5 @@
 import { getDocFromCache, getDocFromServer, writeBatch } from 'firebase/firestore';
+import { currentOrder, keepOrder, orderLabel, persistCart, printableOrder } from './serviceOrders';
 import { commitOpening, resumeOpenings, stageOpening, trackOpening } from './openingRecovery';
 
 jest.mock('firebase/firestore', () => ({
@@ -75,4 +76,20 @@ test('only a confirmed identical write makes a rejected retry a success', async 
   await expect(commitOpening(batch, key, sent)).resolves.toBeUndefined();
   await expect(commitOpening(batch, key, sent)).rejects.toBe(denied);
   await expect(commitOpening(batch, key, sent)).rejects.toBe(denied);
+});
+
+test('show, print and reuse the opening number while the online commit is still pending', async () => {
+  const table = { id: key, parent: { id: 'Table', parent: store } };
+  keepOrder(key, null, { product: '[]', nextOrderId: 'new-party' });
+  const data = { product: '[1]', date: '2027-01-02-12-59-59-00', posCartRevision: { writer: 'register', seq: 1 } };
+  const edit = jest.fn().mockResolvedValue();
+  expect(navigator.onLine).toBe(true);
+  persistCart(table, data, '[]', edit);
+  const first = currentOrder(key);
+  expect(orderLabel(first)).toBe('#001');
+  await expect(printableOrder(store, first)).resolves.toEqual(first);
+  await persistCart(table, { ...data, product: '[1,2]', posCartRevision: { writer: 'register', seq: 2 } }, '[1]', edit);
+  expect(edit).toHaveBeenCalledWith(table, expect.objectContaining({ product: '[1,2]', posOrder: first }));
+  expect(batch.commit).toHaveBeenCalledTimes(1);
+  expect(getDocFromServer).not.toHaveBeenCalled();
 });

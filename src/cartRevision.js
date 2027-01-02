@@ -1,4 +1,3 @@
-import { openingTable } from './openingConfirmation';
 import { cartWithTimerRules } from './tableTimer';
 import { doc, getDocFromCache, writeBatch } from "firebase/firestore";
 import { currentOrder, persistCart, keepOrder, storedOrder } from "./serviceOrders";
@@ -74,9 +73,7 @@ export function applyCartSnapshot(key, data, hasPendingWrites = false) {
       if (revision.seq !== state.seq || state.rejected || state.superseded) return false;
       state.waiting = false;
     } else {
-      // A rejected counter reservation briefly echoes the empty table
-      // before the retry commits. Let writeCart restore it on final failure.
-      if (state.waiting || (data.product === '[]' && openingTable(key))) return false;
+      if (state.waiting) return false;
       state.superseded = true;
       state.product = undefined;
     }

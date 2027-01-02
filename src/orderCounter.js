@@ -1,6 +1,6 @@
 import { doc, getDocFromServer, onSnapshot } from 'firebase/firestore';
 
-// Only one register issues numbers offline. Keep the previous day for a 04:59
+// One issuing register per store. Keep the previous day for a 04:59
 // opening whose acknowledgement crosses the store's 05:00 rollover.
 function sequence(store, day, observed, rejected) {
   const key = 'posOrderNumbers:' + store.path;
