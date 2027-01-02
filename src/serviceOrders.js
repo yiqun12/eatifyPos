@@ -52,7 +52,28 @@ export function orderLabel(order, day) {
   return prefix + '#' + String(n).padStart(3, '0');
 }
 
-const localNumber = order => {
+// One offline register per store. Keep the preceding business day too:
+// a network timeout for a 04:59 opening can finish after the 05:00 rollover.
+function offlineSequence(store, day, observed) {
+  const key = 'posOfflineNumbers:' + store.path;
+  const days = JSON.parse(localStorage.getItem(key) || '{}');
+  const last = days[day] ?? 0;
+  if (!Number.isSafeInteger(last) || last < 0) throw new Error('Invalid offline counter');
+  if (observed !== undefined && observed <= last) return;
+  const next = observed ?? last + 1;
+  days[day] = next;
+  for (const old of Object.keys(days).sort().slice(0, -2)) delete days[old];
+  if (!(day in days)) return;
+  localStorage.setItem(key, JSON.stringify(days));
+  return 'L' + String(next).padStart(3, '0');
+}
+
+const localNumber = (store, order) => {
+  try {
+    const number = offlineSequence(store, order.day);
+    if (number) return number;
+  } catch { /* Storage unavailable. Never restart an uncertain sequence at L001. */ }
+  // Retain the original fallback when a short number cannot be persisted.
   const id = order.id.startsWith('initial-')
     ? Array.from(crypto.getRandomValues(new Uint8Array(4)), x => x.toString(16).padStart(2, '0')).join('')
     : order.id.slice(0, 8);
@@ -90,11 +111,11 @@ export function issueNumber(store, order, opening) {
     timer = setTimeout(() => reject(new Error('Number allocation timed out')), 4500);
   });
   const job = Promise.race([pending, timeout]).catch(() => {
-    const number = localNumber(order);
+    if (!opening || refused) return null;
+    const number = localNumber(store, order);
     // Do not create a phantom order after a rejected opening write, or
     // override a number assigned remotely while this register was disconnected.
-    if (opening && !refused) updateDoc(ref, { localNumber: number }).catch(warn);
-    else return null;
+    updateDoc(ref, { localNumber: number }).catch(warn);
     return number;
   }).finally(() => {
     clearTimeout(timer);
@@ -123,7 +144,7 @@ export function persistCart(ref, data, previous, write, action = {}) {
     order = newOrder(seed || doc(ref.parent).id, data.date, zones.get(store.id) || 'America/Los_Angeles');
     // Distinguish simultaneous first edits, even if both clocks show the same time.
     order.origin = data.posCartRevision.writer.slice(0, 10);
-    if (navigator.onLine === false) order.localNumber = localNumber(order);
+    if (navigator.onLine === false) order.localNumber = localNumber(store, order);
     else allocate = true;
     summary = { ...order, tableNum, state: 'Open' };
   } else if (empty && old) {
@@ -161,7 +182,14 @@ export function linkIntent(store, order, intent) {
 // A tab can close after the opening batch and before the transaction. Only
 // retry from a confirmed server snapshot. The transaction rechecks the number.
 export function recoverNumber(snapshot, order = snapshot.data()) {
-  if (!order?.day || (!recovery.size && numberOf(order))) return;
+  if (!order?.day) return;
+  // Restore the high-water mark from cached or synced summaries without
+  // treating legacy L + eight-character identifiers as sequence numbers.
+  if (/^L[0-9]{3,7}$/.test(order.localNumber)) {
+    try { offlineSequence(snapshot.ref.parent.parent, order.day, Number(order.localNumber.slice(1))); }
+    catch { /* A read-only report must still work without local storage. */ }
+  }
+  if (!recovery.size && numberOf(order)) return;
   const ref = snapshot.ref;
   if (numberOf(order)) {
     clearTimeout(recovery.get(ref.path));
