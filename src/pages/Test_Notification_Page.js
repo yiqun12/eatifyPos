@@ -2,86 +2,80 @@ import { useLanguage } from '../Language';
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { useState, useEffect, useRef } from 'react';
-import { collection, doc, setDoc, addDoc, deleteDoc, updateDoc } from "firebase/firestore";
+import { doc, updateDoc } from "firebase/firestore";
 import { db } from '../firebase/index';
 import { useUserContext } from "../context/userContext";
 
-import firebase from 'firebase/compat/app';
-import { format12Oclock, addOneDayAndFormat, convertDateFormat, parseDate, parseDateUTC } from '../comonFunctions';
-import { lookup } from 'zipcode-to-timezone';
-
-
-
-function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }) {
+function Test_Notification_Page({ storeID, reviewVar, sortedData }) {
   const { t, isChinese } = useLanguage();
+  const { user } = useUserContext();
+  const [press, setPress] = useState(null);
+  const pending = useRef(new Set());
+  const rows = press ? press.rows : sortedData;
 
-  function getTimeZoneByZip(zipCode) {
-    // Use the library to find the timezone ID from the ZIP code
-    const timeZoneId = lookup(zipCode);
+  // A Firestore snapshot can insert a new first row between pointerdown and
+  // click. Keep the pressed button in place through the synthetic touch click.
+  useEffect(() => {
+    if (!press) return;
+    let timer;
+    const release = () => setPress(null);
+    const onUp = event => {
+      if (event.pointerId !== press.pointerId) return;
+      // A drag off the button may end without a click.
+      timer = setTimeout(release, 650);
+    };
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', release);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('blur', release);
+    };
+  }, [press]);
 
-    // Check if the timezone ID is in our timeZones list
-    return timeZoneId;
+  function holdOrder(event, orderId) {
+    if (event.button !== 0 || event.isPrimary === false) return;
+    setPress({ pointerId: event.pointerId, orderId, rows });
   }
-  var reviewCount = sortedData.length;
-  setReviewVar(reviewCount)
 
-  const statusPriority = {
-    "Review": 1,
-    "Pending": 2,
-    "Failed": 3,
-    "Paid": 4
-  };
+  async function confirmOrder(orderId) {
+    setPress(null);
+    if (press && press.orderId !== orderId) return;
+    // Another register may have confirmed the order during this gesture.
+    if (!sortedData.some(order => order.orderId === orderId && order.isConfirm === false)) return;
+    if (pending.current.has(orderId)) return;
+    pending.current.add(orderId);
+    try {
+      const ref = doc(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', storeID, 'PendingDineInOrder', orderId);
+      await updateDoc(ref, { isConfirm: true });
+    } catch (error) {
+      console.error('Could not confirm order', orderId, error);
+      window.alert(t("Could not confirm order {id}. Please check the order and try again.").replace('{id}', () => orderId));
+    } finally {
+      pending.current.delete(orderId);
+    }
+  }
 
-  console.log(sortedData)
-
-  const { user, user_loading } = useUserContext();
+  function confirmButton(orderId) {
+    return (
+      <button
+        type="button"
+        className={`mb-1 btn btn-sm btn-primary text-primary-hover${isMobile ? ' w-full' : ''}`}
+        onPointerDown={event => holdOrder(event, orderId)}
+        onClick={() => confirmOrder(orderId)}
+      >
+        {t("Confirm")}
+      </button>
+    );
+  }
 
   function roundToTwoDecimalsTofix(n) {
     return (Math.round(n * 100) / 100).toFixed(2);
   }
-  const addTestNotification = async () => {
-    const testItems = [
-      {
-        id: "test-item-1",
-        name: "Test Burger",
-        subtotal: "12.99",
-        quantity: 1,
-        attributeSelected: { size: "Medium" },
-        itemTotalPrice: 12.99,
-        CHI: "测试汉堡"
-      },
-      {
-        id: "test-item-2",
-        name: "Test Fries",
-        subtotal: "4.99",
-        quantity: 2,
-        attributeSelected: {},
-        itemTotalPrice: 9.98,
-        CHI: "测试薯条"
-      }
-    ];
-    const dateTime = new Date().toISOString();
-    const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-    addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "PendingDineInOrder"), {
-      store: storeID,
-      stripe_account_store_owner: user.uid,
-      items: testItems,
-      date: parseDateUTC(date, getTimeZoneByZip("94133")),
-      amount: 0,
-      Status: "Pending", // Assuming "NO USE" is a comment and not part of the value
-      table: "abc",
-      username: "kiosk",
-      isConfirm: false,
-    }).then(() => {
-
-    }).catch((error) => {
-      console.error("Error writing document: ", error);
-
-    });
-  };
 
   const [width, setWidth] = useState(window.innerWidth);
-  const [selectedOrder, setSelectedOrder] = useState("[]");
 
   function handleWindowSizeChange() {
     console.log(window.innerWidth)
@@ -96,72 +90,6 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
 
   const isMobile = width <= 600;
 
-
-  const deleteDocument = async (orderId, orderStatus, order) => {
-    console.log("deleteDocument")
-    console.log(order)
-    if (order.Status === "Delivery") {
-      // try {
-      //   const docRef = firebase.firestore()
-      //     .collection('RequestQuoteDoordash')
-      //     .doc(orderId);
-
-      //   const docSnapshot = await docRef.get();
-
-      //   if (docSnapshot.exists) {
-      //     const data = docSnapshot.data();
-      //     console.log("Document exists:");
-      //     data.uid = "Merchant" + orderId; // Append the document ID as a new field
-      //     console.log(data);
-      //     //orderStatus === 'Delivery'
-      //     try {
-      //       const myFunction = firebase.functions().httpsCallable('requestQuoteDoordash');
-      //       const response = await myFunction(data);
-
-      //       if (response.data.message) {//error
-      //         // console.error('Error requesting quote:', error);
-      //       } else {
-      //         try {
-
-
-      //           if (true) {
-
-      //             const myFunction = firebase.functions().httpsCallable('acceptQuoteDoordash');
-      //             const response = await myFunction({
-      //               uid: "Merchant" + orderId,
-      //             });
-      //             console.log('Quote Response:', response.data);
-      //           } else {//successful deploy
-
-      //           }
-      //         } catch (error) {
-      //           console.error('Error requesting quote:', error);
-      //           // Handle the error appropriately
-      //         }
-      //       }
-      //     }
-      //     catch (error) {
-      //       console.error("Error deleting document: ", error);
-      //     }
-      //   } else {
-      //     console.log("No such document!");
-      //   }
-      // } catch (err) {
-      //   console.error("Error getting document:", err);
-      // }
-    }
-
-    try {
-
-      const docRef = doc(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', storeID, 'PendingDineInOrder', orderId);
-      await updateDoc(docRef, {
-        isConfirm: true  // Replace "newStatus" with the actual status you want to update to
-      });
-      console.log("Document successfully updated!");
-    } catch (error) {
-      console.error("Error deleting document: ", error);
-    }
-  };
 
   return (
     // <div>Hello</div>
@@ -197,17 +125,6 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
             >
               <span className='notranslate'>{reviewVar}</span>
             </span></h5>
-
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              onClick={addTestNotification}
-              title={t("Add a test notification for testing purposes")}
-            >
-              {t("Add Test Notification")}
-
-            </button>
-
           </div>
         </div>
 
@@ -233,8 +150,8 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
             </thead>
             <tbody>
 
-              {sortedData.filter(order => order.isConfirm === false).map((order, index) => (
-                <div style={{ display: 'contents' }}>
+              {rows.filter(order => order.isConfirm === false).map(order => (
+                <React.Fragment key={order.orderId}>
 
                   <tr className="order" style={{ borderBottom: "1px solid #ddd" }}>
                     <td className="order-number notranslate" data-title="OrderID">
@@ -244,19 +161,13 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
                     {/* <td className="order-status notranslate" data-title="status" style={{ whiteSpace: "nowrap" }}> {order.Status}</td> */}
                     {/* <td className="order-name notranslate" data-title="name" style={{ whiteSpace: "nowrap" }}>{order.username}</td> */}
                     <td className="order-Table notranslate" data-title="Dining Table" style={{ whiteSpace: "nowrap" }}>
-                      {order.table ? order.table : "no table"}
+                      {order.table ? order.table : t("no table")}
                     </td>
                     <td className="order-Total notranslate" data-title="Total" style={{ whiteSpace: "nowrap" }}>
                       {order.date}
                     </td>
                     <td className="text-right">
-                      {!isMobile ?
-                        <button type="button" className="mb-1 btn btn-sm btn-primary text-primary-hover" onClick={() => deleteDocument(order.orderId, order.Status, order)}>
-                          {t("Confirm")}
-                        </button> :
-                        null}
-
-
+                      {!isMobile && confirmButton(order.orderId)}
                     </td>
                   </tr>
 
@@ -300,22 +211,12 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
                           </div>
                         ))}
 
-                        {isMobile ? (
-                          <button
-                            type="button"
-                            className="mb-1 btn btn-sm btn-primary text-primary-hover w-full"
-                            onClick={() => deleteDocument(order.orderId, order.Status, order)}
-                          >
-                            {t("Confirm")}
-                          </button>
-                        ) : null}
-
-
+                        {isMobile && confirmButton(order.orderId)}
                       </div>
                     </td>
 
                   </tr>
-                </div>
+                </React.Fragment>
 
               ))}
 
@@ -323,7 +224,7 @@ function Test_Notification_Page({ storeID, reviewVar, setReviewVar, sortedData }
             </tbody>
           </table>
         </div>
-        {sortedData.length <= 0
+        {rows.length <= 0
           ?
           <div class="card-footer border-0 py-5">
             <span class="text-muted text-sm">{t("There is no pending dine in order at this moment.")}</span>
