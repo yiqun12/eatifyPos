@@ -294,6 +294,31 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     return price > 0 ? `+$${price.toFixed(2)}` : `-$${Math.abs(price).toFixed(2)}`;
   };
 
+  // The category list, initial selection and search must use the same visible rows.
+  // Leave the raw menu intact for the editor and other consumers.
+  const showMenu = (raw, selectFirst) => {
+    const items = JSON.parse(raw).filter(item =>
+      item && !(item.name === "Enter Meal Name" && item.CHI === "填写菜品名称")
+    );
+    // Older single-language menus can omit a field used by search and table timing.
+    for (const item of items) {
+      if (item.name == null) item.name = "";
+      if (item.CHI == null) item.CHI = "";
+    }
+    const categories = [...new Set(items.map(item => item.category))];
+    setData(items);
+    setFoodTypes(categories);
+    setFoodTypesCHI([...new Set(items.map(item => item.categoryCHI))]);
+    setSelectedFoodType(selectFirst ? categories[0] : null);
+    setFoods(selectFirst ? items.filter(item => item.category === categories[0]) : items);
+  };
+
+  const showCachedMenu = () => {
+    const cached = localStorage.getItem("Food_arrays");
+    if (!cached) localStorage.setItem("Food_arrays", "[]");
+    showMenu(cached || "[]", false);
+  };
+
   const fetchPost = async (name) => {
     const docRef = doc(db, "TitleLogoNameContent", name);
     // Get a reference to the specific document with ID equal to store
@@ -311,45 +336,17 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
           sessionStorage.setItem("TitleLogoNameContent", JSON.stringify(docData));
           // Assuming you want to store the key from the fetched data as "Food_arrays"
           localStorage.setItem("Food_arrays", docData.key);
-          const items = JSON.parse(docData.key);
-          const categories = [...new Set(items.map(item => item.category))];
-          const firstCategory = categories[0];
-
-          // Keep the full menu for search, but only mount cards for the initial category.
-          setData(items);
-          setFoodTypes(categories);
-          setFoodTypesCHI([...new Set(items.map(item => item.categoryCHI))]);
-          setFoods(items.filter(item => item.category === firstCategory));
-          setSelectedFoodType(firstCategory);
-
+          showMenu(docData.key, true);
         } else {
           setGlobal([]);
-          if (!localStorage.getItem("Food_arrays") || localStorage.getItem("Food_arrays") === "") {
-            localStorage.setItem("Food_arrays", "[]");
-            setFoodTypes([...new Set([].map(item => item.category))]);
-            setFoodTypesCHI([...new Set([].map(item => item.categoryCHI))]);
-            setData([]);
-            setFoods([]);
-          } else {
-            setFoodTypes([...new Set(JSON.parse(localStorage.getItem("Food_arrays")).map(item => item.category))]);
-            setFoodTypesCHI([...new Set(JSON.parse(localStorage.getItem("Food_arrays")).map(item => item.categoryCHI))]);
-            setData(JSON.parse(localStorage.getItem("Food_arrays")));
-            setFoods(JSON.parse(localStorage.getItem("Food_arrays")));
-          }
+          showCachedMenu();
           console.log("No document found with the given name.");
         }
       });
 
       return unsubscribe; // Returns the unsubscribe function to stop listening for updates
     } catch (error) {
-      if (!localStorage.getItem("Food_arrays") || localStorage.getItem("Food_arrays") === "") {
-        localStorage.setItem("Food_arrays", "[]");
-        setData([]);
-        setFoods([]);
-      } else {
-        setData(JSON.parse(localStorage.getItem("Food_arrays")));
-        setFoods(JSON.parse(localStorage.getItem("Food_arrays")));
-      }
+      showCachedMenu();
       console.error("Error fetching the document:", error);
     }
   }
@@ -1604,7 +1601,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                   overflowY: 'auto',
                   maxHeight: `calc(100vh - 370px)`
                 }}>
-                  {foods.filter(item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称")).map((item, index) => (
+                  {foods.map((item, index) => (
                     <motion.div
                       onClick={(e) => {
                         e.stopPropagation(); // This stops the click from propagating to the parent elements
