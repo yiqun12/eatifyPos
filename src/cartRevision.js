@@ -130,3 +130,35 @@ export function writeCart(key, ref, data, setDoc) {
     throw error;
   });
 }
+
+function validCart(raw) {
+  try {
+    return Array.isArray(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
+// Opening a table must never write a cart to Firestore. A missing local key
+// may just mean the shop's initial snapshot hasn't arrived yet.
+export async function prepareTableCart(key, load, current) {
+  if (validCart(readCart(key))) return;
+  let snapshot;
+  try {
+    snapshot = await load();
+  } catch (error) {
+    if (!current() || validCart(readCart(key))) return;
+    throw error;
+  }
+  // A live listener can populate the cart while the read is in flight.
+  if (!current() || validCart(readCart(key))) return;
+  if (!snapshot.exists()) {
+    if (snapshot.metadata?.fromCache) throw new Error('Unconfirmed table');
+    cacheCart(key, '[]');
+    return;
+  }
+  const data = snapshot.data();
+  const product = cartWithTimerRules(data);
+  if (!validCart(product)) throw new Error('Invalid order');
+  cacheCart(key, product);
+}

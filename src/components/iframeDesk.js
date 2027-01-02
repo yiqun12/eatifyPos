@@ -1,5 +1,5 @@
 import { createSeatLayoutSync, saveSeatLayout, SeatLayoutError } from '../seatLayout';
-import { writeCart, readCart } from "../cartRevision";
+import { prepareTableCart, readCart } from "../cartRevision";
 import React from 'react';
 import './style.css';
 import { useCallback, useState, useEffect } from 'react';
@@ -193,22 +193,12 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
     const [changeEvent, setChangeEvent] = useState("seat");
 
 
-    const SetTableInfo = async (table_name, product) => {
-        try {
-            const dateTime = new Date().toISOString();
-            const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-
-            const docData = { product: product, date: date };
-
-            const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", table_name);
-            await writeCart(table_name, docRef, docData, setDoc);
-            //localStorage.setItem(store + "-" + selectedTable, JSON.stringify(groupAndSumItems(JSON.parse(product))))
-            //localStorage.setItem(table_name, product)
-
-        } catch (error) {
-            console.error("Error adding document: ", error);
-        }
-    };
+    const selection = useRef(0);
+    const [loadingTable, setLoadingTable] = useState(null);
+    useEffect(() => {
+        setLoadingTable(null);
+        return () => { selection.current++; };
+    }, [store, uid, seatActive]);
 
     async function processPayment() {
         console.log("processPayment");
@@ -257,42 +247,51 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
     // the selectedTable variable allows you to keep track which table you have selected
     const [selectedSeatMode, setSelectedSeatMode] = useState("customer");
     // the below messageHandler + useEffect() below allows for communication from iframe to parent window
-    const messageHandler = useCallback((event) => {
-        if (typeof event.data !== 'string') return;
+    const messageHandler = useCallback(async (event) => {
+        if (!seatActive || typeof event.data !== 'string' || event.origin !== window.location.origin ||
+            !iframeRef.current?.owns(event.source)) return;
 
         // the code serves to communicate with the iframe
         if (event.data.includes('selected_table')) {
             // Extract the table number after the colon and trim any whitespace
             const tableNumber = event.data.split('selected_table')[1].trim();
 
-            // Set the table number to the selectedTable state
+            if (!uid || !store || !tableNumber) return;
+            const key = store + '-' + tableNumber;
+            const request = ++selection.current;
+            const current = () => request === selection.current && iframeRef.current?.owns(event.source);
+            try {
+                await prepareTableCart(key, () => {
+                    setLoadingTable(tableNumber);
+                    return getDoc(doc(db, 'stripe_customers', uid, 'TitleLogoNameContent', store, 'Table', key));
+                }, current);
+            } catch {
+                if (current()) window.alert('Could not load this order. Check your connection and try again.');
+                return;
+            } finally {
+                if (current()) setLoadingTable(null);
+            }
+            if (!current()) return;
             setSelectedTable(tableNumber);
-            console.log(tableNumber);
             setModalOpen(true);
-            setIsVisible(false)
-            if (readCart(store + "-" + tableNumber) === null) {
-                // If it doesn't exist, set the value to an empty array
-                //localStorage.setItem(store + "-" + selectedTable, JSON.stringify([]));
-                SetTableInfo(store + "-" + tableNumber, JSON.stringify([]))
-            }
-            if (!readCart(store + "-" + tableNumber)) {
-                // If it doesn't exist, set the value to an empty array
-                //localStorage.setItem(store + "-" + selectedTable, JSON.stringify([]));
-                SetTableInfo(store + "-" + tableNumber, JSON.stringify([]))
-            }
+            setIsVisible(false);
             processPayment()//kepp the cloud function warm and get ready
             cancel()//kepp the cloud function warm and get ready
         } else if (event.data === "admin mode active") {
+            selection.current++;
+            setLoadingTable(null);
             setSelectedSeatMode("admin");
         } else if (event.data === "customer mode active") {
             setSelectedSeatMode("customer");
         } else if (event.data === "table_deselected") {
+            selection.current++;
+            setLoadingTable(null);
             setSelectedTable("null");
-            saveId(Math.random());
+            notify.current(Math.random());
             console.log(event.data)
             console.log("Table deselected");
         }
-    }, []);
+    }, [seatActive, store, uid, setSelectedTable, setModalOpen, setIsVisible]);
 
     useEffect(() => {
         window.addEventListener('message', messageHandler);
@@ -690,6 +689,11 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                     className="notranslate" key={changeEvent}
                                     ref={iframeRef} src={`${process.env.PUBLIC_URL}/seat.html`} width={(divWidth) + "px"} height={`${iframeHeight}px`} layoutSync={layoutSync} seatActive={seatActive} />
 
+                                {loadingTable && (
+                                    <div role="status" className="alert alert-info" style={{
+                                        position: 'absolute', top: 0, left: 0, pointerEvents: 'none'
+                                    }}>Loading order for table {loadingTable}…</div>
+                                )}
                                 {isModalOpen && (
                                     <div id="addTableModal" className="modal fade show" role="dialog" style={{
 
