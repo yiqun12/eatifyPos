@@ -44,3 +44,21 @@ export function tableRunning(store, row) {
   return row.posTimer !== undefined ? !!row.posTimer :
     !!localStorage.getItem(`${store}-${row.id}-${row.count}-isSent_startTime`);
 }
+
+// Firestore cannot update one row inside the JSON cart. Overlay only the
+// matching opening's rule until the next full cart write folds it into the row.
+export function cartWithTimerRules({ product, timerRules }) {
+  if (!timerRules || typeof product !== 'string' || !product.includes('"posTimer"')) return product;
+  let rows;
+  try { rows = JSON.parse(product); } catch { return product; }
+  if (!Array.isArray(rows)) return product;
+  for (const row of rows) {
+    const rule = timerRules[row?.count];
+    const timer = row?.posTimer;
+    if (!timer || !rule || rule.timerSetAt !== timer.timerSetAt) continue;
+    for (const key of ['billingRule', 'customFirstBlockDuration', 'customInitialSegmentMinutes', 'customSubsequentSegmentMinutes']) {
+      if (rule[key] != null) timer[key] = rule[key];
+    }
+  }
+  return JSON.stringify(rows);
+}

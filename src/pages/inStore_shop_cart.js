@@ -31,7 +31,7 @@ import { ReactComponent as MinusSvg } from './minus.svg';
 import logo_fork from './logo_fork.png'
 import Hero from './Hero'
 import cuiyuan from './cuiyuan.png'
-import { collection, doc, setDoc, addDoc } from "firebase/firestore";
+import { collection, doc, setDoc, updateDoc, addDoc } from "firebase/firestore";
 import { onSnapshot, query } from 'firebase/firestore';
 import QRCode from 'qrcode.react';
 
@@ -51,7 +51,7 @@ import TableTimingModal from '../components/TableTimingModal';
 
 const subtotalFor = rows => (Array.isArray(rows) ? rows : []).reduce((sum, item) => sum + (item ? lineTotal(item) : 0), 0);
 
-const Navbar = ({ timerRef, OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAllowed, isAllowed, store, selectedTable, acct, openSplitPaymentModal, TaxRate }) => {
+const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAllowed, isAllowed, store, selectedTable, acct, openSplitPaymentModal, TaxRate }) => {
   // Removed startTime prop as it's read from localStorage now
   // startTime = 1744625303617 // Removed hardcoded value
 
@@ -2480,7 +2480,10 @@ const Navbar = ({ timerRef, OpenChangeAttributeModal, setOpenChangeAttributeModa
         liveTimer={liveTimer}
         onRuleChange={(item, settings) => {
           const ref = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", cartKey);
-          timerRef.current.changeRule(ref, item, settings);
+          // A delayed offline rule change must never write back an old cart.
+          updateDoc(ref, {
+            [`timerRules.${item.count}`]: { timerSetAt: item.posTimer.timerSetAt, ...settings }
+          }).catch(error => console.error('Table rule sync failed', error));
         }}
         onRemarksUpdate={SetTableInfo} // 传递SetTableInfo函数用于保存备注到数据库
         fanyi={fanyi} // Pass the fanyi function as a prop

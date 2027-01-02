@@ -1,6 +1,6 @@
 import { runTransaction, waitForPendingWrites } from 'firebase/firestore';
 import { createTableTimers } from './sharedTableTimers';
-import { tableRunning } from './tableTimer';
+import { cartWithTimerRules, tableRunning } from './tableTimer';
 
 jest.mock('firebase/firestore', () => ({ runTransaction: jest.fn(), waitForPendingWrites: jest.fn() }));
 jest.mock('./cartRevision', () => ({
@@ -120,52 +120,47 @@ const rule = { billingRule: 'custom_rule', customFirstBlockDuration: 60,
   customInitialSegmentMinutes: 15, customSubsequentSegmentMinutes: 15 };
 const local = () => JSON.parse(localStorage.getItem(ref.id))[0];
 
-test.each(['settled', 'paid', 'replaced', 'other rule'])(
-  'a disconnected rule edit cannot overwrite a %s opening after reload', async scenario => {
-    online(false);
-    localStorage.setItem(ref.id, product);
-    timers.changeRule(ref, row, rule);
-    expect(local().posTimer.billingRule).toBe('custom_rule');
-    expect(runTransaction).not.toHaveBeenCalled();
-    timers.dispose();
-    timers = createTableTimers({}, jest.fn());
-    localStorage.setItem(ref.id, product);
-    timers.update(ref, product);
-    expect(local().posTimer.billingRule).toBe('custom_rule');
+const patch = () => ({ session: { ...rule, timerSetAt: row.posTimer.timerSetAt } });
 
+test.each(['settled', 'paid', 'moved', 'reused'])(
+  'a delayed Firestore rule patch cannot change a %s opening', scenario => {
+    const timerRules = patch();
     if (scenario === 'settled') product = JSON.stringify([{ ...row, posTimer: null, itemTotalPrice: 4.5 }]);
     if (scenario === 'paid') product = '[]';
-    if (scenario === 'replaced') product = JSON.stringify([{ ...row, count: 'other' }]);
-    if (scenario === 'other rule') product = JSON.stringify([{ ...row,
-      posTimer: { ...row.posTimer, ruleVersion: 'peer' } }]);
-    online(true);
-    window.dispatchEvent(new Event('online'));
-    await advance(0);
-    expect(runTransaction).toHaveBeenCalledTimes(1);
-    expect(written).not.toHaveBeenCalled();
-    expect(Object.keys(localStorage)).toEqual([ref.id]);
+    if (scenario === 'moved') product = JSON.stringify([{ ...row, count: 'other' }]);
+    if (scenario === 'reused') product = JSON.stringify([{ ...row,
+      posTimer: { ...row.posTimer, timerSetAt: row.posTimer.timerSetAt + 100 } }]);
+    expect(cartWithTimerRules({ product, timerRules })).toBe(product);
   });
 
-test('a rule edit preserves a concurrent addition and the original deadline', async () => {
-  localStorage.setItem(ref.id, product);
-  product = JSON.stringify([row, { id: 'tea' }]);
-  timers.changeRule(ref, row, rule);
-  await advance(0);
-  expect(JSON.parse(product)).toEqual([expect.objectContaining({
-    posTimer: expect.objectContaining({ ...rule, absoluteEndTime: row.posTimer.absoluteEndTime })
-  }), { id: 'tea' }]);
-  expect(written).toHaveBeenCalledTimes(1);
-  expect(Object.keys(localStorage)).toEqual([ref.id]);
+test('rule patches preserve other items, rate and deadline across edits and reload', () => {
+  const timerRules = patch();
+  const other = { ...row, count: 'second' };
+  const cart = { product: JSON.stringify([row, other, { id: 'coffee' }]), timerRules };
+  Object.assign(timerRules.session, { hourlyRate: 123, absoluteEndTime: 0 });
+  expect(JSON.parse(cartWithTimerRules(cart))).toEqual([
+    { ...row, posTimer: { ...row.posTimer, ...rule } }, other, { id: 'coffee' }
+  ]);
+  timerRules.session.customInitialSegmentMinutes = 30;
+  const saved = cartWithTimerRules(cart);
+  expect(JSON.parse(saved)[0].posTimer.customInitialSegmentMinutes).toBe(30);
+  expect(cartWithTimerRules({ product: saved })).toBe(saved);
 });
 
-test('latest disconnected rule wins, even if the first rule is already on the server', async () => {
+test('offline expiry uses the cached rule and rechecks the server rule on reconnect', async () => {
   online(false);
-  localStorage.setItem(ref.id, product);
-  timers.changeRule(ref, row, rule);
-  product = localStorage.getItem(ref.id);
-  timers.changeRule(ref, local(), { ...rule, customInitialSegmentMinutes: 30 });
+  const timerRules = patch();
+  const cached = cartWithTimerRules({ product, timerRules });
+  localStorage.setItem(ref.id, cached);
+  timers.update(ref, cached);
   await advance(60000);
-  expect(local().itemTotalPrice).toBe(3);
+  expect(local().itemTotalPrice).toBe(1.5);
+  expect(written).not.toHaveBeenCalled();
+  timerRules.session.customInitialSegmentMinutes = 30;
+  runTransaction.mockImplementationOnce((_, run) => run({
+    get: async () => ({ exists: () => true, data: () => ({ product, timerRules }) }),
+    update: written
+  }));
   online(true);
   window.dispatchEvent(new Event('online'));
   await advance(0);
@@ -189,35 +184,32 @@ test.each(['queue', 'transaction'])('local expiry does not wait on the %s while 
   expect(written).not.toHaveBeenCalled();
 });
 
-test('a stuck rule sync cannot delay expiry and a late release uses the edited rule', async () => {
+test('two deadlines still expire locally while the first upload is stuck', async () => {
   let release;
   waitForPendingWrites.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  const second = { ...row, count: 'second', posTimer: { ...row.posTimer, absoluteEndTime: Date.now() + 120000 } };
+  product = JSON.stringify([row, second]);
   localStorage.setItem(ref.id, product);
-  timers.changeRule(ref, row, rule);
+  timers.update(ref, product);
   await advance(60000);
-  expect(local()).toMatchObject({ itemTotalPrice: 1.5, posTimer: null });
+  expect(local().posTimer).toBeNull();
+  await advance(60000);
+  expect(JSON.parse(localStorage.getItem(ref.id))[1].itemTotalPrice).toBe(0.2);
   release();
   await advance(0);
-  await advance(0);
-  expect(JSON.parse(product)[0]).toMatchObject({ itemTotalPrice: 1.5, posTimer: null });
+  expect(JSON.parse(product).map(item => item.itemTotalPrice)).toEqual([0.1, 0.2]);
 });
 
-test('leaving the store during a transaction read does not discard an unsent edit', async () => {
+test('leaving the store during a transaction read cancels settlement', async () => {
   let release;
   runTransaction.mockImplementationOnce((_, run) => run({
     get: () => new Promise(resolve => { release = resolve; }),
     update: written
   }));
-  localStorage.setItem(ref.id, product);
-  timers.changeRule(ref, row, rule);
-  await advance(0);
+  timers.update(ref, product);
+  await advance(60000);
   timers.dispose();
   release({ exists: () => true, data: () => ({ product }) });
   await advance(0);
   expect(written).not.toHaveBeenCalled();
-  timers = createTableTimers({}, jest.fn());
-  localStorage.setItem(ref.id, product);
-  timers.update(ref, product);
-  await advance(0);
-  expect(JSON.parse(product)[0].posTimer.billingRule).toBe('custom_rule');
 });

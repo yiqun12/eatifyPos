@@ -1,3 +1,4 @@
+import { cartWithTimerRules } from './tableTimer';
 import { getDocFromCache } from "firebase/firestore";
 
 // Revisions are comparable only within this page, never across devices.
@@ -119,7 +120,7 @@ export function writeCart(key, ref, data, setDoc) {
         if (!snapshot.exists()) restored = "[]";
         else if (snapshot.data().posCartRevision?.writer !== writer ||
                  snapshot.data().posCartRevision?.seq !== state.seq) {
-          restored = snapshot.data().product;
+          restored = cartWithTimerRules(snapshot.data());
         }
       } catch { /* No cached document. Fall back to the pre-write cart. */ }
       if (latest.get(key) === state && !state.superseded) cacheCart(key, restored);

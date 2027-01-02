@@ -1,5 +1,6 @@
 import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
 import { calibrateTableClock } from '../tableClock';
+import { cartWithTimerRules } from '../tableTimer';
 import { createTableTimers } from '../sharedTableTimers';
 import { applyCartSnapshot, forgetCart } from "../cartRevision";
 //import Navbar from './Navbar'
@@ -370,14 +371,12 @@ const Account = () => {
     const [storeID, setStoreID] = useState('');
     const [storeOpenTime, setStoreOpenTime] = useState('');
     const [docIds, setDocIds] = useState([]);
-    const timerRef = useRef(null);
     useEffect(() => {
         // Ensure the user is defined
         if (!user || !user.uid) return;
         if (!storeID) return;
         const collectionRef = collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "Table");
         const timers = createTableTimers(db, () => saveId(Math.random()), true);
-        timerRef.current = timers;
         const stopClock = onValue(databaseRef(getDatabase(), '.info/serverTimeOffset'), snap => {
             if (calibrateTableClock(snap.val())) timers.reschedule();
         });
@@ -398,12 +397,13 @@ const Account = () => {
                     // On reopen the first snapshot reflects what actually reached IndexedDB.
                     // A pending marker left by a closed tab must not hide it.
                     const data = doc.data();
+                    data.product = cartWithTimerRules(data);
                     if (applyCartSnapshot(doc.id, data, change.type === "modified" && doc.metadata.hasPendingWrites)) {
                         timers.update(doc.ref, data.product);
                     }
                 } else if (change.type === "removed") {
                     setDocIds(prevDocIds => prevDocIds.filter(id => id !== docId));
-                    timers.removed(doc.ref);
+                    timers.clear(doc.id);
                     forgetCart(doc.id);
                 }
             });
@@ -415,7 +415,7 @@ const Account = () => {
         });
 
         // Cleanup subscription on unmount
-        return () => { timerRef.current = null; stopClock(); timers.dispose(); unsubscribe(); };
+        return () => { stopClock(); timers.dispose(); unsubscribe(); };
     }, [storeID, user?.uid]); // Dependencies for useEffect
 
 
@@ -3211,7 +3211,7 @@ const Account = () => {
                                                     }
                                                     <div style={{ display: showSection === 'qrCode' ? 'block' : 'none' }}>
 
-                                                        <IframeDesk timerRef={timerRef} seatActive={showSection === 'qrCode'} isModalOpen={isModalOpenIframe} setModalOpen={setModalOpenIframe} setSelectedTable={setSelectedTableIframe} selectedTable={selectedTableIframe} setIsVisible={setIsVisible} store={data.id} acct={data.stripe_store_acct}
+                                                        <IframeDesk seatActive={showSection === 'qrCode'} isModalOpen={isModalOpenIframe} setModalOpen={setModalOpenIframe} setSelectedTable={setSelectedTableIframe} selectedTable={selectedTableIframe} setIsVisible={setIsVisible} store={data.id} acct={data.stripe_store_acct}
                                                             TaxRate={data.TaxRate}
                                                         ></IframeDesk>
                                                         {/* Assuming you want the QRCode hidden or shown together with IframeDesk, otherwise adjust the condition as needed */}
