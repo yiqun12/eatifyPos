@@ -28,6 +28,12 @@ const bodyOverflowHiddenClass = 'body-overflow-hidden';
 
 const Iframe = forwardRef(({ src, width, height, layoutSync, seatActive }, ref) => {
     const iframeRef = useRef();
+    const { language, t } = useLanguage();
+    const sendLanguage = useCallback(() => {
+        iframeRef.current?.contentWindow?.postMessage({ type: 'seatLanguage', language }, window.location.origin);
+    }, [language]);
+    useEffect(sendLanguage, [sendLanguage]);
+
     const sendMessage = useCallback(() => {
         if (seatActive && layoutSync && iframeRef.current) {
             iframeRef.current.contentWindow.postMessage(layoutSync.message(), window.location.origin);
@@ -43,8 +49,8 @@ const Iframe = forwardRef(({ src, width, height, layoutSync, seatActive }, ref) 
     }, [sendMessage]);
 
     // A real same-origin navigation lets the service worker serve the seat assets.
-    return <iframe ref={iframeRef} src={src} onLoad={sendMessage}
-        title="Seat" width={width} height={height} />;
+    return <iframe ref={iframeRef} src={src} onLoad={() => { sendLanguage(); sendMessage(); }}
+        title={t("Seat")} width={width} height={height} />;
 });
 
 function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate, seatActive = true }) {
@@ -675,7 +681,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                 {loadingTable && (
                                     <div role="status" className="alert alert-info" style={{
                                         position: 'absolute', top: 0, left: 0, pointerEvents: 'none'
-                                    }}>Loading order for table {loadingTable}…</div>
+                                    }}>{isChinese ? `正在加载 ${loadingTable} 桌的订单…` : `Loading order for table ${loadingTable}…`}</div>
                                 )}
                                 {isModalOpen && (
                                     <div id="addTableModal" className="modal fade show" role="dialog" style={{

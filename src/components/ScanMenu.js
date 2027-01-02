@@ -317,7 +317,7 @@ const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = 
                     >
                       <img 
                         src="/images/menu.png" 
-                        alt="Sample Menu" 
+                        alt={t("Sample Menu")}
                         className="max-h-60 object-contain"
                       />
                     </div>
@@ -325,7 +325,7 @@ const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = 
                   </div>
                   
                   <div className="text-center">
-                    <p className="font-medium text-gray-700 mb-2">Upload Your Menu</p>
+                    <p className="font-medium text-gray-700 mb-2">{t("Upload Your Menu")}</p>
                     <label className="cursor-pointer flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg p-6 hover:border-orange-500 transition-colors">
                       <input
                         type="file"
@@ -336,7 +336,7 @@ const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = 
                       <svg className="w-8 h-8 text-gray-500 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
                       </svg>
-                      <p className="text-sm text-gray-500">Click to browse</p>
+                      <p className="text-sm text-gray-500">{t("Click to browse")}</p>
                     </label>
                   </div>
                 </div>

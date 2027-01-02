@@ -29,11 +29,11 @@ export const ChartPasswordModal = ({ isOpen, onClose, onVerify }) => {
                         <input
                             type="password"
                             className="w-full px-3 py-2 border rounded"
-                            placeholder="Enter password"
+                            placeholder={t("Enter password")}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                         />
-                        {error && <p className="text-red-500 mt-1">{error}</p>}
+                        {error && <p className="text-red-500 mt-1">{t(error)}</p>}
                     </div>
                     <div className="flex justify-end">
                         <button

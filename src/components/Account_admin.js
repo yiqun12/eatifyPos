@@ -3659,7 +3659,7 @@ const Account = () => {
                                                                                 </div>
                                                                             )}
                                                                             <p class="text-sm text-gray-600 mt-2">
-                                                                                We will offer premier promotional resources for up to ten products in your store, ensuring a minimum of 100 orders. Please note that we will take a 30% commission on those 10 items. To boost order volumes and enhance advertising effectiveness, we also provide shipping subsidies for participating customers. Join our advertising program and let's boost your store's foot traffic and achieve great results together!
+                                                                                {t("We will offer premier promotional resources for up to ten products in your store, ensuring a minimum of 100 orders. Please note that we will take a 30% commission on those 10 items. To boost order volumes and enhance advertising effectiveness, we also provide shipping subsidies for participating customers. Join our advertising program and let's boost your store's foot traffic and achieve great results together!")}
                                                                             </p>
                                                                         </div>
 

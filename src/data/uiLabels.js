@@ -491,7 +491,7 @@ export const labels = {
   "Revenue": "收入",
   "Subtotal": "小计",
   "Tax": "税",
-  "Close modal": "关闭模式",
+  "Close modal": "关闭弹窗",
   "Close": "关闭",
   "Delete": "删除",
   "All": "全部",
@@ -684,5 +684,17 @@ export const labels = {
   "Description": "说明",
   "White placeholder": "白色占位图",
   "Saved Successful": "保存成功",
-  "Generated image": "生成的图片"
+  "Generated image": "生成的图片",
+  "Opening time": "开门时间",
+  "Closing time": "打烊时间",
+  "Updated Successful": "更新成功",
+  "Upload Your Menu": "上传你的菜单",
+  "Click to browse": "点击选择文件",
+  "Temporary Use": "临时使用",
+  "Enter password": "请输入密码",
+  "Incorrect password, please try again": "密码错误，请重试",
+  "Verifying & Saving...": "正在验证并保存…",
+  "Verify & Save Password": "验证并保存密码",
+  "Seat": "座位图",
+  "We will offer premier promotional resources for up to ten products in your store, ensuring a minimum of 100 orders. Please note that we will take a 30% commission on those 10 items. To boost order volumes and enhance advertising effectiveness, we also provide shipping subsidies for participating customers. Join our advertising program and let's boost your store's foot traffic and achieve great results together!": "我们将为店内最多 10 款商品提供重点推广，保证至少 100 笔订单。我们会对参与推广的商品收取 30% 的佣金，并为参与活动的顾客提供运费补贴，以提高推广效果和订单量。欢迎加入广告计划，吸引更多顾客到店！"
 };
