@@ -1,3 +1,4 @@
+import { findTableTimer } from '../tableTimer';
 import { groupAndSumItems, lineTotal, optionPrice as TotalAttributePrice } from '../cartLine';
 import { writeCart, readCart, cacheCart } from "../cartRevision";
 import React, { useState, useEffect, useRef } from 'react'
@@ -442,23 +443,12 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
           const remainingTime = absoluteEndTime - now;
           console.log(`[Food.js] Restoring timer ${key} for table ${originalSelectedTable}. Action: ${action}. Remaining: ${Math.floor(remainingTime / 1000)}s`);
           restoredTimerIds.push(setTimeout(() => {
-            const stillExists = localStorage.getItem(key);
-            if (stillExists) {
-              console.log(`[Food.js] setTimeout for ${key} (table ${originalSelectedTable}) fired at ${new Date().toLocaleTimeString()}. Action: ${action}.`);
-              // Re-parse in case it was updated, though unlikely for this flow
-              // const currentTimerDetails = JSON.parse(stillExists);
-              if (action === 'Auto Checkout') {
-                // itemSnapshot is captured in the closure of setTimeout
-                executeRestoredAutoCheckout(key, originalSelectedTable, itemSnapshot); // CORRECTED: Pass itemSnapshot object
-              } else if (action === 'Continue Billing') {
-                console.log(`[Food.js] ${originalSelectedTable} (Restored Timer via setTimeout) - Continue Billing. Removing timer key: ${key}`);
-                localStorage.removeItem(key);
-              } else {
-                console.warn(`[Food.js] Unknown action '${action}' for pending timer ${key} in setTimeout. Removing.`);
-                localStorage.removeItem(key);
-              }
+            const current = findTableTimer(store, originalSelectedTable, itemSnapshot);
+            if (!current) return;
+            if (action === 'Auto Checkout') {
+              executeRestoredAutoCheckout(current.key, current.table, itemSnapshot);
             } else {
-              console.log(`[Food.js] setTimeout for ${key} (table ${originalSelectedTable}) fired, but key no longer exists. Assuming already processed.`);
+              localStorage.removeItem(current.key);
             }
           }, remainingTime));
         }
@@ -473,6 +463,18 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
       // Missing cache is not proof of an empty table. A moved item also keeps
       // its item-specific keys, which do not include the table number.
+      const itemSpecificKeyPrefix = `${store}-${itemId}-${itemCount}`;
+      const itemStartTimeKey = `${itemSpecificKeyPrefix}-isSent_startTime`;
+      const itemOriginalBasePriceKey = `${itemSpecificKeyPrefix}-basePrice`;
+
+      console.log(`[Food.js] Reading item-specific data using corrected keys. StartTimeKey: ${itemStartTimeKey}, BasePriceKey: ${itemOriginalBasePriceKey}`);
+
+      const startTime = Number(localStorage.getItem(itemStartTimeKey));
+      // The original table can still have a pre-move timer after a manual checkout.
+      if (!Number.isFinite(startTime) || startTime <= 0) {
+        localStorage.removeItem(timerKey);
+        return;
+      }
       const cartKey = store + '-' + tableName;
       const cart = JSON.parse(readCart(cartKey) || 'null');
       if (!Array.isArray(cart)) return;
@@ -522,45 +524,13 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
         console.warn(`[Food.js][executeRestoredAutoCheckout] Timer details not found in localStorage for key: ${timerKey}. Defaulting to ${restoredBillingRule} for billing rule.`);
       }
 
-      // CORRECTED KEY FORMAT: Use ${store}-${itemId}-${itemCount} for item-specific data
-      // tableName is NOT part of these item-specific keys.
-      const itemSpecificKeyPrefix = `${store}-${itemId}-${itemCount}`;
-      const itemStartTimeKey = `${itemSpecificKeyPrefix}-isSent_startTime`;
-      const itemOriginalBasePriceKey = `${itemSpecificKeyPrefix}-basePrice`;
-
-      console.log(`[Food.js] Reading item-specific data using corrected keys. StartTimeKey: ${itemStartTimeKey}, BasePriceKey: ${itemOriginalBasePriceKey}`);
-
-      const storedStartTime = localStorage.getItem(itemStartTimeKey);
-      let rawFinalPrice = 0.001; // Default minimum before rounding
-
-      if (storedStartTime && !isNaN(parseInt(storedStartTime))) {
-        const durationMinutes = Math.floor((Date.now() - parseInt(storedStartTime)) / (1000 * 60));
-        const storedOriginalBasePrice = localStorage.getItem(itemOriginalBasePriceKey);
-        // itemBasePrice from snapshot is the base price at the time timer was set.
-        let actualBasePriceToUse = parseFloat(storedOriginalBasePrice || itemBasePrice || 1.00);
-        if (actualBasePriceToUse <= 0) {
-          actualBasePriceToUse = 1.00;
-        }
-        // const basePricePerMinute = actualBasePriceToUse / 60; // Old calculation
-        // rawFinalPrice = Math.max(durationMinutes * basePricePerMinute, 0.001); // Old calculation
-
-        // Apply the restored billing rule for price calculation
-        const currentHourlyRate = actualBasePriceToUse;
-        const minsElapsed = durationMinutes;
-
-        if (currentHourlyRate > 0 && minsElapsed >= 0) {
-          // 调用导入的计费函数
-          rawFinalPrice = calculatePriceForBillingRule(minsElapsed, currentHourlyRate, restoredBillingRule, restoredCustomConfig);
-        } else {
-          rawFinalPrice = 0.00; // Default if rate or duration is invalid
-        }
-
-        console.log(`[Food.js] Calculated for ${tableName}: Duration ${durationMinutes}m, BasePrice ${actualBasePriceToUse}, BillingRule: ${restoredBillingRule}, CustomConfig: ${JSON.stringify(restoredCustomConfig)}, Raw Fee ${rawFinalPrice}`);
-      } else {
-        console.warn(`[Food.js] Auto checkout for ${tableName}, item ${itemId}-${itemCount}: Start time not found at ${itemStartTimeKey}. Using minimum fee.`);
-        rawFinalPrice = 0.001; // Set to a minimal fee if start time missing, or handle as error
-      }
-
+      const durationMinutes = Math.floor((Date.now() - startTime) / 60000);
+      const storedRate = localStorage.getItem(itemOriginalBasePriceKey);
+      const rate = parseFloat(storedRate || itemBasePrice || 1);
+      const hourlyRate = rate <= 0 ? 1 : rate;
+      const rawFinalPrice = hourlyRate > 0 && durationMinutes >= 0
+        ? calculatePriceForBillingRule(durationMinutes, hourlyRate, restoredBillingRule, restoredCustomConfig)
+        : 0;
       const finalPrice = Math.max(rawFinalPrice, 0.00); // Ensure final price isn't negative, can be 0.
 
       // Directly use itemSnapshotFromStorage for itemForCheckout as it contains all necessary fields

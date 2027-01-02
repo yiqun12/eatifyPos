@@ -1,3 +1,4 @@
+import { moveTableTimers } from '../tableTimer';
 import { groupAndSumItems, lineTotal } from '../cartLine';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react'
@@ -1522,13 +1523,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     setDndTestKey(prevKey => prevKey + 1); // increment key to force re-render
   };
   const mergeProduct = async (table_name) => {
-    ///combine toble
-
-
-    SetTableInfo(`${store}-${table_name}`, JSON.stringify(groupAndSumItems(
-      [...JSON.parse(readCart(`${store}-${selectedTable}`)), ...JSON.parse(readCart(`${store}-${table_name}`))]
-    )))
-    SetTableInfo(`${store}-${selectedTable}`, JSON.stringify([]))
+    const moving = JSON.parse(readCart(`${store}-${selectedTable}`) || "[]");
+    const destination = JSON.parse(readCart(`${store}-${table_name}`) || "[]");
+    SetTableInfo(`${store}-${table_name}`, JSON.stringify(groupAndSumItems([...moving, ...destination])));
+    SetTableInfo(`${store}-${selectedTable}`, JSON.stringify([]));
+    moveTableTimers(store, selectedTable, table_name, moving);
     SetTableIsSent(`${store}-${table_name}-isSent`, JSON.stringify(groupAndSumItems(
       [...JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), ...JSON.parse(localStorage.getItem(store + "-" + table_name + "-isSent"))])
     ))

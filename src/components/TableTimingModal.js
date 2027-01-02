@@ -1,3 +1,4 @@
+import { findTableTimer } from '../tableTimer';
 import React, { useState, useEffect } from 'react';
 import './TableTimingModal.css';
 import { v4 as uuidv4 } from 'uuid';
@@ -786,6 +787,12 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     console.log(`[TableTimingModal][handleAutoCheckout] Initiated for item ${itemForCheckout.id}-${itemForCheckout.count} on table ${currentSelectedTableName}`);
     console.log(`[TableTimingModal][handleAutoCheckout] Using startTimeKey: ${itemSpecificStartTimeKey}, basePriceKey: ${itemSpecificBasePriceKey}, persistentTimerKey: ${persistentTimerKey}`);
 
+    const startTime = Number(localStorage.getItem(itemSpecificStartTimeKey));
+    if (!Number.isFinite(startTime) || startTime <= 0) {
+      localStorage.removeItem(persistentTimerKey);
+      return;
+    }
+
     // 使用 currentSelectedTableName 而不是 props.selectedTable
     const cartStorageKey = `${store}-${currentSelectedTableName}`;
 
@@ -803,11 +810,6 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
       alert('自动结账失败：找不到对应的开台商品。请检查购物车。 Anomalous situation, please contact support.');
       return;
     }
-
-    // 计算最终价格
-    const storedStartTime = localStorage.getItem(itemSpecificStartTimeKey);
-    let finalPrice = 0;
-    let finalDuration = 0;
 
     // Retrieve the full timer details to get the billing rule
     const timerDetailsString = localStorage.getItem(persistentTimerKey);
@@ -829,25 +831,12 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
       }
     }
 
-    if (storedStartTime && !isNaN(parseInt(storedStartTime))) {
-      const durationMinutes = calculateDuration(parseInt(storedStartTime));
-      finalDuration = durationMinutes;
-
-      const storedBasePrice = localStorage.getItem(itemSpecificBasePriceKey);
-      const currentHourlyRate = storedBasePrice ? parseFloat(storedBasePrice) : (targetProduct.subtotal / (targetProduct.quantity || 1));
-
-      // Apply the stored billing rule for price calculation
-      if (currentHourlyRate > 0 && finalDuration >= 0) {
-        // 使用导出的计费计算函数，避免重复代码
-        finalPrice = calculatePriceForBillingRule(finalDuration, currentHourlyRate, autoCheckoutBillingRule, autoCustomParams);
-      } else {
-        finalPrice = 0.00; // Or some default if rate is invalid
-      }
-    } else {
-      // Fallback if start time is missing - though this should ideally not happen for an active timer
-      finalPrice = targetProduct.subtotal; // Or some other default logic
-      console.warn(`[TableTimingModal][handleAutoCheckout] Start time not found for item ${itemForCheckout.id}-${itemForCheckout.count}. Using base subtotal as price.`);
-    }
+    const finalDuration = calculateDuration(startTime);
+    const storedBasePrice = localStorage.getItem(itemSpecificBasePriceKey);
+    const currentHourlyRate = storedBasePrice ? parseFloat(storedBasePrice) : (targetProduct.subtotal / (targetProduct.quantity || 1));
+    const finalPrice = currentHourlyRate > 0 && finalDuration >= 0
+      ? calculatePriceForBillingRule(finalDuration, currentHourlyRate, autoCheckoutBillingRule, autoCustomParams)
+      : 0;
 
     let displayRemarks = '';
     if (targetProduct && targetProduct.tableRemarks) {
@@ -863,7 +852,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
 
     if (onTableEnd && targetProduct) {
       console.log('自动结账更新商品:', targetProduct.id, targetProduct.count, finalPrice);
-      onTableEnd(targetProduct, finalPrice);
+      onTableEnd(targetProduct, finalPrice, currentSelectedTableName);
     }
 
     if (isOpen) {
@@ -1010,18 +999,12 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
         tableRemarks: remarks 
       };
       setTimeout(() => {
-        const stillExists = localStorage.getItem(persistentTimerKey);
-        if (stillExists) { // 只有当Food.js还没处理这个定时器时，这个内部的才执行
-          if (timerAction === 'Auto Checkout') {
-            console.log('[TableTimingModal]内部setTimeout触发自动结账 for:', internalTimeoutTableItem, 'on table:', selectedTable);
-            handleAutoCheckout(internalTimeoutTableItem, selectedTable); // 确保传递selectedTable
-          } else if (timerAction === 'Continue Billing') {
-            console.log(`[TableTimingModal] ${selectedTable} 内部setTimeout触发到时继续计费`);
-          }
-          // 内部执行后也应该清除，避免Food.js重复执行，或Food.js执行时发现没了会跳过
-          // localStorage.removeItem(persistentTimerKey); // 暂时不在这里移除，让Food.js作为主要清理者
-        } else {
-          console.log('[TableTimingModal]内部setTimeout触发，但persistentTimerKey已不存在，可能已被Food.js处理:', persistentTimerKey);
+        const timer = findTableTimer(store, selectedTable, internalTimeoutTableItem);
+        if (!timer) return;
+        if (timerAction === 'Auto Checkout') {
+          handleAutoCheckout(internalTimeoutTableItem, timer.table);
+        } else if (timerAction === 'Continue Billing') {
+          localStorage.removeItem(timer.key);
         }
       }, durationMs);
     }
@@ -1073,11 +1056,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     // Let's assume these are not strictly needed or should be re-evaluated.
     // The primary keys to clean are startTimeKey, basePriceKey, and the activeTimer key.
 
-    const persistentTimerKey = `activeTimer-${store}-${selectedTable}-${tableItem.id}-${tableItem.count}`;
-
-    console.log(`[TableTimingModal][handleEndTable] Initiated for item ${tableItem.id}-${tableItem.count} on table ${selectedTable}`);
-    console.log(`[TableTimingModal][handleEndTable] Cleaning startTimeKey: ${startTimeKey}, basePriceKey: ${basePriceKey}, persistentTimerKey: ${persistentTimerKey}`);
-
+    const timer = findTableTimer(store, selectedTable, tableItem);
 
     // 使用最终费用或计算费用
     const finalPrice = finalFee && finalFee.trim() !== '' ? parseFloat(finalFee) : parseFloat(calculatedFee);
@@ -1106,7 +1085,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     clearBillingRule(itemSpecificKeyPrefix);
     // localStorage.removeItem(finalFeeKey); // Commenting out as its key structure was different and might be unused/problematic
     // localStorage.removeItem(timerInfoKey); // Commenting out for same reason
-    localStorage.removeItem(persistentTimerKey); // Clean the active timer details
+    if (timer) localStorage.removeItem(timer.key);
 
     // 显示结台信息（包含备注）
     // alert(`${selectedTable} ${fanyi("End table successful!")}\n${fanyi("Total used time")}: ${formatDuration(finalDuration)}\n${fanyi("Final Fee")}: $${finalPrice.toFixed(2)}${displayRemarks}`);
