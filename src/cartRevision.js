@@ -163,7 +163,8 @@ export async function commitCarts(store, date, changes, addWrites) {
   try {
     addWrites?.(batch);
     for (const { key, product, sent, action } of changes) {
-      batch.set(doc(store, 'TableIsSent', key + '-isSent'), { date, product: sent });
+      const owner = sent !== '[]' && (action?.transfer || currentOrder(key))?.id;
+      batch.set(doc(store, 'TableIsSent', key + '-isSent'), { date, product: sent, ...(owner && { orderId: owner }) });
       writes.push(writeCart(key, doc(store, 'Table', key), { date, product }, null,
         { ...action, batch, committed }));
     }

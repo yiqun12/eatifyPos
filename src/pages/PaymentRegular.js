@@ -115,7 +115,7 @@ const PaymentComponent = ({ expectedCart, setDiscount, setTips, setExtra, setInp
       const paymentIntent = await createPaymentIntent(amount, source, order);
       console.log("payment intent: ", paymentIntent);
       paymentIntentId = paymentIntent["id"];
-      linkIntent(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID), order, paymentIntentId);
+      linkIntent(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID), order, paymentIntentId, true);
       //const reader = await processPayment(amount);
       if (!paymentAllowed(storeID, readCart(key), source)) {
         setIsPaymentClick(false);

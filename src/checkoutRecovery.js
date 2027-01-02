@@ -1,3 +1,4 @@
+import { journalCheckout, forgetCheckout, restoreCheckouts } from './checkoutJournal';
 import { doc, getDoc, getDocFromCache, runTransaction } from 'firebase/firestore';
 import { readCart } from './cartRevision';
 import { currentOrder, keepOrder } from './serviceOrders';
@@ -17,16 +18,19 @@ export function stageCheckout(store, ref, payment, close, product) {
   const name = prefix(store) + ref.id;
   try {
     localStorage.setItem(name, JSON.stringify({ product, payment, close, savedAt: Date.now() }));
-    return { storage: localStorage, name };
+    active(localStorage).add(name);
+    const ready = payment.fullCheckout ? journalCheckout(name, localStorage.getItem(name)) : null;
+    return { storage: localStorage, name, ready };
   } catch {
     window.alert('Storage unavailable. Do not close the POS until checkout has synced.');
   }
 }
 
-function clearCheckout(marker) {
+export function clearCheckout(marker) {
   if (!marker) return;
   active(marker.storage).delete(marker.name);
   marker.storage.removeItem(marker.name);
+  if (marker.storage === localStorage) forgetCheckout(marker.name);
 }
 
 export function trackCheckout(marker, ref, pending) {
@@ -71,6 +75,8 @@ async function recoverOnline(store, table, ref, payment, product, close) {
 
 export async function resumeCheckouts(store, submit) {
   const start = prefix(store);
+  try { await restoreCheckouts(start); }
+  catch (error) { console.warn('Checkout recovery storage unavailable', error); }
   // Existing tabs may still have a pre-upgrade session marker.
   for (const storage of [localStorage, sessionStorage]) {
     for (const name of Object.keys(storage).filter(k => k.startsWith(start))) {

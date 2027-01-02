@@ -162,3 +162,48 @@ test.each(['original', 'changed', 'saved', 'card pending', 'closed'])('online re
   } else expect(tx.set).not.toHaveBeenCalled();
   expect(sessionStorage.getItem(marker) === null).toBe(['original', 'saved'].includes(mode));
 });
+
+describe('saving a full checkout on a disconnected register', () => {
+  const journal = require('./checkoutJournal');
+  const full = { ...payment, fullCheckout: true };
+
+  beforeEach(() => {
+    Object.defineProperty(global, 'navigator', { configurable: true, value: { onLine: false } });
+    getDocFromCache.mockResolvedValue({ exists: () => false });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('the cart stays open until durable storage acknowledges the same receipt', async () => {
+    let finish;
+    const save = jest.spyOn(journal, 'journalCheckout').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const pending = settleCash(store, full, 'Closed');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(save.mock.calls[0][1]).payment).toMatchObject(full);
+    expect(batch.commit).not.toHaveBeenCalled();
+    expect(localStorage.getItem('shop-A')).toBe(product);
+    await expect(settleCash(store, full, 'Closed')).resolves.toBe(false);
+    finish();
+    await expect(pending).resolves.toBe(true);
+    expect(batch.commit).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][0]).toBe('posCheckout:shops/shop/' + batch.set.mock.calls[0][0].id);
+  });
+
+  test('an edit during storage cannot clear the revised cart', async () => {
+    let finish;
+    jest.spyOn(journal, 'journalCheckout').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const pending = settleCash(store, full, 'Closed');
+    keepOrder('shop-A', { ...order, id: 'next' });
+    finish();
+    await expect(pending).resolves.toBe(false);
+    expect(batch.commit).not.toHaveBeenCalled();
+    expect(window.alert).toHaveBeenCalled();
+  });
+
+  test('a failed local transaction cannot report success or clear the table', async () => {
+    jest.spyOn(journal, 'journalCheckout').mockRejectedValue(new Error('disk full'));
+    await expect(settleCash(store, full, 'Closed')).resolves.toBe(false);
+    expect(batch.commit).not.toHaveBeenCalled();
+    expect(currentOrder('shop-A').id).toBe(order.id);
+    expect(window.alert).toHaveBeenCalled();
+  });
+});

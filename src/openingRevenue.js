@@ -15,7 +15,42 @@ export function openingPayments(receipts, sessions, from, until) {
       rows.push({ ...payment, posOrder, revenueAt, intent_ID: payment.id, id });
     }
   }
-  return rows;
+  return reconcileFullPayments(rows, sessions);
+}
+
+// A full card attempt can succeed after the operator has closed the same
+// order another way. Keep its receipt visible for reconciliation, without
+// treating it as a split. Never infer this from a table, date or price alone.
+function reconcileFullPayments(rows, sessions) {
+  const attempted = new Map();
+  for (const ticket of sessions) {
+    for (const id of ticket.fullCardIntents || []) attempted.set(id, ticket.id);
+  }
+  if (!attempted.size) return rows;
+  const groups = new Map();
+  for (const row of rows) {
+    const id = row.posOrder?.id;
+    if (!id || row.status !== 'succeeded') continue;
+    const card = row.powerBy === 'POS Machine' && attempted.get(row.intent_ID) === id;
+    const closing = row.fullCheckout && ['Paid by Cash', 'Unpaid'].includes(row.powerBy);
+    if (!card && !closing) continue;
+    if (!groups.has(id)) groups.set(id, { cards: [], closing: [] });
+    groups.get(id)[card ? 'cards' : 'closing'].push(row);
+  }
+  const extra = new Set();
+  for (const { cards, closing } of groups.values()) {
+    if (!cards.length || closing.length > 1) continue;
+    cards.sort((a, b) => a.dateTime.localeCompare(b.dateTime) || a.id.localeCompare(b.id));
+    const sale = closing[0] || cards.shift();
+    const cents = row => Math.round(Number(row.metadata?.total) * 100);
+    for (const card of cards) {
+      if (!(cents(sale) > 0) || cents(card) !== cents(sale)) continue;
+      if (card.currency && sale.currency && card.currency !== sale.currency) continue;
+      (sale.additionalCards ??= []).push(card);
+      extra.add(card);
+    }
+  }
+  return rows.filter(row => !extra.has(row));
 }
 
 // Keep the original payment timestamp for receipts. Firestore 9 cannot OR
