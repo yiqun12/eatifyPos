@@ -1,5 +1,4 @@
 import { listenKitchen } from '../kitchenListener';
-import { usePressGuard } from '../usePressGuard';
 import { useLanguage } from '../Language';
 import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
 import { calibrateTableClock } from '../tableClock';
@@ -1988,7 +1987,6 @@ const Account = () => {
         return () => unsubscribe();
     }, [storeID]); // Dependencies for useEffect
     // Function to generate chunks of data
-    const orderPress = usePressGuard();
     const [orderLimit, setOrderLimit] = useState(100);
     const { paidOrders, displayedOrders } = React.useMemo(() => {
         const matches = order =>
@@ -2346,7 +2344,6 @@ const Account = () => {
                                 color: '#333'
                             }}>
                                 {t("Add Extra Gratuity")}
-                                <div className="notranslate text-sm break-all">{t("Order")} {modalID}</div>
                             </div>
                             <label htmlFor="tipAmount" style={{
                                 marginRight: '10px',
@@ -4460,7 +4457,7 @@ const Account = () => {
                                                                         const orderNumber = order.status === "Canceled" ? null : displayIndex--;
 
                                                                         return (
-                                                                            <React.Fragment key={JSON.stringify([order.store, order.status === "Canceled", order.id])}>
+                                                                            <>
                                                                                 <div className="order" style={{ borderBottom: "1px solid #ddd" }}>
                                                                                     {
                                                                                         (() => {
@@ -4489,7 +4486,7 @@ const Account = () => {
                                                                                         })()
                                                                                     }
                                                                                 </div>
-                                                                                <div {...orderPress} onClick={() => {
+                                                                                < div onClick={() => {
                                                                                     if (isMobile) {
                                                                                         toggleExpandedOrderId(order.id)
                                                                                     }
@@ -4725,7 +4722,7 @@ const Account = () => {
                                                                                         )
                                                                                     }
                                                                                 </div>
-                                                                            </React.Fragment>
+                                                                            </>
                                                                         )
                                                                     })}
                                                                 </tbody>

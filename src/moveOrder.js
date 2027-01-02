@@ -1,3 +1,4 @@
+import { pendingOpeningRemoval } from './cancelTableOpening';
 import { queueKitchenChanges } from './kitchenOrder';
 import { v4 as uuid } from 'uuid';
 import { doc, getDocFromCache, getDocFromServer, runTransaction, writeBatch } from 'firebase/firestore';
@@ -20,6 +21,8 @@ export async function moveOrder(db, uid, store, from, to, clean, pickerCart) {
   if (!from || !to || from === to) throw new Error('Choose a different desk');
   const shop = doc(db, 'stripe_customers', uid, 'TitleLogoNameContent', store);
   const keys = [store + '-' + from, store + '-' + to];
+  const removals = keys.map(pendingOpeningRemoval).filter(Boolean);
+  if (removals.length) await Promise.all(removals);
   const initial = keys.map(readCart);
   const refs = [
     ...keys.map(key => doc(shop, 'Table', key)),

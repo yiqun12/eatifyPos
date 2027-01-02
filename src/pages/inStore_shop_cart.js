@@ -1,6 +1,6 @@
+import { cancelTableOpening } from '../cancelTableOpening';
 import { clearPaidTable } from '../clearPaidTable';
 import { useKitchenAction } from '../useKitchenAction';
-import { usePressGuard } from '../usePressGuard';
 import { moveOrder } from '../moveOrder';
 import { useLanguage } from '../Language';
 import { cartWithTimerRules, moveTableTimers, tableRunning } from '../tableTimer';
@@ -487,6 +487,15 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
     const item = cart[index];
     if (delta === "delete" || (delta === -1 && item.quantity <= 1)) {
+      if (item.isTableItem && tableRunning(store, item)) {
+        cancelTableOpening(db, user.uid, store, selectedTable, item, cleanProductData)
+          .then(() => saveId(Math.random()))
+          .catch(error => {
+            console.error('Cancel opening', error);
+            window.alert(isChinese ? '取消开台失败，请核对订单。' : 'Could not cancel the opening. Check the order.');
+          });
+        return;
+      }
       cart.splice(index, 1);
     } else {
       const quantity = Number(item.quantity) + delta;
@@ -627,8 +636,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const withKitchen = useKitchenAction(db, user?.uid, store, selectedTable, cleanProductData);
 
   const deskUid = user?.uid;
-  const cartPress = usePressGuard();
-  const deskPress = usePressGuard();
   const [arrEmpty, setArrEmpty] = useState([]);
   const [arrOccupied, setArrOccupied] = useState([]);
 
@@ -1439,8 +1446,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   const deskButton = ({ table: option, product }, empty) => (
     <button
-      key={JSON.stringify([cartKey, option, empty])}
-      {...deskPress}
+      key={option}
       type="button"
       className="btn btn-primary mb-2 mr-2 notranslate"
       onClick={() => mergeProduct(option, product)}
@@ -1559,7 +1565,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               {(Array.isArray(products) ? products : []).map((product) => (
                 // the parent div
                 // can make the parent div flexbox
-                <div key={JSON.stringify([cartKey, product.id, product.count])} {...cartPress} className="cart-item bg-white rounded-lg shadow-sm p-2 mb-2">
+                <div className="cart-item bg-white rounded-lg shadow-sm p-2 mb-2">
                   <div className='flex items-start'>
                     <DeleteSvg className='delete-btn mt-1 ml-1 mr-3 cursor-pointer' style={{ width: '20px', flexShrink: 0 }}
                       onClick={() => {

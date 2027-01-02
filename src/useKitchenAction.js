@@ -1,3 +1,4 @@
+import { pendingOpeningRemoval } from './cancelTableOpening';
 import { useLayoutEffect, useRef } from 'react';
 import { doc, getDocFromCache, getDocFromServer } from 'firebase/firestore';
 import { useLanguage } from './Language';
@@ -67,6 +68,9 @@ export function useKitchenAction(db, uid, store, table, clean) {
     checking.add(id);
     const active = () => current.current === session && stillOpen();
     try {
+      const removal = pendingOpeningRemoval(key);
+      if (removal) await removal;
+      if (!active()) return;
       const raw = readCart(key);
       const cart = JSON.parse(raw);
       if (!Array.isArray(cart)) throw new Error('Missing order');

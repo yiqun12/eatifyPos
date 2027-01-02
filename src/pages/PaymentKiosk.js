@@ -5,7 +5,7 @@ import { useUserContext } from "../context/userContext";
 import { useState, useEffect } from 'react';
 import firebase from 'firebase/compat/app';
 import myImage from '../components/check-mark.png';  // Import the image
-import { finishKioskOrder } from '../kioskOrder';
+import { doc, addDoc, collection, setDoc } from 'firebase/firestore';
 import { db } from '../firebase/index'; // Make sure to import necessary functions
 import { format12Oclock, addOneDayAndFormat, convertDateFormat, parseDate, parseDateUTC } from '../comonFunctions';
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -135,9 +135,7 @@ const PaymentComponent = ({ openCheckout, storeID, chargeAmount, connected_strip
         }
     }
 
-    const [payment, setPayment] = useState(null);
-    const [retry, setRetry] = useState(0);
-    const [syncFailed, setSyncFailed] = useState(false);
+    const [intent, setIntent] = useState([])
     async function makePayment() {
         const createPaymentButton = document.getElementById("create-payment-button");
         const originalButtonText = createPaymentButton.textContent || createPaymentButton.innerText; // Store the original button text
@@ -161,10 +159,7 @@ const PaymentComponent = ({ openCheckout, storeID, chargeAmount, connected_strip
                 // console.log("simulated payment at: ", simulatedPayment);
             }
             console.log("intents" + paymentIntentId);
-            setPayment({
-                intent: paymentIntentId, uid: user.uid, store: storeID, currentHash,
-                receipt_JSON, selectedTable, chargeAmount, service_fee
-            });
+            setIntent(paymentIntentId);
 
         } catch (error) {
             console.error("Error in makePayment: ", error.message);
@@ -211,45 +206,101 @@ const PaymentComponent = ({ openCheckout, storeID, chargeAmount, connected_strip
 
 
     useEffect(() => {
-        if (!payment || payment.uid !== user?.uid || payment.store !== storeID) return;
-        let active = true;
-        let saving = false;
-        setSyncFailed(false);
-        const failed = error => {
-            console.error('Could not sync kiosk order', error);
-            if (active) setSyncFailed(true);
-        };
-        const unsubscribe = firebase.firestore()
-            .collection('stripe_customers').doc(payment.uid)
-            .collection('TitleLogoNameContent').doc(payment.store)
+        const unsubscribe = firebase
+            .firestore()
+            .collection('stripe_customers')
+            .doc(user?.uid)
+            .collection('TitleLogoNameContent')
+            .doc(storeID)
             .collection('success_payment')
-            .where('id', '==', payment.intent)
+            .where('id', '==', intent)
             .where('status', '==', 'succeeded')
-            .onSnapshot({ includeMetadataChanges: true }, async snapshot => {
-                if (!active || saving || snapshot.empty) return;
-                setReceived(true);
-                // Wait for server confirmation on reconnect. Never submit another charge.
-                if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-                saving = true;
-                const orderId = snapshot.docs[0].id;
-                try {
-                    const date = new Date().toISOString().slice(0, 22).replace(/[T:.]/g, '-');
-                    const zip = JSON.parse(sessionStorage.getItem('TitleLogoNameContent')).ZipCode;
-                    await finishKioskOrder(db, payment.uid, payment.store, orderId, {
-                        date, localDate: parseDateUTC(date, getTimeZoneByZip(zip)),
-                        items: JSON.parse(payment.receipt_JSON), table: payment.selectedTable,
-                        amount: payment.chargeAmount, serviceFee: payment.service_fee
+            .onSnapshot({ includeMetadataChanges: true }, (snapshot) => {
+                const newTerminalsData = snapshot.docs.map((doc) => ({
+                    docuId: doc.id, // This will include the document ID in the resulting object
+                    ...doc.data(),
+                }));
+
+                console.log("hello");
+                console.log(newTerminalsData);
+                if (newTerminalsData.length === 0) {
+
+                    // newTerminalsData is an empty array
+                    //console.log("newTerminalsData is empty");
+                } else {
+                    setReceived(true)
+                    const dateTime = new Date().toISOString();
+                    const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
+                    // Add a document to the collection
+                    addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "SendToKitchen"), {
+                        date: date,
+                        data: JSON.parse(receipt_JSON),
+                        selectedTable: selectedTable
+                    })
+                        .then(docRef => {
+                            // This function is called when the document has been successfully written to the database
+                            console.log("Document written with ID: ", docRef.id);
+                        })
+                        .catch(error => {
+                            // This function is called when there's an error adding the document
+                            console.error("Error adding document: ", error);
+                        });
+                    addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "CustomerReceipt"), {
+                        date: date,
+                        data: JSON.parse(receipt_JSON),
+                        selectedTable: selectedTable,
+                        discount: 0,
+                        service_fee: service_fee,
+                        total: chargeAmount,
+                    })
+                        .then(docRef => {
+                            // This function is called when the document has been successfully written to the database
+                            console.log("Document written with ID: ", docRef.id);
+                        })
+                        .catch(error => {
+                            // This function is called when there's an error adding the document
+                            console.error("Error adding document: ", error);
+                        });
+                    addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "MerchantReceipt"), {
+                        date: date,
+                        data: JSON.parse(receipt_JSON),
+                        selectedTable: selectedTable,
+                        discount: 0,
+                        service_fee: service_fee,
+                        total: chargeAmount,
+                    })
+                        .then(docRef => {
+                            // This function is called when the document has been successfully written to the database
+                            console.log("Document written with ID: ", docRef.id);
+                        })
+                        .catch(error => {
+                            // This function is called when there's an error adding the document
+                            console.error("Error adding document: ", error);
+                        });
+                    setDoc(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "PendingDineInOrder", newTerminalsData[0].docuId), {
+                        store: storeID,
+                        stripe_account_store_owner: user.uid,
+                        items: JSON.parse(receipt_JSON),
+                        date: parseDateUTC(date,getTimeZoneByZip(JSON.parse(sessionStorage.getItem("TitleLogoNameContent")).ZipCode)),
+                        amount: chargeAmount,
+                        Status: "Paid", // Assuming "NO USE" is a comment and not part of the value
+                        table: selectedTable,
+                        username: "kiosk",
+                        isConfirm: false,
+                    }).then(() => {
+                        sessionStorage.removeItem(storeID);
+
+                        window.location.href = '/store?store=' + storeID + '&order=' + newTerminalsData[0].docuId + '&modal=true' + currentHash
+                    }).catch((error) => {
+                        console.error("Error writing document: ", error);
+
                     });
-                    if (!active) return;
-                    sessionStorage.removeItem(payment.store);
-                    window.location.href = '/store?store=' + payment.store + '&order=' + orderId + '&modal=true' + payment.currentHash;
-                } catch (error) {
-                    saving = false;
-                    failed(error);
                 }
-            }, failed);
-        return () => { active = false; unsubscribe(); };
-    }, [payment, user?.uid, storeID, retry]);
+            });
+
+        // Return a cleanup function to unsubscribe from the snapshot listener when the component unmounts
+        return () => unsubscribe();
+    }, [intent]); // Remove the empty dependency array to listen to real-time changes
 
 
     async function cancelPayment(readerId) {
@@ -270,11 +321,7 @@ const PaymentComponent = ({ openCheckout, storeID, chargeAmount, connected_strip
     return (
         <>
 
-            {syncFailed ? (
-                <button type="button" className="btn btn-warning" onClick={() => setRetry(n => n + 1)}>
-                    {t("Retry order sync (no new charge)")}
-                </button>
-            ) : (received) ?
+            {(received) ?
 
                 <div>
 
@@ -289,7 +336,7 @@ const PaymentComponent = ({ openCheckout, storeID, chargeAmount, connected_strip
                                 height: '30px',
                             }}
                         />
-                        {t("We have received the payment.")} {t("Syncing order…")}</div>
+                        {t("We have received the payment.")}</div>
                 </div> :
                 <div>
                     <button
