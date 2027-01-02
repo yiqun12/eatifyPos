@@ -7,9 +7,9 @@ import { keepOrder, currentOrder } from './serviceOrders';
 jest.mock('firebase/firestore', () => ({
   collection: (parent, id) => ({ parent, id }),
   doc: (base, name, id) => ({
-    id: id || 'auto', parent: name ? { parent: base, id: name } : base
+    path: name + '/' + id, id: id || 'auto', parent: name ? { parent: base, id: name } : base
   }),
-  writeBatch: jest.fn(), getDocFromCache: jest.fn(), getDoc: jest.fn(),
+  arrayUnion: id => [id], writeBatch: jest.fn(), getDocFromCache: jest.fn(), getDoc: jest.fn(),
   runTransaction: jest.fn(), waitForPendingWrites: jest.fn()
 }));
 
@@ -86,7 +86,7 @@ describe('online final cash settlement', () => {
   beforeEach(() => {
     Object.defineProperty(global, 'navigator', { configurable: true, value: { onLine: true } });
     getDoc.mockResolvedValue({ metadata: { fromCache: false } });
-    tx = { get: jest.fn().mockResolvedValue({ data: () => ({ product, posOrder: order }) }), set: jest.fn() };
+    tx = { get: jest.fn().mockResolvedValue({ data: () => ({ product, posOrder: order, state: "Open" }) }), set: jest.fn() };
     runTransaction.mockImplementation((db, body) => body(tx));
   });
 
@@ -139,5 +139,96 @@ describe('online final cash settlement', () => {
     await expect(settleCash(store, payment, 'Unpaid')).resolves.toBe(true);
     expect(waitForPendingWrites).toHaveBeenCalledTimes(1);
     expect(tx.set.mock.calls[3][1].state).toBe('Unpaid');
+  });
+});
+
+describe('reader reservation', () => {
+  const { reserveReader, acceptReaderReceipt, pendingMessage } = require('./checkoutGuard');
+  const attempt = { id: 'pi_test', readerId: 'reader', partial: false };
+  const receipt = { parent: { id: 'success_payment' } };
+  let tx, records;
+  beforeEach(() => {
+    navigator.onLine = true;
+    records = {
+      Table: { product, posOrder: order, posCartRevision: { writer: 'register', seq: 1 } },
+      Orders: { state: 'Open' },
+      success_payment: { id: attempt.id, status: 'succeeded' }
+    };
+    tx = {
+      get: async ref => ({ data: () => records[ref.parent.id] }),
+      update: jest.fn((ref, fields) => Object.assign(records[ref.parent.id], fields)),
+      set: jest.fn((ref, fields) => { records[ref.parent.id] = fields; })
+    };
+    runTransaction.mockImplementation((db, body) => body(tx));
+    getDoc.mockResolvedValue({ metadata: { fromCache: false } });
+  });
+  const reserve = (fields = {}) => reserveReader(store, 'A', order, product, { ...attempt, ...fields });
+  const confirm = pending => acceptReaderReceipt(store, order, pending, receipt);
+
+  test('a second register cannot dispatch another card or collect full or split cash', async () => {
+    await reserve();
+    localStorage.removeItem('posReader:Orders/opened');
+    await expect(reserve({ id: 'other' })).rejects.toThrow(pendingMessage);
+    await expect(settleCash(store, payment, 'Closed')).resolves.toBe(false);
+    await expect(settleCash(store, payment, null)).resolves.toBe(false);
+    expect(tx.set).not.toHaveBeenCalled();
+    expect(tx.update).toHaveBeenCalledTimes(1);
+  });
+
+  test('an offline register remembers its unresolved card even on a cache fallback', async () => {
+    await reserve();
+    getDoc.mockResolvedValueOnce({ metadata: { fromCache: true } });
+    await expect(settleCash(store, payment, 'Closed')).resolves.toBe(false);
+    navigator.onLine = false;
+    await expect(settleCash(store, payment, 'Closed')).resolves.toBe(false);
+    expect(batch.commit).not.toHaveBeenCalled();
+  });
+
+  test('a closed or edited order cannot start a reader', async () => {
+    records.Orders.state = 'Closed';
+    await expect(reserve()).rejects.toThrow('Table changed');
+    records.Orders.state = 'Open';
+    records.Table.product = '[2]';
+    await expect(reserve()).rejects.toThrow('Table changed');
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  test.each([{ id: 'other' }, { status: 'processing' }, { status: 'failed' }])(
+    'an unconfirmed receipt leaves a reservation intact %p', async fields => {
+      const pending = await reserve();
+      Object.assign(records.success_payment, fields);
+      await expect(confirm(pending)).resolves.toBe('pending');
+      expect(records.Orders.pendingCard).toEqual(pending);
+      expect(tx.set).not.toHaveBeenCalled();
+    });
+
+  test('a late receipt cannot empty an edited table even if the products match again', async () => {
+    const pending = await reserve();
+    records.Table.posCartRevision.seq++;
+    await expect(confirm(pending)).resolves.toBe('review');
+    expect(records.Orders.pendingCard).toEqual(pending);
+    expect(tx.set).not.toHaveBeenCalled();
+  });
+
+  test('duplicate successes close the correct order only once', async () => {
+    const pending = await reserve();
+    await expect(confirm(pending)).resolves.toBe('accepted');
+    await expect(confirm(pending)).resolves.toBe('handled');
+    expect(records.Table.product).toBe('[]');
+    expect(records.Orders).toMatchObject({ state: 'Closed', pendingCard: null });
+    expect(tx.set).toHaveBeenCalledTimes(3);
+    expect(localStorage.getItem('posReader:Orders/opened')).toBeNull();
+  });
+
+  test('a previous split receipt never unlocks a later card', async () => {
+    const pending = await reserve({ partial: true });
+    await expect(confirm(pending)).resolves.toBe('accepted');
+    expect(records.Table.product).toBe(product);
+    expect(records.Orders.pendingCard).toBeNull();
+    await reserve({ id: 'next' });
+    await expect(confirm(pending)).resolves.toBe('handled');
+    expect(records.Orders.pendingCard.id).toBe('next');
+    expect(localStorage.getItem('posReader:Orders/opened')).toBe('next');
+    expect(tx.set).not.toHaveBeenCalled();
   });
 });

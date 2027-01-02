@@ -1,5 +1,6 @@
-import { collection, doc, getDoc, getDocFromCache, runTransaction, waitForPendingWrites } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocFromCache, setDoc, runTransaction, waitForPendingWrites } from 'firebase/firestore';
 import { commitCarts, readCart } from './cartRevision';
+import { pendingHere, pendingMessage, closeTable } from './checkoutGuard';
 import { keepOrder, currentOrder } from './serviceOrders';
 
 // A refresh can interrupt the few milliseconds between pressing Collect and
@@ -21,8 +22,7 @@ function submit(store, ref, payment, close, marker) {
   if (marker) getDocFromCache(ref).then(snap => { if (snap.exists()) clear(); }).catch(() => {});
 }
 
-// Only the last cash payment (or an unpaid close) retires a table. Partial
-// split payments and reader authorizations require separate coordination.
+// Partial cash payments also check the pending reader, but leave the table open.
 const closing = new Set();
 
 export async function settleCash(store, payment, close) {
@@ -30,7 +30,12 @@ export async function settleCash(store, payment, close) {
   const order = payment.posOrder;
   const product = readCart(key);
   const ref = doc(collection(store, 'success_payment'));
-  if (!order?.id || navigator.onLine === false) {
+  const ticket = order?.id && doc(store, 'Orders', order.id);
+  if (ticket && navigator.onLine === false && pendingHere(ticket)) {
+    window.alert(pendingMessage);
+    return false;
+  }
+  if (!ticket || navigator.onLine === false) {
     submitLocal(store, ref, payment, close, product);
     return true;
   }
@@ -43,6 +48,10 @@ export async function settleCash(store, payment, close) {
     // can have LAN access even while the Firestore client is offline.
     const snapshot = await getDoc(table);
     if (snapshot.metadata.fromCache) {
+      if (pendingHere(ticket)) {
+        window.alert(pendingMessage);
+        return false;
+      }
       if (readCart(key) !== product || currentOrder(key)?.id !== order.id) {
         window.alert('Table changed. Check the order before collecting.');
         return false;
@@ -58,19 +67,23 @@ export async function settleCash(store, payment, close) {
       const latest = (await tx.get(table)).data();
       if (!product || product === '[]' || latest?.posOrder?.id !== order.id ||
           latest.product !== product || readCart(key) !== product || currentOrder(key)?.id !== order.id) return false;
+      const record = (await tx.get(ticket)).data();
+      if (record?.pendingCard) throw new Error(pendingMessage);
+      if (record?.state !== 'Open') return false;
       const date = payment.dateTime;
       tx.set(ref, payment);
-      tx.set(doc(store, 'TableIsSent', key + '-isSent'), { product: '[]', date });
-      tx.set(table, { product: '[]', date, nextOrderId });
-      tx.set(doc(store, 'Orders', order.id), {
-        ...order, tableNum: payment.tableNum, state: close, closedAt: date
-      }, { merge: true });
+      if (close) closeTable(tx, store, table, ticket, order, payment.tableNum, date, nextOrderId, close);
+      else tx.update(ticket, { lastCashPart: ref.id });
       return true;
     });
     if (!accepted) window.alert('Table already closed or changed. No new payment recorded. Check Daily Revenue.');
     return accepted;
   } catch (error) {
     // Never issue another write on an uncertain transaction result.
+    if (error.message === pendingMessage) {
+      window.alert(pendingMessage);
+      return false;
+    }
     console.error('Checkout confirmation failed', error);
     window.alert('Checkout not confirmed. Check Daily Revenue and the table before collecting again.');
     return false;
@@ -80,6 +93,10 @@ export async function settleCash(store, payment, close) {
 }
 
 function submitLocal(store, ref, payment, close, product) {
+  if (!close) {
+    setDoc(ref, payment).catch(() => window.alert('Split payment not confirmed. Check Daily Revenue.'));
+    return;
+  }
   let marker;
   if (payment.posOrder) {
     try {

@@ -587,13 +587,10 @@ function Container(props) {
         user_email: user.email,
       };
       const paid = Number(localStorage.getItem("splitSubtotalCurrentPrice")) + Number(subtotal);
-      if (paid === Number(localStorage.getItem("splitSubtotalTotalPrice"))) {
-        if (!await settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), payment, "Closed")) return;
-        localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`);
-      } else {
-        addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "success_payment"), payment)
-          .catch(error => console.error("Split payment failed", error));
-      }
+      const finalPart = paid === Number(localStorage.getItem("splitSubtotalTotalPrice"));
+      const scope = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
+      if (!await settleCash(scope, payment, finalPart ? "Closed" : null)) return;
+      if (finalPart) localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`);
       localStorage.setItem("splitSubtotalCurrentPrice", paid);
       setIsPaidArray(prev => [...prev, containerId]);
     } catch (e) {

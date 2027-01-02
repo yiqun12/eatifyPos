@@ -1,5 +1,5 @@
 // Table is mutable. A service order survives a move, partial payments and the 05:00 boundary.
-import { arrayUnion, doc, getDoc, getDocFromCache, runTransaction, updateDoc, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, getDocFromCache, runTransaction, updateDoc, writeBatch } from 'firebase/firestore';
 import moment from 'moment-timezone';
 import { revenueDayKey } from './revenueDates';
 
@@ -153,10 +153,6 @@ export function persistCart(ref, data, previous, write, action = {}) {
   return result;
 }
 
-export function linkIntent(store, order, intent) {
-  if (!order || !intent) return;
-  updateDoc(orderRef(store, order), { intents: arrayUnion(intent) }).catch(warn);
-}
 
 // A tab can close after the opening batch and before the transaction. Only
 // retry from a confirmed server snapshot. The transaction rechecks the number.
