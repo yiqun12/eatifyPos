@@ -1,6 +1,7 @@
 import { resumeCash } from "../cashSettlement";
 import { orderReport } from '../orderReport';
 import { printableOrder, recoverNumber, setOrderZone } from '../serviceOrders';
+import { resumeOpenings } from '../openingRecovery';
 import { watchCounter } from '../orderCounter';
 import ServiceOrderRow from './ServiceOrderRow';
 import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
@@ -419,7 +420,7 @@ const Account = () => {
 
             saveId(Math.random());
         };
-        resumeCash(collectionRef.parent).then(subscribe, subscribe);
+        resumeOpenings(collectionRef.parent).then(() => resumeCash(collectionRef.parent)).then(subscribe, subscribe);
         return () => { active = false; stopClock(); timers.dispose(); unsubscribe?.(); };
     }, [storeID, user?.uid]); // Dependencies for useEffect
 

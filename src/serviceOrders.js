@@ -1,13 +1,11 @@
 // Table is mutable. A service order survives a move, partial payments and the 05:00 boundary.
-import { arrayUnion, doc, getDoc, getDocFromCache, runTransaction, updateDoc, writeBatch } from 'firebase/firestore';
+import { arrayUnion, doc, getDoc, getDocFromCache, updateDoc, writeBatch } from 'firebase/firestore';
 import moment from 'moment-timezone';
 import { revenueDayKey } from './revenueDates';
-import { assignOffline, counterRef, observeNumber } from './orderCounter';
+import { assignNumber, observeNumber } from './orderCounter';
+import { commitOpening, stageOpening, trackOpening } from './openingRecovery';
 
 const zones = new Map();
-const issuing = new Map();
-const queues = new Map();
-const recovery = new Map();
 const volatile = new Map();
 export function setOrderZone(store, zone) { zones.set(store, zone); }
 
@@ -56,78 +54,6 @@ export function orderLabel(order, day) {
 const orderRef = (store, order) => doc(store, 'Orders', order.id);
 const warn = error => console.error('Service order sync failed', error.code || error.message);
 
-// An opening can still be waiting for the network when the next table
-// opens offline. Finish earlier reservations first, in tap order.
-const waiting = new Map();
-function drain(key) {
-  for (const reserve of waiting.get(key) || []) reserve();
-}
-
-export function issueNumber(store, order, opening) {
-  if (issuing.has(order.id)) return issuing.get(order.id);
-  const ref = orderRef(store, order);
-  const counter = counterRef(store, order.day);
-  const key = counter.path;
-  let candidate;
-  let finished = false;
-  const allocate = () => {
-    if (finished) return;
-    return runTransaction(store.firestore, async tx => {
-      const existing = await tx.get(ref);
-      if (!existing.exists()) throw new Error('Missing order');
-      const assigned = numberOf(existing.data());
-      if (assigned) return assigned;
-      const last = (await tx.get(counter)).data()?.last || 0;
-      if (finished) return;
-      candidate = last + 1;
-      tx.set(counter, { last: candidate }, { merge: true });
-      tx.set(ref, { number: candidate }, { merge: true });
-      return candidate;
-    });
-  };
-  let timer, reserve;
-  const offline = new Promise(resolve => {
-    reserve = () => {
-      if (finished || !opening) return;
-      finished = true;
-      const batch = writeBatch(store.firestore);
-      const fields = assignOffline(store, order, batch, candidate);
-      // Never create a phantom order if the original opening was rejected.
-      batch.update(ref, fields);
-      batch.commit().catch(warn);
-      resolve(numberOf(fields));
-    };
-    if (opening) {
-      if (!waiting.has(key)) waiting.set(key, new Set());
-      waiting.get(key).add(reserve);
-    }
-    timer = setTimeout(() => opening ? drain(key) : resolve(null), 4500);
-  });
-  const pending = Promise.all([queues.get(key), opening]).then(allocate, () => null);
-  const job = Promise.race([pending, offline]).catch(error => {
-    if (!opening || error.code === 'permission-denied') {
-      warn(error);
-      return null;
-    }
-    drain(key);
-    return offline;
-  }).then(number => {
-    observeNumber(store, order.day, number);
-    return number;
-  }).finally(() => {
-    finished = true;
-    clearTimeout(timer);
-    const set = waiting.get(key);
-    set?.delete(reserve);
-    if (!set?.size) waiting.delete(key);
-    issuing.delete(order.id);
-    if (queues.get(key) === job) queues.delete(key);
-  });
-  queues.set(key, job);
-  issuing.set(order.id, job);
-  return job;
-}
-
 // Only opening, moving and closing add a summary write. Quantity edits stay single writes.
 export function persistCart(ref, data, previous, write, action = {}) {
   const store = ref.parent.parent;
@@ -137,7 +63,7 @@ export function persistCart(ref, data, previous, write, action = {}) {
   const old = currentOrder(key);
   let order = action.transfer || old;
   let summary;
-  let allocate = false;
+  let opening;
   let batch = action.batch;
   if (action.transfer) {
     summary = { ...order, tableNum, state: 'Open' };
@@ -146,11 +72,9 @@ export function persistCart(ref, data, previous, write, action = {}) {
     order = newOrder(seed || doc(ref.parent).id, data.date, zones.get(store.id) || 'America/Los_Angeles');
     // Distinguish simultaneous first edits, even if both clocks show the same time.
     order.origin = data.posCartRevision.writer.slice(0, 10);
-    if (navigator.onLine === false) {
-      drain(counterRef(store, order.day).path);
-      batch ??= writeBatch(ref.firestore);
-      Object.assign(order, assignOffline(store, order, batch));
-    } else allocate = true;
+    batch ??= writeBatch(ref.firestore);
+    Object.assign(order, assignNumber(store, order, batch));
+    opening = order;
     summary = { ...order, tableNum, state: 'Open' };
   } else if (empty && old) {
     const sent = localStorage.getItem(key + '-isSent');
@@ -172,10 +96,11 @@ export function persistCart(ref, data, previous, write, action = {}) {
     batch ??= writeBatch(ref.firestore);
     batch.set(ref, payload);
     if (summary) batch.set(orderRef(store, order || old), summary, { merge: true });
-    result = action.committed || batch.commit();
+    const marker = opening?.number && !action.batch ? stageOpening(store, key, payload) : null;
+    result = action.committed || (opening ? commitOpening(batch, ref, payload) : batch.commit());
+    if (opening?.number) trackOpening(store, opening, result, marker);
   } else result = write(ref, payload);
   keepOrder(key, order, payload);
-  if (allocate) issueNumber(store, order, result);
   return result;
 }
 
@@ -184,32 +109,15 @@ export function linkIntent(store, order, intent) {
   updateDoc(orderRef(store, order), { intents: arrayUnion(intent) }).catch(warn);
 }
 
-// A tab can close after the opening batch and before the transaction. Only
-// retry from a confirmed server snapshot. The transaction rechecks the number.
+// Seed the register from cached summaries without renumbering old tickets.
 export function recoverNumber(snapshot, order = snapshot.data()) {
-  if (!order?.day) return;
-  // Historical L-prefixed receipts retain their original labels.
-  if (order.number) observeNumber(snapshot.ref.parent.parent, order.day, order.number);
-  if (!recovery.size && numberOf(order)) return;
-  const ref = snapshot.ref;
-  if (numberOf(order)) {
-    clearTimeout(recovery.get(ref.path));
-    recovery.delete(ref.path);
-  } else if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites &&
-             !issuing.has(order.id) && !recovery.has(ref.path)) {
-    // Give the originating till time to allocate. Other registers normally
-    // see its update and cancel this timer without starting a transaction.
-    recovery.set(ref.path, setTimeout(() => {
-      recovery.delete(ref.path);
-      issueNumber(ref.parent.parent, order);
-    }, 5500));
-  }
+  if (order?.day && order.number) observeNumber(snapshot.ref.parent.parent, order.day, order.number);
 }
 
 export async function printableOrder(store, order) {
   if (!order) return null;
   let number = numberOf(order);
-  if (!number && issuing.has(order.id)) number = await issuing.get(order.id);
+  // Older carts may only have the number in their order summary.
   if (!number) {
     const ref = orderRef(store, order);
     const cached = await getDocFromCache(ref).catch(() => null);
@@ -217,7 +125,6 @@ export async function printableOrder(store, order) {
     if (!number) {
       const snapshot = await getDoc(ref).catch(() => null);
       number = numberOf(snapshot?.data());
-      if (!number && snapshot?.exists() && !snapshot.metadata.fromCache) number = await issueNumber(store, order);
     }
   }
   return { ...order, number: number || null };
