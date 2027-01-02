@@ -8,10 +8,14 @@ jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
   collection: (...parts) => parts.pop(), query: jest.fn(), onSnapshot: () => () => {},
-  setDoc: async () => {}, doc: jest.fn(), addDoc: jest.fn()
+  setDoc: async () => {}, doc: (...args) => args.length === 1 ? args[0] : { id: args.pop() }, addDoc: jest.fn()
 }));
 jest.mock('../cartRevision', () => ({
   readCart: key => globalThis.localStorage.getItem(key),
+  commitCarts: async (store, date, changes, addWrites) => {
+    addWrites({ set: mockCashSet });
+    for (const { key, product } of changes) globalThis.localStorage.setItem(key, product);
+  },
   // Update the local order without delivering a snapshot to the component.
   writeCart: (key, ref, data) => globalThis.localStorage.setItem(key, data.product)
 }));
@@ -23,10 +27,12 @@ jest.mock('./dnd_test', () => () => null);
 const coffee = { name: 'Coffee', CHI: '咖啡', count: 'c', id: 'a', quantity: 1, itemTotalPrice: 5.5, attributeSelected: {} };
 const tea = { name: 'Tea', CHI: '茶', count: 't', id: 'b', quantity: 1, itemTotalPrice: 3, attributeSelected: {} };
 const storeRows = rows => localStorage.setItem('shop-A', JSON.stringify(rows));
-const payments = () => addDoc.mock.calls.filter(([name]) => name === 'success_payment').map(([, data]) => data);
+const mockCashSet = jest.fn();
+const payments = () => [...addDoc.mock.calls, ...mockCashSet.mock.calls].filter(([name]) => name === 'success_payment').map(([, data]) => data);
 
 beforeEach(() => {
   localStorage.clear();
+  mockCashSet.mockClear();
   addDoc.mockResolvedValue({ id: 'test' });
   storeRows([coffee, tea]);
   localStorage.setItem('shop-A-isSent', '[]');
@@ -126,4 +132,48 @@ test('clearing the table before confirmation still produces no receipt', () => {
   storeRows([]);
   fireEvent.click(screen.getByText(/^Collect /));
   expect(payments()).toHaveLength(0);
+});
+
+const remoteTimer = { ...tea, isTableItem: true, posTimer: { timerSetAt: 1000, hourlyRate: 60, billingRule: 'exact_minute' } };
+
+test.each(['Cash Pay', 'Card Pay', 'Mark as Unpaid', 'Split Payment'])(
+  'a timer received from another register prevents %s', action => {
+    storeRows([coffee, remoteTimer]);
+    fireEvent.click(screen.getByText(action));
+    expect(screen.getByText('Unfinished Tables Warning')).toBeTruthy();
+    expect(payments()).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem('shop-A'))).toEqual([coffee, remoteTimer]);
+  }
+);
+
+test('a new timer after opening cash payment blocks the final collection', () => {
+  fireEvent.click(screen.getByText('Cash Pay'));
+  storeRows([coffee, remoteTimer]);
+  fireEvent.click(screen.getByText(/^Collect /));
+  expect(screen.getByText('Unfinished Tables Warning')).toBeTruthy();
+  expect(payments()).toHaveLength(0);
+});
+
+test.each(['regular', 'gratuity'])('an old %s cash dialog cannot settle a replacement order with the same items', mode => {
+  const warning = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  try {
+    localStorage.setItem('posOrder:shop-A', JSON.stringify({ id: 'first', number: 1 }));
+    fireEvent.click(screen.getByText('Tax Exempt'));
+    fireEvent.click(screen.getByText('Cash Pay'));
+    if (mode === 'gratuity') {
+      fireEvent.change(screen.getByText('Enter the Cash Received').parentElement.querySelector('input'),
+        { target: { value: '20' } });
+      fireEvent.click(screen.getByText('Calculate Give Back Cash'));
+    }
+    localStorage.setItem('posOrder:shop-A', JSON.stringify({ id: 'second', number: 1 }));
+    fireEvent.click(screen.getByText(mode === 'regular' ? /^Collect \$8.50/ : /^Collect \$20.00/));
+    expect(payments()).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem('shop-A'))).toEqual([coffee, tea]);
+    expect(screen.queryByText('Enter the Cash Received')).toBeNull();
+    expect(screen.getByText('Tax Exempt')).toBeTruthy();
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("Different order"));
+  } finally {
+    warning.mockRestore();
+  }
 });

@@ -1,5 +1,8 @@
 import { useLanguage } from '../Language';
-import { writeCart, readCart } from "../cartRevision";
+import { paymentAllowed } from "../paymentGuard";
+import { orderFields } from "../serviceOrders";
+import { settleCash } from "../cashSettlement";
+import { readCart } from "../cartRevision";
 import { React, useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { useDroppable, DragOverlay } from "@dnd-kit/core";
 import {
@@ -15,7 +18,7 @@ import { ReactComponent as MinusSvg } from './minus.svg';
 
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCheckCircle, faTimesCircle, faTimes } from '@fortawesome/free-solid-svg-icons';
-import { collection, doc, setDoc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
+import { collection, doc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from '../firebase/index';
 import { useUserContext } from "../context/userContext";
 import PaymentSplit from "../pages/PaymentSplit";
@@ -461,6 +464,7 @@ function Container(props) {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "CustomerReceipt"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanProductData(checkout(containerId), isChinese),
         selectedTable: selectedTable,
@@ -479,6 +483,7 @@ function Container(props) {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "MerchantReceipt"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanProductData(checkout(containerId), isChinese),
         selectedTable: selectedTable,
@@ -511,6 +516,7 @@ function Container(props) {
     return Math.round(n * 100) / 100;
   }
   const CashCheckOut = async (extra, tax, total) => {
+    if (!paymentAllowed(store, readCart(store + "-" + selectedTable), props.expectedCart)) return;
     let extra_tip = 0
     if (extra !== null) {
       extra_tip = Math.round(extra * 100) / 100
@@ -518,7 +524,8 @@ function Container(props) {
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      const addDocPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "success_payment"), {
+      const payment = {
+        ...orderFields(store + "-" + selectedTable),
         amount: Math.round(finalPrice * 100),
         amount_capturable: 0,
         amount_details: { tip: { amount: 0 } },
@@ -580,64 +587,21 @@ function Container(props) {
         transfer_group: null,
         uid: user.uid,
         user_email: user.email,
-      });
-      localStorage.setItem("splitSubtotalCurrentPrice", (Number(localStorage.getItem("splitSubtotalCurrentPrice")) + Number(subtotal)))
-
-      setIsPaidArray((prev) => {
-        const updatedArray = [...prev, containerId];
-        if (Number(localStorage.getItem("splitSubtotalCurrentPrice")) == Number(localStorage.getItem("splitSubtotalTotalPrice"))) {
-          console.log("✅ All groups are paid!");
-
-          // Assuming SetTableInfo and SetTableIsSent are asynchronous and return promises
-          // If they are not asynchronous, you can wrap their calls in Promise.resolve to treat them as promises
-          const setTableInfoPromise = SetTableInfo(`${store}-${selectedTable}`, "[]");
-          const setTableIsSentPromise = SetTableIsSent(`${store}-${selectedTable}-isSent`, "[]");
-
-          // Execute all promises in parallel
-          Promise.all([addDocPromise, setTableInfoPromise, setTableIsSentPromise]).then(() => {
-            console.log("All operations completed successfully.");
-          }).catch((error) => {
-            console.error("Error executing operations:", error);
-          });
-          localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`); // Clear start time
-        }
-        return updatedArray;
-      });
-
-
-
+      };
+      const paid = Number(localStorage.getItem("splitSubtotalCurrentPrice")) + Number(subtotal);
+      localStorage.setItem("splitSubtotalCurrentPrice", paid);
+      if (paid === Number(localStorage.getItem("splitSubtotalTotalPrice"))) {
+        settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), payment, "Closed");
+        localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`);
+      } else {
+        addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "success_payment"), payment)
+          .catch(error => console.error("Split payment failed", error));
+      }
+      setIsPaidArray(prev => [...prev, containerId]);
     } catch (e) {
       console.error("Error adding document: ", e);
     }
   }
-  const SetTableInfo = async (table_name, product) => {
-    try {
-      const dateTime = new Date().toISOString();
-      const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      const docData = { product: product, date: date };
-      const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", table_name);
-      await writeCart(table_name, docRef, docData, setDoc);
-
-    } catch (error) {
-      console.error("Error adding document: ", error);
-    }
-  };
-
-  const SetTableIsSent = async (table_name, product) => {
-    try {
-      if (localStorage.getItem(table_name) === product) {
-        return
-      }
-      const dateTime = new Date().toISOString();
-      const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      const docData = { product: product, date: date };
-      const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "TableIsSent", table_name);
-      await setDoc(docRef, docData);
-
-    } catch (error) {
-      console.error("Error adding document: ", error);
-    }
-  };
   function stringTofixed(n) {
     return (Math.round(n * 100) / 100).toFixed(2)
   }
@@ -1191,7 +1155,7 @@ function Container(props) {
                       </button>
                     </div>
                     <div className="modal-body pt-0">
-                      <PaymentSplit
+                      <PaymentSplit expectedCart={props.expectedCart}
                         subtotal={subtotal} setDiscount={setDiscount} setTips={setTips} setExtra={setExtra} setInputValue={setInputValue} setProducts={setProducts} setIsPaymentClick={setIsPaymentClick} isPaymentClick={isPaymentClick} received={received} setReceived={setReceived} selectedTable={selectedTable} storeID={store} chargeAmount={finalPrice} discount={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount)} service_fee={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips)} connected_stripe_account_id={acct} checkout_JSON={cleanProductData(checkout(containerId), isChinese)} totalPrice={Math.round(subtotal * 100)}
                         isPaidArray={isPaidArray}
                         setIsPaidArray={setIsPaidArray}

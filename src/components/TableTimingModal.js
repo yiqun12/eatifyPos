@@ -496,6 +496,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
 
   // 更新当前时间和已用时长
   useEffect(() => {
+    if (!isOpen) return;
     const updateCurrentTime = () => {
       const now = new Date(tableNow());
       setCurrentTime(now.toLocaleString('zh-CN', {
@@ -559,7 +560,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     const interval = setInterval(updateCurrentTime, 1000);
 
     return () => clearInterval(interval);
-  }, [currentStatus, startTime, basePrice, customDuration, selectedBillingRule, customFirstBlockDuration, customInitialSegmentMinutes, customSubsequentSegmentMinutes, store, tableItem, selectedTable, fanyi]);
+  }, [isOpen, currentStatus, startTime, basePrice, customDuration, selectedBillingRule, customFirstBlockDuration, customInitialSegmentMinutes, customSubsequentSegmentMinutes, store, tableItem, selectedTable, fanyi]);
 
   // 检查是否已经开台
   useEffect(() => {
@@ -759,9 +760,13 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
   }, [liveTimer, isEditingBillingRule]);
 
   const handleStartTable = () => {
-    const durationMs = isTimerEnabled && timerAction !== 'No Action'
-      ? parseInt(timerDuration, 10) * 60000 : 0;
+    const scheduled = isTimerEnabled && timerAction !== 'No Action';
+    const minutes = Number(timerDuration);
+    const durationMs = scheduled ? minutes * 60000 : 0;
     const timerSetAt = tableNow();
+    if (scheduled && (!Number.isSafeInteger(minutes) || minutes < 1 || !Number.isSafeInteger(timerSetAt + durationMs))) {
+      return alert('Enter a valid timer duration in whole minutes.');
+    }
     const hourlyRate = parseFloat(basePrice) || 1;
     if (selectedBillingRule === BILLING_RULES.CUSTOM_RULE && !validCustomRule()) {
       alert(fanyi("Invalid custom rule parameters. Please check inputs.") + " Cannot start table.");
@@ -814,6 +819,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     }
 
     const finalPrice = finalFee && finalFee.trim() !== '' ? parseFloat(finalFee) : parseFloat(calculatedFee);
+    if (!Number.isFinite(finalPrice) || finalPrice < 0) return alert('Invalid fee.');
     if (!tableItem.posTimer) {
       const prefix = `${store}-${tableItem.id}-${tableItem.count}`;
       localStorage.removeItem(prefix + '-isSent_startTime');
@@ -1281,7 +1287,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
               {fanyi("Start Table")}
             </button>
           ) : (
-            <button className="btn btn-danger" onClick={handleEndTable}>
+            <button className="btn btn-danger" disabled={isEditingBillingRule} onClick={handleEndTable}>
               {fanyi("End Table")}
             </button>
           )}

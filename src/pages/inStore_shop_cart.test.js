@@ -9,10 +9,18 @@ import Cart from './inStore_shop_cart';
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
-  collection: jest.fn(), query: jest.fn(), onSnapshot: () => () => {},
-  setDoc: jest.fn(), doc: () => ({}), addDoc: jest.fn()
+  collection: (...parts) => ({ id: parts.pop() }), query: jest.fn(), onSnapshot: () => () => {},
+  setDoc: jest.fn(), doc: (...parts) => parts.length === 1 ? { parent: parts[0], id: 'auto' } : { id: parts.pop() }, addDoc: jest.fn()
 }));
-jest.mock('../cartRevision', () => ({ readCart: key => globalThis.localStorage.getItem(key), writeCart: jest.fn() }));
+const mockCashSet = jest.fn();
+jest.mock('../cartRevision', () => ({
+  readCart: key => globalThis.localStorage.getItem(key),
+  writeCart: jest.fn(),
+  commitCarts: async (store, date, changes, addWrites) => {
+    addWrites({ set: mockCashSet });
+    for (const { key, product } of changes) globalThis.localStorage.setItem(key, product);
+  }
+}));
 jest.mock('axios', () => ({}));
 jest.mock('./Hero', () => () => null);
 jest.mock('./PaymentRegular', () => () => null);
@@ -20,6 +28,7 @@ jest.mock('./dnd_test', () => () => null);
 
 beforeEach(() => {
   localStorage.clear();
+  jest.clearAllMocks();
   addDoc.mockResolvedValue({ id: 'test' });
 });
 
@@ -67,6 +76,7 @@ test('only a deliberate unpaid confirmation sends the order and clears the table
   expect(dialog.hasAttribute('open')).toBe(false);
   expect(localStorage.getItem('shop-A-isSent_startTime')).toBeNull();
   expect(addDoc).not.toHaveBeenCalled();
+  expect(mockCashSet).not.toHaveBeenCalled();
   expect(setDoc).not.toHaveBeenCalled();
   expect(writeCart).not.toHaveBeenCalled();
 
@@ -75,12 +85,36 @@ test('only a deliberate unpaid confirmation sends the order and clears the table
   fireEvent.click(confirm);
   expect(confirm.disabled).toBe(true);
   expect(addDoc).not.toHaveBeenCalled();
+  expect(mockCashSet).not.toHaveBeenCalled();
   act(() => { jest.advanceTimersByTime(450); });
   fireEvent.click(confirm);
   expect(dialog.hasAttribute('open')).toBe(false);
-  expect(addDoc).toHaveBeenCalledTimes(1);
-  expect(addDoc.mock.calls[0][1]).toMatchObject({ powerBy: 'Unpaid', tableNum: 'A', amount: 1100 });
-  expect(writeCart).toHaveBeenCalledWith('shop-A', expect.anything(), expect.objectContaining({ product: '[]' }), setDoc);
+  expect(mockCashSet).toHaveBeenCalledTimes(1);
+  expect(mockCashSet.mock.calls[0][1]).toMatchObject({ powerBy: 'Unpaid', tableNum: 'A', amount: 1100 });
+  expect(localStorage.getItem('shop-A')).toBe('[]');
+});
+
+test.each([
+  ['shop-A', '[]'],
+  ['posOrder:shop-A', JSON.stringify({ id: 'next-order' })]
+])('unpaid confirmation rejects a stale table after %s changes', (key, value) => {
+  jest.useFakeTimers();
+  const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
+  const { container } = renderOrder();
+  const dialog = container.querySelector('dialog');
+  dialog.showModal = () => dialog.setAttribute('open', '');
+  dialog.close = () => dialog.removeAttribute('open');
+  fireEvent.click(screen.getByText('Mark as Unpaid'));
+  act(() => { jest.advanceTimersByTime(450); });
+  localStorage.setItem(key, value);
+  fireEvent.click(screen.getByText('Confirm Unpaid'));
+  expect(alert).toHaveBeenCalledWith(expect.stringContaining('Table changed'));
+  alert.mockRestore();
+  expect(mockCashSet).not.toHaveBeenCalled();
+  expect(addDoc).not.toHaveBeenCalled();
+  expect(setDoc).not.toHaveBeenCalled();
+  expect(writeCart).not.toHaveBeenCalled();
+  expect(localStorage.getItem(key)).toBe(value);
 });
 
 test('Edit Total beside the total opens the existing price editor', () => {
@@ -139,9 +173,11 @@ test('switching languages inside cash checkout preserves tender, change and cart
   fireEvent.change(picker, { target: { value: 'zh' } });
   expect(addDoc).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('现金支付'));
-  // The existing cash flow sends unsent items to the kitchen once.
-  expect(addDoc).toHaveBeenCalledTimes(1);
-  expect(addDoc.mock.calls[0][1]).toMatchObject({ selectedTable: 'A', data: JSON.parse(cart) });
+  // Count kitchen events independently of how the document ID is generated.
+  const kitchenWrites = () => [...addDoc.mock.calls, ...setDoc.mock.calls]
+    .filter(([ref]) => (ref.parent || ref).id === 'SendToKitchen')
+    .map(([, payload]) => payload);
+  expect(kitchenWrites()).toEqual([expect.objectContaining({ selectedTable: 'A', data: JSON.parse(cart) })]);
   const input = screen.getByText('输入收到的现金').parentElement.querySelector('input');
   fireEvent.change(input, { target: { value: '20' } });
   fireEvent.click(screen.getByText('计算返还现金'));
@@ -151,7 +187,7 @@ test('switching languages inside cash checkout preserves tender, change and cart
   expect(screen.getByText(/Give Back Cash:/).textContent).toContain('$6.5');
   expect(localStorage.getItem('shop-A')).toBe(cart);
   fireEvent.change(picker, { target: { value: 'auto' } });
-  expect(addDoc).toHaveBeenCalledTimes(1);
+  expect(kitchenWrites()).toHaveLength(1);
 });
 
 test.each([

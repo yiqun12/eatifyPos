@@ -1,5 +1,6 @@
 import { cartWithTimerRules } from './tableTimer';
-import { getDocFromCache } from "firebase/firestore";
+import { doc, getDocFromCache, writeBatch } from "firebase/firestore";
+import { currentOrder, persistCart, keepOrder, storedOrder } from "./serviceOrders";
 
 // Revisions are comparable only within this page, never across devices.
 const writer = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
@@ -57,6 +58,7 @@ function clearPending(key, revision) {
 }
 
 export function forgetCart(key) {
+  keepOrder(key, null);
   latest.delete(key);
   volatile.delete(key);
 }
@@ -76,21 +78,32 @@ export function applyCartSnapshot(key, data, hasPendingWrites = false) {
       state.product = undefined;
     }
   }
+  const previous = currentOrder(key);
+  const concurrentOpen = !hasPendingWrites && previous?.origin === writer.slice(0, 10) &&
+    previous.id === data.posOrder?.id && previous.origin !== data.posOrder.origin &&
+    readCart(key) !== data.product;
+  keepOrder(key, data.posOrder, data);
   cacheCart(key, data.product);
+  if (concurrentOpen) window.alert("Two registers opened this table together. Check the items before sending or charging.");
   return true;
 }
 
-export function writeCart(key, ref, data, setDoc) {
+export function writeCart(key, ref, data, setDoc, action) {
   const previous = latest.get(key);
+  const priorProduct = readCart(key);
   const revision = { writer, seq: ++seq };
   const state = {
     seq, waiting: true, product: data.product,
-    fallback: previous?.fallback ?? readCart(key) ?? "[]"
+    priorOrder: previous?.waiting ? previous.priorOrder : storedOrder(key),
+    fallback: previous?.fallback ?? priorProduct ?? "[]"
   };
   latest.set(key, state);
   let pending;
   try {
-    pending = setDoc(ref, { ...data, posCartRevision: revision });
+    const payload = { ...data, posCartRevision: revision };
+    pending = ref?.parent?.id === 'Table'
+      ? persistCart(ref, payload, priorProduct, setDoc, action)
+      : setDoc(ref, payload);
   } catch (error) {
     if (previous) latest.set(key, previous);
     else latest.delete(key);
@@ -107,6 +120,7 @@ export function writeCart(key, ref, data, setDoc) {
     clearPending(key, revision);
     state.product = undefined;
     state.fallback = null;
+    state.priorOrder = null;
     state.waiting = false;
   }, async error => {
     clearPending(key, revision);
@@ -115,20 +129,50 @@ export function writeCart(key, ref, data, setDoc) {
       state.product = undefined;
       state.waiting = false;
       let restored = state.fallback;
+      let restoredOrder = state.priorOrder;
+      let data;
       try {
         const snapshot = await getDocFromCache(ref);
-        if (!snapshot.exists()) restored = "[]";
-        else if (snapshot.data().posCartRevision?.writer !== writer ||
-                 snapshot.data().posCartRevision?.seq !== state.seq) {
-          restored = cartWithTimerRules(snapshot.data());
+        const cached = snapshot.data();
+        if (!snapshot.exists() || cached.posCartRevision?.writer !== writer ||
+            cached.posCartRevision?.seq !== state.seq) {
+          data = cached;
+          restored = cached ? cartWithTimerRules(cached) ?? "[]" : "[]";
+          restoredOrder = cached?.posOrder;
         }
-      } catch { /* No cached document. Fall back to the pre-write cart. */ }
-      if (latest.get(key) === state && !state.superseded) cacheCart(key, restored);
+      } catch { /* No cached document. Restore the pre-write cart and its identity together. */ }
+      if (latest.get(key) === state && !state.superseded) {
+        keepOrder(key, restoredOrder, data);
+        cacheCart(key, restored);
+      }
+      state.priorOrder = null;
       state.fallback = null;
       window.alert("Order sync failed. Recheck the table before payment.");
     }
     throw error;
   });
+}
+
+// Both carts, their kitchen baselines and the order history must move together.
+// Each writeCart keeps its normal optimistic revision and rollback handling.
+export async function commitCarts(store, date, changes, addWrites) {
+  const batch = writeBatch(store.firestore);
+  let finish;
+  const committed = new Promise(resolve => { finish = resolve; });
+  const writes = [];
+  try {
+    addWrites?.(batch);
+    for (const { key, product, sent, action } of changes) {
+      batch.set(doc(store, 'TableIsSent', key + '-isSent'), { date, product: sent });
+      writes.push(writeCart(key, doc(store, 'Table', key), { date, product }, null,
+        { ...action, batch, committed }));
+    }
+    finish(batch.commit());
+  } catch (error) {
+    if (!writes.length) throw error;
+    finish(Promise.reject(error));
+  }
+  await Promise.all(writes);
 }
 
 function validCart(raw) {
@@ -154,11 +198,13 @@ export async function prepareTableCart(key, load, current) {
   if (!current() || validCart(readCart(key))) return;
   if (!snapshot.exists()) {
     if (snapshot.metadata?.fromCache) throw new Error('Unconfirmed table');
-    cacheCart(key, '[]');
-    return;
   }
-  const data = snapshot.data();
+  const data = snapshot.exists() ? snapshot.data() : { product: '[]' };
   const product = cartWithTimerRules(data);
   if (!validCart(product)) throw new Error('Invalid order');
-  cacheCart(key, product);
+  // Restore the opening identity (or nextOrderId) with the cart, just as
+  // the live listener does. Never write an empty cart when opening a table.
+  if (!applyCartSnapshot(key, { ...data, product }, snapshot.metadata?.hasPendingWrites)) {
+    throw new Error('Stale order');
+  }
 }

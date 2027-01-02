@@ -1,7 +1,9 @@
 import { useLanguage } from '../Language';
+import { settleCash } from "../cashSettlement";
+import { orderFields, currentOrder } from "../serviceOrders";
 import { moveTableTimers, tableRunning } from '../tableTimer';
 import { groupAndSumItems, lineTotal } from '../cartLine';
-import { writeCart, readCart } from "../cartRevision";
+import { writeCart, readCart, commitCarts } from "../cartRevision";
 import React from 'react'
 import { useState, useRef, useCallback } from 'react';
 import axios from "axios";
@@ -61,6 +63,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const discountInputRef = useRef(null);
   const cashPayInputRef = useRef(null);
   const unpaidDialog = useRef(null);
+  const unpaidOrderId = useRef(null);
   const unpaidDelay = useRef(null);
   const [canConfirmUnpaid, setCanConfirmUnpaid] = useState(false);
 
@@ -244,6 +247,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "Cash Pay", output: "现金支付" },
     { input: "Enter the Cash Received", output: "输入收到的现金" },
     { input: "Calculate Give Back Cash", output: "计算返还现金" },
+    { input: "Different order at this table. Review it and reopen Cash Pay.", output: "这张桌已换单，请核对订单后重新打开现金收款。" },
     { input: "Total changed. Check the new amount and tap Collect again.", output: "应收金额已更新，请核对后再次点击现收。" },
     { input: "Receivable Payment", output: "应收付款" },
     { input: "Give Back Cash", output: "返还现金" },
@@ -458,13 +462,13 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     console.log(isAllowed)
     setIsAllowed(!isAllowed);
   };
-  const SetTableInfo = async (table_name, product) => {
+  const SetTableInfo = async (table_name, product, action) => {
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const docData = { product: product, date: date };
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", table_name);
-      await writeCart(table_name, docRef, docData, setDoc);
+      await writeCart(table_name, docRef, docData, setDoc, action);
 
     } catch (error) {
       console.error("Error adding document: ", error);
@@ -563,6 +567,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "MerchantReceipt"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedData, // 使用清理后的数据
         selectedTable: selectedTable,
@@ -585,6 +590,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "CustomerReceipt"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedData, // 使用清理后的数据
         selectedTable: selectedTable,
@@ -608,6 +614,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "listOrder"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedData, // 使用清理后的数据
         selectedTable: selectedTable,
@@ -653,7 +660,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         } else {//delete all items
         }
       }
-      compareArrays(JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), JSON.parse(readCart(store + "-" + selectedTable)))
+      compareArrays(JSON.parse(localStorage.getItem(cartKey + "-isSent") || "[]"), JSON.parse(readCart(cartKey) || "[]"))
       SetTableIsSent(store + "-" + selectedTable + "-isSent", readCart(store + "-" + selectedTable) !== null ? readCart(store + "-" + selectedTable) : "[]")
 
     } catch (e) {
@@ -757,6 +764,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedAddArray = cleanProductData(add_array);
       
       const addPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedAddArray, // 使用清理后的数据
         selectedTable: selectedTable
@@ -774,6 +782,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedDeleteArray = cleanProductData(delete_array);
       
       const deletePromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedDeleteArray, // 使用清理后的数据
         selectedTable: selectedTable
@@ -781,6 +790,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         console.log("DeleteSendToKitchen Document written with ID: ", docRef.id);
       });
       promises.push(deletePromise);
+      if (array2.length === 0 && currentOrder(cartKey)) {
+        SetTableInfo(cartKey, "[]", { close: "Canceled" });
+      }
     }
 
     // Execute both promises in parallel
@@ -812,6 +824,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   }
 
   const MarkAsUnPaid = async () => {
+    if (checkUnfinishedTables(JSON.parse(readCart(cartKey) || "[]"))) return;
 
     let extra_tip = 0
     try {
@@ -826,8 +839,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         // setIsTaxExempt(false); // 重置免税状态
         return
       }
-      // Wrap the addDoc call in a promise
-      const addDocPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "success_payment"), {
+      settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
+        ...orderFields(store + "-" + selectedTable),
         amount: Math.round(Math.round((Math.round(100 * finalPrice) / 100 + Math.round(100 * extra_tip) / 100) * 100) / 100 * 100),
         amount_capturable: 0,
         amount_details: { tip: { amount: 0 } },
@@ -888,20 +901,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         transfer_group: null,
         uid: user.uid,
         user_email: user.email,
-      });
-
-      // Assuming SetTableInfo and SetTableIsSent are asynchronous and return promises
-      // If they are not asynchronous, you can wrap their calls in Promise.resolve to treat them as promises
-      const setTableInfoPromise = SetTableInfo(`${store}-${selectedTable}`, "[]");
-      const setTableIsSentPromise = SetTableIsSent(`${store}-${selectedTable}-isSent`, "[]");
-
-      // Execute all promises in parallel
-      Promise.all([addDocPromise, setTableInfoPromise, setTableIsSentPromise]).then(() => {
-        console.log("All operations completed successfully.");
-
-      }).catch((error) => {
-        console.error("Error executing operations:", error);
-      });
+      }, "Unpaid");
       setProducts([]);
       setExtra(0)
       setInputValue("")
@@ -925,15 +925,19 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const CashCheckOut = async (keepChange = false) => {
     // Use one current cart for both the receipt and the amount, even before React gets the update.
     const rows = JSON.parse(readCart(cartKey) || "[]");
-    if (!rows.length) {
+    // A new party can have the same items, amount and daily number.
+    const order = orderFields(cartKey);
+    if (!rows.length || cashOrder.current?.key !== cartKey || cashOrder.current.id !== order.posOrder?.id) {
       closeUniqueModal();
-      setProducts([]);
+      setProducts(rows);
       setExtra(0);
       setInputValue("");
       setDiscount("");
+      setIsTaxExempt(false);
       setTips("");
       setResult(null);
-      localStorage.removeItem(cartKey + "-isSent_startTime");
+      if (!rows.length) localStorage.removeItem(cartKey + "-isSent_startTime");
+      else window.alert(fanyi("Different order at this table. Review it and reopen Cash Pay."));
       return;
     }
     const subtotal = subtotalFor(rows);
@@ -942,7 +946,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     if (checkUnfinishedTables(rows)) {
       setProducts(rows);
       closeUniqueModal();
-      setUnfinishedAction('cash');
       return;
     }
     if (due !== finalPrice) {
@@ -959,8 +962,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      // Wrap the addDoc call in a promise
-      const addDocPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "success_payment"), {
+      settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
+        ...order,
         amount: Math.round(total * 100),
         amount_capturable: 0,
         amount_details: { tip: { amount: 0 } },
@@ -1022,20 +1025,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         transfer_group: null,
         uid: user.uid,
         user_email: user.email,
-      });
-
-      // Assuming SetTableInfo and SetTableIsSent are asynchronous and return promises
-      // If they are not asynchronous, you can wrap their calls in Promise.resolve to treat them as promises
-      const setTableInfoPromise = SetTableInfo(store + "-" + selectedTable, "[]");
-      const setTableIsSentPromise = SetTableIsSent(store + "-" + selectedTable + "-isSent", "[]");
-
-      // Execute all promises in parallel
-      Promise.all([addDocPromise, setTableInfoPromise, setTableIsSentPromise]).then(() => {
-
-        console.log("All operations completed successfully.");
-      }).catch((error) => {
-        console.error("Error executing operations:", error);
-      });
+      }, "Closed");
       setProducts([]);
       setExtra(0)
       setInputValue("")
@@ -1375,7 +1365,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     return () => window.removeEventListener('storage', refreshCash);
   }, [isUniqueModalOpen, cartKey]);
 
+  const cashOrder = useRef(null);
   const openUniqueModal = () => {
+    cashOrder.current = { key: cartKey, id: currentOrder(cartKey)?.id };
     setErrorMessage("");
     setUniqueModalOpen(true);
     resetKeypadProps(); // Reset keypadProps to default values
@@ -1383,42 +1375,37 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const closeUniqueModal = () => setUniqueModalOpen(false);
 
   // 检查是否有未结台的桌子
-  const checkUnfinishedTables = (currentProducts = products || []) => {
-    const unfinishedTables = currentProducts.filter(product => 
-      product.isTableItem && 
-      product.attributeSelected && 
-      product.attributeSelected['开台商品'] &&
-      tableRunning(store, product)
-    );
-    
-    return unfinishedTables.length > 0;
+  const [paymentSource, setPaymentSource] = useState();
+  const checkUnfinishedTables = (rows, action = 'payment') => {
+    if (!rows.some(row => tableRunning(store, row))) return false;
+    setUnfinishedAction(action);
+    return true;
   };
 
   // A timer can be added or moved here while the price editor is open.
   const blockPriceEdit = () => {
     const current = JSON.parse(readCart(cartKey) || "[]");
-    if (!checkUnfinishedTables(current)) return false;
+    if (!checkUnfinishedTables(current, 'editTotal')) return false;
     setProducts(current);
     handleCancelCustomPrice();
-    setUnfinishedAction('editTotal');
     return true;
   };
 
-  // 处理支付前的检查
-  const handlePaymentClick = (paymentAction) => {
-    const current = paymentAction === 'cash' ? JSON.parse(readCart(cartKey) || "[]") : products;
-    if (paymentAction === 'cash') setProducts(current);
-    if (checkUnfinishedTables(current)) {
-      setUnfinishedAction(paymentAction);
-    } else {
-      // 直接执行支付
-      executePayment(paymentAction);
-    }
-  };
-
-  // 执行支付操作
-  const executePayment = (paymentAction) => {
-    if (paymentAction === 'card') {
+  const handlePaymentClick = paymentAction => {
+    const raw = readCart(cartKey);
+    const current = JSON.parse(raw || "[]");
+    setProducts(current);
+    if (!current.length || checkUnfinishedTables(current)) return;
+    setPaymentSource(raw);
+    if (paymentAction === 'split') {
+      setSplitPaymentModalOpen(true);
+      SendToKitchen();
+      localStorage.setItem("splitSubtotalTotalPrice", Math.round(subtotalFor(current) * 100) / 100);
+      localStorage.setItem("splitSubtotalCurrentPrice", 0);
+    } else if (paymentAction === 'unpaid') {
+      unpaidOrderId.current = currentOrder(cartKey)?.id;
+      openUnpaidDialog();
+    } else if (paymentAction === 'card') {
       setMyModalVisible(true);
       SendToKitchen();
     } else if (paymentAction === 'cash') {
@@ -1556,16 +1543,32 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     setDndTestKey(prevKey => prevKey + 1); // increment key to force re-render
   };
   const mergeProduct = async (table_name) => {
-    const moving = JSON.parse(readCart(`${store}-${selectedTable}`) || "[]");
-    const destination = JSON.parse(readCart(`${store}-${table_name}`) || "[]");
-    SetTableInfo(`${store}-${table_name}`, JSON.stringify(groupAndSumItems([...moving, ...destination])));
-    SetTableInfo(`${store}-${selectedTable}`, JSON.stringify([]));
-    moveTableTimers(store, selectedTable, table_name, moving);
-    SetTableIsSent(`${store}-${table_name}-isSent`, JSON.stringify(groupAndSumItems(
-      [...JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), ...JSON.parse(localStorage.getItem(store + "-" + table_name + "-isSent"))])
-    ))
-    SetTableIsSent(`${store}-${selectedTable}-isSent`, JSON.stringify([]))
-
+    if (table_name === selectedTable) return;
+    const targetKey = store + "-" + table_name;
+    const source = currentOrder(cartKey);
+    const target = currentOrder(targetKey);
+    const rows = JSON.parse(readCart(targetKey) || '[]');
+    const moving = !target && (source || !rows.length);
+    const sourceRows = JSON.parse(readCart(cartKey) || '[]');
+    if (!sourceRows.length) return;
+    const combined = groupAndSumItems([...sourceRows, ...rows]);
+    const sent = groupAndSumItems([...JSON.parse(localStorage.getItem(cartKey + "-isSent") || "[]"),
+      ...JSON.parse(localStorage.getItem(targetKey + "-isSent") || "[]")]);
+    const date = new Date().toISOString().slice(0, 22).replace(/[T:.]/g, '-');
+    try {
+      const pendingMove = commitCarts(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), date, [
+        { key: targetKey, product: JSON.stringify(combined), sent: JSON.stringify(sent),
+          action: moving ? { transfer: source, legacy: !source } : {} },
+        { key: cartKey, product: '[]', sent: '[]',
+          action: moving ? { close: 'Moved' } : { close: 'Merged', mergedInto: target?.id } }
+      ]);
+      // Move pre-sync local timers as soon as the optimistic batch moves the cart.
+      moveTableTimers(store, selectedTable, table_name, sourceRows);
+      await pendingMove;
+    } catch (error) {
+      moveTableTimers(store, table_name, selectedTable, sourceRows);
+      console.error('Table move failed', error);
+    }
   };
 
 
@@ -1866,7 +1869,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
             </a>
 
             <a
-              onClick={() => { setSplitPaymentModalOpen(true); SendToKitchen(); localStorage.setItem("splitSubtotalTotalPrice", Math.round(totalPrice * 100) / 100); localStorage.setItem("splitSubtotalCurrentPrice", 0) }}
+              onClick={() => handlePaymentClick('split')}
               className="mt-3 btn btn-sm btn-warning mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
@@ -1875,7 +1878,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
               <span className='notranslate'>{fanyi("Split Payment")}</span>
             </a>
-            <button type="button" onClick={openUnpaidDialog}
+            <button type="button" onClick={() => handlePaymentClick('unpaid')}
               className="mt-3 btn btn-sm btn-outline-danger mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left' }}
             >
@@ -2097,7 +2100,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                         &times;
                       </button>
                     </div>
-                    <Dnd_Test store={store} acct={acct} selectedTable={selectedTable} key={dndTestKey} main_input={products}
+                    <Dnd_Test expectedCart={paymentSource} store={store} acct={acct} selectedTable={selectedTable} key={dndTestKey} main_input={products}
                       TaxRate={TaxRate}
                     />
                   </div>
@@ -2174,7 +2177,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                   </div>
                   <div className="modal-body pt-0">
 
-                    <PaymentRegular setDiscount={setDiscount} setTips={setTips} setExtra={setExtra} setInputValue={setInputValue} setProducts={setProducts} setIsPaymentClick={setIsPaymentClick} isPaymentClick={isPaymentClick} received={received} setReceived={setReceived} selectedTable={selectedTable} storeID={store}
+                    <PaymentRegular expectedCart={paymentSource} setDiscount={setDiscount} setTips={setTips} setExtra={setExtra} setInputValue={setInputValue} setProducts={setProducts} setIsPaymentClick={setIsPaymentClick} isPaymentClick={isPaymentClick} received={received} setReceived={setReceived} selectedTable={selectedTable} storeID={store}
                       chargeAmount={finalPrice} discount={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount)} service_fee={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips)} connected_stripe_account_id={acct} totalPrice={Math.round(totalPrice * 100)} />
                     <span className="mb-2 notranslate">{t("Or Customer Can Scan To Pay The Whole Table (扫码支付本桌)")}</span>
 
@@ -2508,6 +2511,12 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           </button>
           <button type="button" className="btn btn-danger bg-danger" disabled={!canConfirmUnpaid} onClick={() => {
             unpaidDialog.current.close();
+            const raw = readCart(cartKey);
+            if (checkUnfinishedTables(JSON.parse(raw || "[]"))) return;
+            if (raw !== paymentSource || currentOrder(cartKey)?.id !== unpaidOrderId.current) {
+              window.alert('Table changed. Review the order before marking it unpaid.');
+              return;
+            }
             SendToKitchen();
             MarkAsUnPaid();
           }}>

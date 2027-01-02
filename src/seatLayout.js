@@ -36,7 +36,8 @@ export function saveSeatLayout(db, uid, store, base, layout) {
       if (before.has(name)) {
         if (cart.exists()) tx.delete(cart.ref);
       } else if (!cart.exists()) {
-        tx.set(cart.ref, { product: '[]' });
+        // Each new table needs its own opening ID, even when a name is reused.
+        tx.set(cart.ref, { product: '[]', nextOrderId: doc(cart.ref.parent).id });
       }
     });
     tx.update(shop, { restaurant_seat_arrangement: layout });

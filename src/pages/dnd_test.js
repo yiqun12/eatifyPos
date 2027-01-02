@@ -549,7 +549,7 @@ function Dnd_Test(props) {
         isPaidArray.includes(key) ? (
           <div key={key}><span className="notranslate">✅&nbsp;{key}&nbsp;</span> {t("is paid")}&nbsp;</div>
         ) : (
-          <Container
+          <Container expectedCart={props.expectedCart}
             store={props.store}
             acct={props.acct}
             selectedTable={props.selectedTable}

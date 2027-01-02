@@ -158,6 +158,26 @@ test("a pending editor reads the other page's newer edit during handoff", async 
   expect(first.readCart("A")).toBe("[]");
 });
 
+test("a rejected edit restores both the ticket and its latest shared timer rule", async () => {
+  const { readCart, writeCart, applyCartSnapshot } = require("./cartRevision");
+  const { currentOrder } = require("./serviceOrders");
+  const { getDocFromCache } = require("firebase/firestore");
+  const key = "shop-A";
+  const row = { id: "pool", count: "opening", isTableItem: true,
+    posTimer: { timerSetAt: 1000, hourlyRate: 60, absoluteEndTime: 601000, billingRule: "exact_minute" } };
+  const product = JSON.stringify([row]);
+  applyCartSnapshot(key, { product, posOrder: { id: "old" } });
+  const cached = { product, posOrder: { id: "active", number: 7 },
+    timerRules: { opening: { timerSetAt: 1000, billingRule: "first_hour_block_then_15min" } } };
+  getDocFromCache.mockResolvedValueOnce({ exists: () => true, data: () => cached });
+  await expect(writeCart(key, {}, { product: "[]" }, () => Promise.reject(new Error("denied"))))
+    .rejects.toThrow("denied");
+  expect(currentOrder(key)).toEqual(cached.posOrder);
+  expect(JSON.parse(readCart(key))[0].posTimer).toEqual({
+    ...row.posTimer, billingRule: "first_hour_block_then_15min"
+  });
+});
+
 describe('opening a table', () => {
   const snapshot = product => ({ exists: () => true, data: () => ({ product }) });
   const active = () => true;
@@ -205,4 +225,16 @@ describe('opening a table', () => {
     await prepareTableCart('A', () => snapshot('[]'), () => false);
     expect(readCart('A')).toBeNull();
   });
+});
+
+test('a cold table read restores the original opening and preserves the next empty seat ID', async () => {
+  const { prepareTableCart, readCart } = require('./cartRevision');
+  const { currentOrder, storedOrder } = require('./serviceOrders');
+  const order = { id: 'party', openedAt: '2027-01-01-12-59-59-99', day: '2026-12-31', number: 7 };
+  const load = data => () => ({ exists: () => true, data: () => data });
+  await prepareTableCart('shop-A', load({ product: '[{"quantity":1}]', posOrder: order }), () => true);
+  expect(readCart('shop-A')).toEqual('[{"quantity":1}]');
+  expect(currentOrder('shop-A')).toEqual(order);
+  await prepareTableCart('shop-B', load({ product: '[]', nextOrderId: 'next' }), () => true);
+  expect(storedOrder('shop-B')).toEqual({ nextId: 'next' });
 });
