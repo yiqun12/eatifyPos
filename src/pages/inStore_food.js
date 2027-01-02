@@ -36,6 +36,8 @@ function convertToPinyin(text) {
   }).join('');
 }
 
+const isVisibleItem = item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称");
+
 const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAllowed, isAllowed, store, selectedTable, view, TaxRate }) => {
   const initialGlobal = [
     { "type": "外卖", "price": 0, "typeCategory": "要求添加" },
@@ -312,13 +314,14 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
           // Assuming you want to store the key from the fetched data as "Food_arrays"
           localStorage.setItem("Food_arrays", docData.key);
           const items = JSON.parse(docData.key);
-          const categories = [...new Set(items.map(item => item.category))];
+          const visibleItems = items.filter(isVisibleItem);
+          const categories = [...new Set(visibleItems.map(item => item.category))];
           const firstCategory = categories[0];
 
           // Keep the full menu for search, but only mount cards for the initial category.
           setData(items);
           setFoodTypes(categories);
-          setFoodTypesCHI([...new Set(items.map(item => item.categoryCHI))]);
+          setFoodTypesCHI([...new Set(visibleItems.map(item => item.categoryCHI))]);
           setFoods(items.filter(item => item.category === firstCategory));
           setSelectedFoodType(firstCategory);
 
@@ -331,8 +334,9 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
             setData([]);
             setFoods([]);
           } else {
-            setFoodTypes([...new Set(JSON.parse(localStorage.getItem("Food_arrays")).map(item => item.category))]);
-            setFoodTypesCHI([...new Set(JSON.parse(localStorage.getItem("Food_arrays")).map(item => item.categoryCHI))]);
+            const visibleItems = JSON.parse(localStorage.getItem("Food_arrays")).filter(isVisibleItem);
+            setFoodTypes([...new Set(visibleItems.map(item => item.category))]);
+            setFoodTypesCHI([...new Set(visibleItems.map(item => item.categoryCHI))]);
             setData(JSON.parse(localStorage.getItem("Food_arrays")));
             setFoods(JSON.parse(localStorage.getItem("Food_arrays")));
           }
@@ -1604,7 +1608,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                   overflowY: 'auto',
                   maxHeight: `calc(100vh - 370px)`
                 }}>
-                  {foods.filter(item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称")).map((item, index) => (
+                  {foods.filter(isVisibleItem).map((item, index) => (
                     <motion.div
                       onClick={(e) => {
                         e.stopPropagation(); // This stops the click from propagating to the parent elements
