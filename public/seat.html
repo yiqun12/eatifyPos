@@ -95,10 +95,6 @@
           <!-- You can add more content/form here related to adding table -->
         </div>
         <div id="modalAlert" class="alert alert-warning" style="display: none; margin-top: 10px;">
-          <span id="emptyNameAlert" style="display: none;">Dining Table name cannot be empty!</span>
-          <span id="duplicateNameAlert" style="display: none;">Dining Table name already exists on the board. Please
-            choose
-            another name.</span>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-primary" id="addTableBtn">Add</button>
@@ -228,11 +224,15 @@
     let heightEl = document.getElementById('height')
     let canvasEl = document.getElementById('canvas')
 
-    let board = {
-      'table': [],
-      'chair': [],
-      // 'bar': [],
-      'wall': [],
+    let baseLayout
+    let pendingLayout = null
+    const saveButton = document.querySelector('.save-mode')
+    const saveLabel = saveButton.innerHTML
+    function finishSaving() {
+      clearTimeout(pendingLayout?.timeout)
+      pendingLayout = null
+      document.body.inert = false
+      saveButton.innerHTML = saveLabel
     }
 
     let current_mode = "customer";
@@ -277,52 +277,79 @@
     }, { passive: false })
     seatHost.addEventListener('touchcancel', () => { seatTouch = null })
 
-    // let external_board = {
     window.addEventListener('message', function (event) {
-      if (event.source !== window.parent || typeof event.data !== "string") return;
-      if (event.data.endsWith("_restaurant_seat_arrangement")) {
-        store = event.data
-
-        loadBoard()
-        // console.log("sasssssssssssssssssssssssssssss")
-        readDemoItems();
-        canvas.getObjects().map(o => {
-          o.hasControls = false
-          o.lockMovementX = true
-          o.lockMovementY = true
-          // if (o.type === 'chair' || o.type === 'bar' || o.type === 'wall') {
-
-          if (o.type === 'chair' || o.type === 'wall') {
-            o.selectable = false
-          }
-          o.borderColor = '#38A62E'
-          o.borderScaleFactor = 2.5
-        })
-        canvas.selection = false
-        canvas.hoverCursor = 'pointer'
-        canvas.discardActiveObject()
-        canvas.renderAll()
-        document.querySelectorAll('.admin-menu')[0].style.display = 'none'
-
-        setSeatMode('customer')
-        window.parent.postMessage(`customer mode active`, "*");
-        //console.log('Received "hello" from parent');
-      } else if (event.data.includes("load_board")) {
-
+      if (event.source !== window.parent || event.origin !== location.origin) return;
+      if (event.data?.type === 'seatLayoutResult' && event.data.store === store &&
+          pendingLayout && event.data.id === pendingLayout.id) {
+        const { layout } = pendingLayout
+        finishSaving()
+        if (event.data.error) {
+          alert(event.data.error)
+          return
+        }
+        baseLayout = layout
+        try {
+          localStorage.setItem(store, layout)
+          saveViewportState()
+        } catch {
+          alert('Layout saved online. Could not update this device’s cache.')
+        }
+        showCustomerBoard()
+        alert('Updated Successful')
+        return
       }
-    });
+      if (typeof event.data !== 'string' || !event.data.endsWith('_restaurant_seat_arrangement')) return
+      // Order snapshots must not interrupt a drag or replace an unsaved layout.
+      if (current_mode === 'admin' && event.data === store) {
+        readDemoItems()
+        canvas.requestRenderAll()
+        return
+      }
+      store = event.data
+      if (pendingLayout) finishSaving()
+      loadBoard()
+      showCustomerBoard()
+    })
 
-
-    function saveBoard() {
-      loadedBoard = null
-      console.log("save board")
-      console.log(board)
-
-      // this is where you save the board to an external js
-      window.localStorage.setItem(store, JSON.stringify(board));
-      // external_board = board
+    function showCustomerBoard() {
+      readDemoItems()
+      canvas.discardActiveObject()
+      canvas.forEachObject(o => {
+        o.hasControls = false
+        o.lockMovementX = o.lockMovementY = true
+        o.selectable = o.type === 'rect' || o.type === 'circle'
+        o.borderColor = '#38A62E'
+        o.borderScaleFactor = 2.5
+      })
+      canvas.selection = false
+      canvas.hoverCursor = 'pointer'
+      canvas.defaultCursor = 'default'
+      canvas.renderAll()
+      document.querySelector('.admin-menu').style.display = 'none'
+      document.querySelector('.admin_hello').style.display = 'block'
+      document.querySelector('.canvas-controls').style.display = 'none'
+      setSeatMode('customer')
+      panMode = isSpacePressed = false
+      window.parent.postMessage('customer mode active', '*')
     }
-    
+
+    function serializeLayout() {
+      // Release Fabric's temporary selection so child coordinates are absolute.
+      canvas.discardActiveObject()
+      const layout = { table: [], chair: [], wall: [] }
+      for (const obj of canvas.getObjects()) {
+        if (obj.type === 'line') continue
+        const { id, left, top, scaleX, scaleY, angle, snapAngle, type, tableName } = obj
+        const row = { id, left, top, scaleX, scaleY, angle, snapAngle }
+        // The loader applies scaleX/Y. Persist the original dimensions exactly once.
+        if (type === 'circle') row.radius = obj.radius
+        else Object.assign(row, { width: obj.width, height: obj.height })
+        if (type === 'rect' || type === 'circle') layout.table.push({ ...row, type, tableName })
+        else layout[type].push(row)
+      }
+      return JSON.stringify(layout)
+    }
+
     // New function to save viewport state separately
     function saveViewportState() {
       const viewportState = {
@@ -369,22 +396,14 @@
 
       clearBoard()
       addDefaultObjects(JSON.parse(layout))
-      // Creating the objects also serializes the normalized layout back to storage.
-      loadedBoard = { store, layout: localStorage.getItem(store), viewport, size,
+      baseLayout = layout
+      loadedBoard = { store, layout, viewport, size,
         dpr: window.devicePixelRatio, transform: canvas.viewportTransform.join() }
     }
 
     function clearBoard() {
-      console.log("clear board")
-      board = {
-        'table': [],
-        'chair': [],
-        // 'bar': [],
-        'wall': [],
-      }
       resizeCanvas()
       initCanvas()
-      //saveBoard()
     }
 
     // Unified DOM content loaded event listener
@@ -423,7 +442,7 @@
           
           // Space key temporary pan
           document.addEventListener('keydown', (e) => {
-            if (e.code === 'Space' && current_mode === 'admin' && !panMode) {
+            if (e.code === 'Space' && current_mode === 'admin' && !panMode && e.target.tagName !== 'INPUT') {
               e.preventDefault();
               isSpacePressed = true;
               // Temporarily enable pan mode
@@ -495,13 +514,13 @@
       for (let i = 0; i < (widthEl.value / grid); i++) {
         canvas.insertAt(new fabric.Line([i * grid, 0, i * grid, heightEl.value], {
           stroke: lineStroke,
-          selectable: false
+          evented: false, selectable: false
         }), index++)
       }
       for (let i = 0; i < (heightEl.value / grid); i++) {
         canvas.insertAt(new fabric.Line([0, i * grid, widthEl.value, i * grid], {
           stroke: lineStroke,
-          selectable: false
+          evented: false, selectable: false
         }), index++)
       }
     }
@@ -537,17 +556,17 @@
 
         canvas.on('object:moving', function (e) {
           snapToGrid(e.target);
-          checkBoudningBox(e);
+          constrainToBoard(e.target);
         });
 
         canvas.on('object:scaling', function (e) {
           handleScaling(e.target);
-          checkBoudningBox(e);
+          constrainToBoard(e.target);
         });
 
         canvas.on('object:modified', function (e) {
           handleModified(e.target);
-          checkBoudningBox(e);
+          constrainToBoard(e.target);
         });
 
         function handleEvent(options) {
@@ -592,12 +611,6 @@
           target.scaleY = target.scaleY >= 0.25 ? (Math.round(target.scaleY * 2) / 2) : 0.5;
 
           snapToGrid(target);
-          if (target.type === 'table') {
-            canvas.bringToFront(target);
-          } else {
-            canvas.sendToBack(target);
-          }
-          sendLinesToBack();
         }
       }
 
@@ -743,7 +756,7 @@
         centeredRotation: true,
         snapAngle: snapAngle,
         selectable: true,
-        angle: angle
+        angle: 0
       })
       const t = new fabric.IText(tableName, {
         fontFamily: 'Calibri',
@@ -758,6 +771,7 @@
       // t.originalFontSize = t.fontSize;
 
       const g = new fabric.Group([o, t], {
+        angle,
         left: left,
         top: top,
         centeredRotation: true,
@@ -786,27 +800,7 @@
       canvas.add(g)
 
 
-      object = {
-        type: "rect",
-        left: g.left,
-        top: g.top,
-        width: g.width,
-        height: g.height,
-        scaleX: g.scaleX,
-        scaleY: g.scaleY,
-        tableName: tableName,
-        id: g.id,
-        snapAngle: g.snapAngle,
-        angle: o.angle
-      }
-      board.table.push(object)
-      console.log(object)
-      // console.log(board)
       tableNumber++
-
-      // saving the board after object creation
-      saveBoard()
-
       return g
     }
 
@@ -825,7 +819,7 @@
         originX: 'center',
         originY: 'center',
         centeredRotation: true,
-        angle: angle
+        angle: 0
       })
       const t = new fabric.IText(tableName, {
         fontFamily: 'Calibri',
@@ -840,6 +834,7 @@
       // t.originalFontSize = t.fontSize;
 
       const g = new fabric.Group([o, t], {
+        angle,
         left: left,
         top: top,
         centeredRotation: true,
@@ -854,27 +849,9 @@
         radius: radius,
       })
       canvas.add(g)
-      object = {
-        type: "circle",
-        left: g.left,
-        top: g.top,
-        radius: g.radius,
-        scaleX: g.scaleX,
-        scaleY: g.scaleY,
-        tableName: tableName,
-        id: g.id,
-        snapAngle: g.snapAngle,
-        angle: o.angle
-      }
-      board.table.push(object)
-      console.log(board)
       tableNumber++
-
-      // saving the board after object creation
-      saveBoard()
       return g
     }
-
 
     function addChair(left, top, scaleX = 1, scaleY = 1, id = "xxxx", snapAngle = 45, angle = 0) {
       const generated_id = generateId()
@@ -905,24 +882,7 @@
       })
 
       canvas.add(o)
-      object = {
-        left: o.left,
-        top: o.top,
-        width: o.width,
-        height: o.height,
-        scaleX: o.scaleX,
-        scaleY: o.scaleY,
-        id: o.id,
-        snapAngle: o.snapAngle,
-        angle: o.angle,
-      }
-      board.chair.push(object)
-      console.log(o)
       chairNumber++
-
-      // saving the board after object creation
-      saveBoard()
-
       return o
     }
 
@@ -1005,25 +965,7 @@
         angle: angle
       })
       canvas.add(o)
-      object = {
-        left: o.left,
-        top: o.top,
-        width: o.width,
-        height: o.height,
-        scaleX: o.scaleX,
-        scaleY: o.scaleY,
-        id: o.id,
-        snapAngle: o.snapAngle,
-        angle: o.angle
-
-      }
-      board.wall.push(object)
-      console.log(board)
       wallNumber++
-
-      // saving the board after object creation
-      saveBoard()
-
       return o
     }
 
@@ -1032,122 +974,17 @@
         left: Math.round(target.left / (grid / 2)) * grid / 2,
         top: Math.round(target.top / (grid / 2)) * grid / 2
       })
-
-      // Use find method with object's unique ID instead of relying on 'number' property
-      if (target.type == 'rect' || target.type == 'circle') {
-        const tableObjectInBoard = board.table.find(item => item.id === target.id);
-        if (tableObjectInBoard) {
-          tableObjectInBoard.left = target.left;
-          tableObjectInBoard.top = target.top;
-          tableObjectInBoard.scaleX = target.scaleX;
-          tableObjectInBoard.scaleY = target.scaleY;
-          tableObjectInBoard.snapAngle = target.snapAngle;
-          tableObjectInBoard.angle = target.angle;
-          if (target.type === 'rect') {
-            // Note: Fabric group width/height might not directly reflect the inner rect's dimensions after scaling.
-            // Consider storing original dimensions if needed or calculate based on scale.
-            // For now, let's assume target.width/height are what we want to store.
-            tableObjectInBoard.width = target.width * target.scaleX;
-            tableObjectInBoard.height = target.height * target.scaleY;
-          } else { // circle
-            // Similar consideration for radius. Fabric group radius isn't a direct property.
-            // Store original radius or calculate based on scale.
-            // Assuming target.radius holds the value needed (might need adjustment based on Fabric structure)
-            tableObjectInBoard.radius = target.radius * Math.max(target.scaleX, target.scaleY); // Approximation
-          }
-        } else {
-          console.warn(`SnapToGrid: Could not find table with id ${target.id} in board.table`);
-        }
-      }
-      else if (target.type == 'chair') {
-        const chairObjectInBoard = board.chair.find(item => item.id === target.id);
-        if (chairObjectInBoard) {
-          chairObjectInBoard.left = target.left;
-          chairObjectInBoard.top = target.top;
-          chairObjectInBoard.scaleX = target.scaleX;
-          chairObjectInBoard.scaleY = target.scaleY;
-          chairObjectInBoard.snapAngle = target.snapAngle;
-          chairObjectInBoard.angle = target.angle;
-          // Store scaled dimensions
-          chairObjectInBoard.width = target.width * target.scaleX;
-          chairObjectInBoard.height = target.height * target.scaleY;
-        } else {
-          console.warn(`SnapToGrid: Could not find chair with id ${target.id} in board.chair`);
-        }
-      }
-      // else if (target.type == 'bar') { // Keep commented out as it's commented elsewhere
-      //   const barObjectInBoard = board.bar.find(item => item.id === target.id);
-      //    if (barObjectInBoard) {
-      //       barObjectInBoard.left = target.left;
-      //       barObjectInBoard.top = target.top;
-      //       barObjectInBoard.width = target.width * target.scaleX;
-      //       barObjectInBoard.height = target.height * target.scaleY;
-      //       barObjectInBoard.scaleX = target.scaleX;
-      //       barObjectInBoard.scaleY = target.scaleY;
-      //       barObjectInBoard.snapAngle = target.snapAngle;
-      //       barObjectInBoard.angle = target.angle;
-      //    } else {
-      //       console.warn(`SnapToGrid: Could not find bar with id ${target.id} in board.bar`);
-      //    }
-      // }
-      else if (target.type == 'wall') {
-        const wallObjectInBoard = board.wall.find(item => item.id === target.id);
-        if (wallObjectInBoard) {
-          wallObjectInBoard.left = target.left;
-          wallObjectInBoard.top = target.top;
-          wallObjectInBoard.width = target.width * target.scaleX;
-          wallObjectInBoard.height = target.height * target.scaleY;
-          wallObjectInBoard.scaleX = target.scaleX;
-          wallObjectInBoard.scaleY = target.scaleY;
-          wallObjectInBoard.snapAngle = target.snapAngle;
-          wallObjectInBoard.angle = target.angle;
-        } else {
-          console.warn(`SnapToGrid: Could not find wall with id ${target.id} in board.wall`);
-        }
-      }
-
-      // saving the board after moving the object
-      saveBoard()
-
     }
 
-    function checkBoudningBox(e) {
-      const obj = e.target
-
-      if (!obj) {
-        return
-      }
+    function constrainToBoard(obj) {
+      // Compare logical coordinates, independent of zoom or pan.
+      const box = obj.getBoundingRect(true, true)
+      obj.left += Math.max(0, Math.min(box.left, canvas.width - box.width)) - box.left
+      obj.top += Math.max(0, Math.min(box.top, canvas.height - box.height)) - box.top
       obj.setCoords()
-
-      const objBoundingBox = obj.getBoundingRect()
-      if (objBoundingBox.top < 0) {
-        obj.set('top', 0)
-        obj.setCoords()
-      }
-      if (objBoundingBox.left > canvas.width - objBoundingBox.width) {
-        obj.set('left', canvas.width - objBoundingBox.width)
-        obj.setCoords()
-      }
-      if (objBoundingBox.top > canvas.height - objBoundingBox.height) {
-        obj.set('top', canvas.height - objBoundingBox.height)
-        obj.setCoords()
-      }
-      if (objBoundingBox.left < 0) {
-        obj.set('left', 0)
-        obj.setCoords()
-      }
-    }
-
-    function sendLinesToBack() {
-      canvas.getObjects().map(o => {
-        if (o.type === 'line') {
-          canvas.sendToBack(o)
-        }
-      })
     }
 
 
-    // this function allows me to change the color of A2 with a button click
 
     // Add object to store table dining information at function definition section
     // const tableDiningInfo = {}; // Removed
@@ -1176,13 +1013,16 @@
       return key.startsWith(store.slice(0, -"_restaurant_seat_arrangement".length) + "-");
     }
 
+    function hasOrder(name) {
+      const key = store.slice(0, -'_restaurant_seat_arrangement'.length) + '-' + name
+      const value = localStorage.getItem(key)
+      return value !== null && value !== '[]'
+    }
+
     function readDemoItems() {
-      const prefix = store.slice(0, -"_restaurant_seat_arrangement".length) + "-"
       canvas.forEachObject(obj => {
         if (obj.type !== 'rect' && obj.type !== 'circle') return
-        // A removed order key must also clear the previous occupied color.
-        const order = localStorage.getItem(prefix + obj.tableName)
-        obj.item(0).set('fill', order !== null && order !== "[]" ? 'rgba(0, 0, 139, 0.7)' : tableFill)
+        obj.item(0).set('fill', hasOrder(obj.tableName) ? 'rgba(0, 0, 139, 0.7)' : tableFill)
       })
     }
 
@@ -1222,38 +1062,68 @@
       $('#addTableModal').modal('show');
     });
 
-    document.getElementById('addTableBtn').addEventListener('click', function () {
-      const tableName = document.getElementById('tableName').value.trim();
-
-      // Check if table name is already present in board.table
-      const isDuplicate = board.table.some(table => table.tableName === tableName);
-
-      if (tableName.trim() === "") {
-        emptyNameAlert.style.display = 'block';
-        modalAlert.style.display = 'block';
-      } else if (isDuplicate) {
-        duplicateNameAlert.style.display = 'block';
-        modalAlert.style.display = 'block';
-        document.getElementById('tableName').value = ""; // Clear the input for the next usage
-      } else {
-        $('#addTableModal').modal('hide');
-        modalAlert.style.display = 'none'; // Hide alert
-        if (shapeToAdd === "rectangle") {
-          const o = addRect(0, 0, 60, 60, 1, 1, tableName);
-          canvas.setActiveObject(o);
-        } else if (shapeToAdd === "circle") {
-          const o = addCircle(0, 0, 30, 1, 1, tableName);  // addCircle has a similar signature
-          canvas.setActiveObject(o);
+    function placeTable(table) {
+      // Intersect the scrolled iframe viewport and the visible canvas, then
+      // convert pixels back to board coordinates before testing for collisions.
+      const rect = canvas.upperCanvasEl.getBoundingClientRect()
+      const clip = document.getElementById('canvas-container').getBoundingClientRect()
+      const [, , , , tx, ty] = canvas.viewportTransform
+      const zoom = canvas.getZoom()
+      const left = Math.max(0, (Math.max(0, clip.left) - rect.left - tx) / zoom)
+      const top = Math.max(0, (Math.max(0, clip.top) - rect.top - ty) / zoom)
+      const right = Math.min(canvas.width, (Math.min(innerWidth, clip.right, rect.right) - rect.left - tx) / zoom)
+      const bottom = Math.min(canvas.height, (Math.min(innerHeight, clip.bottom, rect.bottom) - rect.top - ty) / zoom)
+      const { width, height } = table.getBoundingRect(true, true)
+      const occupied = canvas.getObjects().filter(o => o !== table && o.type !== 'line')
+        .map(o => o.getBoundingRect(true, true))
+      const step = grid / 2
+      const start = n => Math.ceil((n + 6) / step) * step
+      for (let y = start(top); y + height <= bottom; y += step) {
+        for (let x = start(left); x + width <= right; x += step) {
+          if (occupied.some(b => x < b.left + b.width + 6 && x + width + 6 > b.left &&
+              y < b.top + b.height + 6 && y + height + 6 > b.top)) continue
+          table.set({ left: x, top: y })
+          table.setCoords()
+          return true
         }
-
       }
-    });
+      return false
+    }
 
-    // the below clears the input for the next usage
+    const tableAlert = document.getElementById('modalAlert')
+    function showTableError(message) {
+      tableAlert.textContent = message
+      tableAlert.style.display = 'block'
+    }
+
+    document.getElementById('addTableBtn').addEventListener('click', function () {
+      const name = document.getElementById('tableName').value.trim()
+      if (!name) return showTableError('Dining table name cannot be empty.')
+      if (name.includes('/')) return showTableError('Table names cannot contain a slash.')
+      if (canvas.getObjects().some(o => o.tableName === name)) {
+        return showTableError('Dining table name already exists on the board. Please choose another name.')
+      }
+      canvas.discardActiveObject()
+      const table = shapeToAdd === 'rectangle'
+        ? addRect(0, 0, 60, 60, 1, 1, name)
+        : addCircle(0, 0, 30, 1, 1, name)
+      if (!placeTable(table)) {
+        canvas.remove(table)
+        return showTableError('No space in view. Zoom out or move the map and try again.')
+      }
+      panMode = false
+      updateModeDisplay()
+      readDemoItems()
+      canvas.setActiveObject(table)
+      canvas.requestRenderAll()
+      $('#addTableModal').modal('hide')
+    })
+
     $('#addTableModal').on('hidden.bs.modal', function () {
-      shapeToAdd = null; // Reset the shapeToAdd variable
-      document.getElementById('tableName').value = ""; // Clear the input
-    });
+      shapeToAdd = null
+      tableAlert.style.display = 'none'
+      document.getElementById('tableName').value = ''
+    })
 
     // here is the controller for rest of the shapes
 
@@ -1271,97 +1141,39 @@
       const o = addWall(0, 0, 60, 180, 1, 1)
       canvas.setActiveObject(o)
     })
-    function removeObjectFromBoard(id) {
-      // Loop through each category in the board
-      for (const category in board) {
-        // If the category contains the object with the given ID, remove it
-        const index = board[category].findIndex(item => item.id === id);
-        if (index !== -1) {
-          board[category].splice(index, 1);
-          return; // Exit the function since we've found and removed the item
-        }
+    document.querySelector('.remove').addEventListener('click', () => {
+      const selected = canvas.getActiveObjects()
+      const occupied = selected.find(o => o.tableName && hasOrder(o.tableName))
+      if (occupied) {
+        alert('Table ' + occupied.tableName + ' has an open order. Settle or move the order first.')
+        return
       }
-    }
-
-    document.querySelectorAll('.remove')[0].addEventListener('click', function () {
-      const o = canvas.getActiveObject()
-      if (o) {
-        // console.log(o.id)
-        // console.log(board)
-        removeObjectFromBoard(o.id);
-        // console.log(o)
-        o.remove()
-        canvas.remove(o)
-        canvas.discardActiveObject()
-        canvas.renderAll()
-        // console.log("remove")
-
-        // saving the board after object deletion
-        saveBoard()
-      }
-    })
-
-    document.querySelectorAll('.customer-mode')[0].addEventListener('click', function () {
-      canvas.getObjects().map(o => {
-        o.hasControls = false
-        o.lockMovementX = true
-        o.lockMovementY = true
-        // if (o.type === 'chair' || o.type === 'bar' || o.type === 'wall') {
-        if (o.type === 'chair' || o.type === 'wall') {
-
-          o.selectable = false
-        }
-        o.borderColor = '#38A62E'
-        o.borderScaleFactor = 2.5
-      })
-      canvas.selection = false
-      canvas.hoverCursor = 'pointer'
       canvas.discardActiveObject()
-      canvas.renderAll()
-      document.querySelectorAll('.admin-menu')[0].style.display = 'none'
-      document.querySelectorAll('.admin_hello')[0].style.display = 'block'
-      setSeatMode('customer')
-      console.log(`customer mode active`, "*")
-      window.parent.postMessage(`customer mode active`, "*");
-      window.parent.postMessage(`reload`, "*");
-      
-      // Hide control buttons
-      document.querySelector('.canvas-controls').style.display = 'none';
-
-      //location.reload()
+      canvas.remove(...selected)
+      canvas.requestRenderAll()
     })
-    document.querySelectorAll('.save-mode')[0].addEventListener('click', function () {
-      // Save board data first (original logic)
-      saveBoard();
-      
-      // Then save viewport state separately
-      saveViewportState();
 
-      canvas.getObjects().map(o => {
-        o.hasControls = false
-        o.lockMovementX = true
-        o.lockMovementY = true
-        // if (o.type === 'chair' || o.type === 'bar' || o.type === 'wall') {
-        if (o.type === 'chair' || o.type === 'wall') {
-
-          o.selectable = false
-        }
-        o.borderColor = '#38A62E'
-        o.borderScaleFactor = 2.5
-      })
-      canvas.selection = false
-      canvas.hoverCursor = 'pointer'
-      canvas.discardActiveObject()
-      canvas.renderAll()
-      document.querySelectorAll('.admin-menu')[0].style.display = 'none'
-      document.querySelectorAll('.admin_hello')[0].style.display = 'block'
-      setSeatMode('customer')
-      console.log(`save mode active`, "*")
-      window.parent.postMessage(`save mode active`, "*");
-      
-      // Hide control buttons
-      document.querySelector('.canvas-controls').style.display = 'none';
+    document.querySelector('.customer-mode').addEventListener('click', () => {
+      loadBoard()
+      showCustomerBoard()
+      window.parent.postMessage('reload', '*')
     })
+
+    saveButton.addEventListener('click', () => {
+      if (pendingLayout) return
+      if (!navigator.onLine) return alert('Layout not saved. Reconnect and try again.')
+      const layout = serializeLayout()
+      const id = generateId()
+      const timeout = setTimeout(() => {
+        finishSaving()
+        alert('Save not confirmed. Check the connection and reopen the layout to verify.')
+      }, 30000)
+      pendingLayout = { id, layout, timeout }
+      saveButton.textContent = 'Saving…'
+      document.body.inert = true
+      window.parent.postMessage({ type: 'saveSeatLayout', store, base: baseLayout, layout, id }, location.origin)
+    })
+
     document.querySelectorAll('.admin-mode')[0].addEventListener('click', function () {
       loadedBoard = null
       canvas.getObjects().map(o => {
@@ -1395,10 +1207,8 @@
     })
 
     function addDefaultObjects(board) {
-      const boardData = board || window.board;
-
-      if (boardData && boardData.table) {
-        const tables = boardData.table
+      if (board?.table) {
+        const tables = board.table
       // console.log(tables)
 
       tables.forEach(element => {
@@ -1412,7 +1222,7 @@
       });
 
       // getting the chairs category from baord and adding all the chairs to canvas
-      chairs = board.chair
+      const chairs = board.chair || []
       chairs.forEach(element => {
         addChair(element.left, element.top, element.scaleX, element.scaleY, element.id, element.snapAngle, element.angle)
       })
@@ -1424,7 +1234,7 @@
       // })
 
       // getting the walls category from board and adding all the walls to canvas
-      walls = board.wall
+      const walls = board.wall || []
       walls.forEach(element => {
         addWall(element.left, element.top, element.width, element.height, element.scaleX, element.scaleY, element.id, element.snapAngle, element.angle)
       })
@@ -1505,8 +1315,7 @@
       console.log("ℹ️ No viewport state to restore");
     }
   }
-    // Initialize zoom and pan functionality first
-    enableZoomPan();
+
 
     function zoomCanvas(factor) {
       if (!canvas) return;
@@ -1550,58 +1359,39 @@
         opt.e.stopPropagation();
       });
       
-      // Pan functionality (Alt + drag for desktop, touch for mobile)
-      let isDragging = false;
-      let lastPosX, lastPosY;
-      
-      canvas.on('mouse:down', function(opt) {
-        const evt = opt.e;
-        // Only allow pan operations in admin mode
-        if (current_mode !== 'admin') {
-          return; // Disable pan in non-admin mode
+      // Explicit pan must bypass Fabric hit testing before it starts a drag.
+      const surface = canvas.upperCanvasEl
+      const preparePan = e => {
+        canvas.skipTargetFind = current_mode === 'admin' && (panMode || isSpacePressed || e.altKey)
+      }
+      surface.addEventListener('mousedown', preparePan, true)
+      surface.addEventListener('touchstart', preparePan, true)
+
+      let previous = null
+      canvas.on('mouse:down:before', ({ e, target }) => {
+        if (current_mode !== 'admin' || e.touches?.length > 1) return
+        if (canvas.skipTargetFind || (e.touches && !target)) {
+          canvas.selection = false
+          previous = e.touches?.[0] || e
         }
-        
-        // Check if pan should be enabled: Alt key, touch events, pan mode, or space key pressed
-        const shouldPan = evt.altKey || ('touches' in evt) || 
-                         (current_mode === 'admin' && panMode) ||
-                         (current_mode === 'admin' && isSpacePressed);
-        
-        if (shouldPan) {
-          isDragging = true;
-          canvas.selection = false;
-          lastPosX = evt.clientX || evt.touches[0].clientX;
-          lastPosY = evt.clientY || evt.touches[0].clientY;
-        }
-      });
-      
-      canvas.on('mouse:move', function(opt) {
-        if (isDragging) {
-          const evt = opt.e;
-          const vpt = canvas.viewportTransform;
-          const currentX = evt.clientX || evt.touches[0].clientX;
-          const currentY = evt.clientY || evt.touches[0].clientY;
-          vpt[4] += currentX - lastPosX;
-          vpt[5] += currentY - lastPosY;
-          canvas.requestRenderAll();
-          lastPosX = currentX;
-          lastPosY = currentY;
-        }
-      });
-      
-      canvas.on('mouse:up', function() {
-        if (isDragging) {
-          isDragging = false;
-          // Restore selection based on current mode
-          if (current_mode === 'admin' && !panMode) {
-            canvas.selection = true;
-          }
-          // CRITICAL FIX: Recalculate object coordinates after panning
-          canvas.forEachObject(obj => obj.setCoords());
-          canvas.requestRenderAll();
-          console.log('All object coordinates recalculated after pan');
-        }
-      });
-      
+      })
+      canvas.on('mouse:move', ({ e }) => {
+        if (!previous || e.touches?.length > 1) return
+        const point = e.touches?.[0] || e
+        const vpt = canvas.viewportTransform
+        vpt[4] += point.clientX - previous.clientX
+        vpt[5] += point.clientY - previous.clientY
+        previous = point
+        canvas.requestRenderAll()
+      })
+      canvas.on('mouse:up', () => {
+        canvas.skipTargetFind = false
+        if (!previous) return
+        previous = null
+        canvas.selection = current_mode === 'admin' && !panMode
+        canvas.setViewportTransform(canvas.viewportTransform)
+      })
+
       // Touch events for mobile (admin mode only)
       canvas.on('touch:gesture', function(opt) {
         if (current_mode !== 'admin') {

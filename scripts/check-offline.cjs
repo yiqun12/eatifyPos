@@ -137,8 +137,12 @@ test('seat board reuses only unchanged customer layouts and refreshes occupancy'
     const switched = (await show(other)).getZoom() === 1 && fill('C') !== vacant;
     const before = canvas;
     document.querySelector('.admin-mode').click();
-    const reset = await show(other) !== before;
-    return {hidden, resized, occupied, moved, paid, changed, zoomed, switched, reset};
+    // An order snapshot for the same shop must leave the draft open.
+    localStorage.setItem('two-C', '[]');
+    window.dispatchEvent(new MessageEvent('message', {source: window, origin: location.origin, data: other}));
+    const editing = canvas === before && current_mode === 'admin' && fill('C') === vacant;
+    const reset = await show(key) !== before && current_mode === 'customer';
+    return {hidden, resized, occupied, moved, paid, changed, zoomed, switched, editing, reset};
   });
   for (const [step, passed] of Object.entries(result)) assert.equal(passed, true, step);
 });
