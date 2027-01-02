@@ -2,6 +2,7 @@ import { runTransaction } from 'firebase/firestore';
 import { finishKioskOrder } from './kioskOrder';
 
 jest.mock('firebase/firestore', () => ({
+  serverTimestamp: () => 'pending',
   doc: (...args) => args.join('/'), runTransaction: jest.fn()
 }));
 

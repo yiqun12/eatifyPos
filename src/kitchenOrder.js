@@ -1,12 +1,15 @@
-import { collection, doc, writeBatch } from 'firebase/firestore';
+import uuidv5 from 'uuid/v5';
+import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { lineTotal } from './cartLine';
 
-// Re-adding a dish creates a fresh row UUID. Only timed sessions need that
-// identity. Compare regular dishes by what the kitchen actually prepares.
+// Fees stay on the bill and in the full baseline used by checkout and moves.
+// Exclude them on BOTH sides so a legacy fee cannot generate a cancellation.
+export function isKitchenItem(row) {
+  return row.id !== 'SURCHARGE_ITEM' && !row.isTableItem && !row.posTimer &&
+    !row.attributeSelected?.['开台商品'];
+}
+
 function kitchenKey(row) {
-  if (row.isTableItem || row.posTimer || row.attributeSelected?.['开台商品']) {
-    return JSON.stringify(['timer', row.id, row.count]);
-  }
   const selected = row.attributeSelected || {};
   const options = [];
   for (const name of Object.keys(selected).sort()) {
@@ -22,6 +25,7 @@ function kitchenKey(row) {
 function kitchenLines(rows) {
   const lines = new Map();
   for (const row of rows) {
+    if (!isKitchenItem(row)) continue;
     const key = kitchenKey(row);
     const quantity = Number(row.quantity);
     if (!Number.isFinite(quantity) || quantity < 0) throw new Error('Invalid kitchen quantity');
@@ -34,8 +38,10 @@ function kitchenLines(rows) {
 }
 
 export function kitchenChanges(sent, cart) {
-  const before = kitchenLines(sent);
-  const after = kitchenLines(cart);
+  return compareLines(kitchenLines(sent), kitchenLines(cart));
+}
+
+function compareLines(before, after) {
   const added = [];
   const removed = [];
   for (const key of new Set([...before.keys(), ...after.keys()])) {
@@ -52,9 +58,28 @@ export function kitchenChanges(sent, cart) {
     .filter(([, items]) => items.length);
 }
 
+// Identical transitions from the same kitchen revision share document IDs,
+// even when queued independently offline. A real return and re-order starts
+// from a new revision, so an identical dish can be sent again later.
+export function queueKitchenChanges(batch, shop, table, sent, cart, clean, date, revision) {
+  const before = kitchenLines(sent);
+  const after = kitchenLines(cart);
+  const changes = compareLines(before, after);
+  if (!changes.length) return revision;
+  const signature = rows => Array.from(rows, ([key, line]) =>
+    [key, line.quantity]).sort();
+  const next = uuidv5(JSON.stringify([table, revision, signature(before), signature(after)]), uuidv5.URL);
+  for (const [name, rows] of changes) {
+    batch.set(doc(shop, name, 'desk-' + next), {
+      date, queuedAt: serverTimestamp(), data: clean(rows), selectedTable: table
+    });
+  }
+  return next;
+}
+
 // Update the local baseline before a second tap can read it. The job and
 // baseline must succeed or fail together, including queued offline writes.
-export function sendKitchenOrder(db, uid, store, selectedTable, cart, clean, history) {
+export function sendKitchenOrder(db, uid, store, selectedTable, cart, clean, history, revision = 'initial') {
   const key = store + '-' + selectedTable + '-isSent';
   const previous = history === undefined ? localStorage.getItem(key) : history;
   const sent = JSON.parse(previous);
@@ -67,10 +92,8 @@ export function sendKitchenOrder(db, uid, store, selectedTable, cart, clean, his
   const shop = doc(db, 'stripe_customers', uid, 'TitleLogoNameContent', store);
   const batch = writeBatch(db);
   const date = new Date().toISOString().slice(0, 22).replace(/[T:.]/g, '-');
-  for (const [name, rows] of kitchenChanges(sent, cart)) {
-    batch.set(doc(collection(shop, name)), { date, data: clean(rows), selectedTable });
-  }
-  batch.set(doc(shop, 'TableIsSent', key), { product, date });
+  const kitchenRevision = queueKitchenChanges(batch, shop, selectedTable, sent, cart, clean, date, revision);
+  batch.set(doc(shop, 'TableIsSent', key), { product, date, kitchenRevision });
   trackKitchenWrite(key, product, batch.commit());
 }
 

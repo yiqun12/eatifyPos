@@ -2,6 +2,7 @@ import { writeBatch } from 'firebase/firestore';
 import { kitchenChanges, sendKitchenOrder, trackKitchenWrite } from './kitchenOrder';
 
 jest.mock('firebase/firestore', () => ({
+  serverTimestamp: () => 'pending',
   doc: (...args) => args.join('/'), collection: (...args) => args.join('/'), writeBatch: jest.fn()
 }));
 
@@ -56,7 +57,7 @@ test('removing and restoring a dish between sends refreshes the baseline without
   send([]);
   send([tea('again', 2)]);
   expect(batch.set.mock.calls.filter(([, value]) => value.data).map(([name, value]) =>
-    [name.split('/').pop(), value.data[0].quantity])).toEqual([
+    [name.split('/').slice(-2)[0], value.data[0].quantity])).toEqual([
     ['DeletedSendToKitchen', 2], ['SendToKitchen', 2]
   ]);
 });
@@ -97,10 +98,28 @@ test('price-only edits do not reprint or hide a real kitchen note', () => {
   expect(kitchenChanges([price], [tea('a', 1, { 'Customized Option': ['改价', 'No ice'] })])).toHaveLength(2);
 });
 
-test('timed sessions keep their own IDs regardless of price, remarks and localized start times', () => {
-  const first = { ...tea('a'), isTableItem: true, attributeSelected: { 开台商品: ['Start Time: 15:30'] } };
-  const updated = { ...first, tableRemarks: 'table A', attributeSelected: { 开台商品: ['开台时间-12345'] } };
-  const second = { ...updated, count: 'b' };
-  expect(kitchenChanges([first], [updated, second])).toEqual([['SendToKitchen', [second]]]);
-  expect(kitchenChanges([first, second], [second])).toEqual([['DeletedSendToKitchen', [first]]]);
+test.each([
+  { isTableItem: true }, { posTimer: { timerSetAt: 1 } },
+  { attributeSelected: { 开台商品: ['Start Time: 15:30'] } }, { id: 'SURCHARGE_ITEM' }
+])('bill-only rows never print, even when removed from old orders', fields => {
+  const fee = { ...tea('a'), ...fields };
+  expect(kitchenChanges([], [fee])).toEqual([]);
+  expect(kitchenChanges([fee], [])).toEqual([]);
+  expect(kitchenChanges([fee], [tea('b')])).toEqual([['SendToKitchen', [tea('b')]]]);
+});
+
+test('two registers share a ticket for the same edit, but a later reorder gets a fresh ticket', () => {
+  const send = (old, next, revision) => {
+    const batch = { set: jest.fn(), commit: jest.fn(() => Promise.resolve()) };
+    writeBatch.mockReturnValue(batch);
+    sendKitchenOrder('db', 'uid', 'shop', 'A', next, rows => rows, JSON.stringify(old), revision);
+    expect(batch.set).toHaveBeenCalledTimes(2);
+    expect(batch.set.mock.calls[0][1].queuedAt).toBe('pending');
+    return [batch.set.mock.calls[0][0], batch.set.mock.calls[1][1].kitchenRevision];
+  };
+  const first = send([], [tea('left')], 'opened');
+  expect(send([], [tea('right')], 'opened')).toEqual(first);
+  const cancel = send([tea('left')], [], first[1]);
+  expect(send([], [tea('again')], cancel[1])[0]).not.toBe(first[0]);
+  expect(send([], [tea('another-table-session')], 'reopened')[0]).not.toBe(first[0]);
 });

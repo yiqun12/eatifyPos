@@ -7,6 +7,7 @@ import Cart from './inStore_shop_cart';
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
+  serverTimestamp: () => 'pending',
   getDocFromCache: async () => null,
   writeBatch: () => ({ set: jest.fn(), commit: async () => {} }),
   collection: (...parts) => parts.pop(), query: jest.fn(), onSnapshot: () => () => {},
@@ -15,7 +16,10 @@ jest.mock('firebase/firestore', () => ({
 jest.mock('../cartRevision', () => ({
   readCart: key => globalThis.localStorage.getItem(key),
   // Update the local order without delivering a snapshot to the component.
-  writeCart: (key, ref, data) => globalThis.localStorage.setItem(key, data.product)
+  writeCart: async (key, ref, data, write) => {
+    globalThis.localStorage.setItem(key, data.product);
+    return write(ref, { ...data, posCartRevision: { writer: 'test', seq: 1 } });
+  }
 }));
 jest.mock('axios', () => ({}));
 jest.mock('./Hero', () => () => null);

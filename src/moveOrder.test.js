@@ -1,11 +1,14 @@
 import { getDocFromCache, runTransaction, writeBatch } from 'firebase/firestore';
+import { pendingCartWrite } from './cartRevision';
 import { moveOrder } from './moveOrder';
 
 jest.mock('firebase/firestore', () => ({
+  serverTimestamp: () => 'pending',
   doc: (...args) => args.join('/'), collection: (...args) => args.join('/'),
   getDocFromCache: jest.fn(), runTransaction: jest.fn(), writeBatch: jest.fn()
 }));
 jest.mock('./cartRevision', () => ({
+  pendingCartWrite: jest.fn(),
   readCart: key => global.localStorage.getItem(key),
   cacheCart: (key, rows) => global.localStorage.setItem(key, rows)
 }));
@@ -39,6 +42,16 @@ test('rejects a self move before accessing the database', async () => {
   await expect(move('A')).rejects.toThrow();
   expect(runTransaction).not.toHaveBeenCalled();
   expect(localStorage.getItem('shop-A')).toBe(first);
+});
+
+test('an online move waits for a recent cart edit before reading the desks', async () => {
+  let release;
+  pendingCartWrite.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  const result = move();
+  expect(runTransaction).not.toHaveBeenCalled();
+  release();
+  await result;
+  expect(runTransaction).toHaveBeenCalledTimes(1);
 });
 
 test('new desk without kitchen history moves both baselines before listeners catch up', async () => {

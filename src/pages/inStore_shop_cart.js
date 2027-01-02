@@ -1,4 +1,4 @@
-import { trackKitchenWrite } from '../kitchenOrder';
+import { clearPaidTable } from '../clearPaidTable';
 import { useKitchenAction } from '../useKitchenAction';
 import { usePressGuard } from '../usePressGuard';
 import { moveOrder } from '../moveOrder';
@@ -624,15 +624,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       console.error("Error adding document: ", e);
     }
   }
-  const clearKitchen = key => {
-    if (localStorage.getItem(key) === '[]') return;
-    const ref = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "TableIsSent", key);
-    const date = new Date().toISOString().slice(0, 22).replace(/[T:.]/g, '-');
-    const pending = setDoc(ref, { product: '[]', date });
-    trackKitchenWrite(key, '[]', pending);
-    return pending;
-  };
-
   const withKitchen = useKitchenAction(db, user?.uid, store, selectedTable, cleanProductData);
 
   const deskUid = user?.uid;
@@ -772,12 +763,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         user_email: user.email,
       });
 
-      // If they are not asynchronous, you can wrap their calls in Promise.resolve to treat them as promises
-      const setTableInfoPromise = SetTableInfo(`${store}-${selectedTable}`, "[]");
-      const setTableIsSentPromise = clearKitchen(`${store}-${selectedTable}-isSent`);
-
-      // Execute all promises in parallel
-      Promise.all([addDocPromise, setTableInfoPromise, setTableIsSentPromise]).then(() => {
+      const cleared = clearPaidTable(db, user.uid, store, selectedTable);
+      Promise.all([addDocPromise, cleared]).then(() => {
         console.log("All operations completed successfully.");
 
       }).catch((error) => {
@@ -905,12 +892,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         user_email: user.email,
       });
 
-      // If they are not asynchronous, you can wrap their calls in Promise.resolve to treat them as promises
-      const setTableInfoPromise = SetTableInfo(store + "-" + selectedTable, "[]");
-      const setTableIsSentPromise = clearKitchen(cartKey + "-isSent");
-
-      // Execute all promises in parallel
-      Promise.all([addDocPromise, setTableInfoPromise, setTableIsSentPromise]).then(() => {
+      const cleared = clearPaidTable(db, user.uid, store, selectedTable);
+      Promise.all([addDocPromise, cleared]).then(() => {
 
         console.log("All operations completed successfully.");
       }).catch((error) => {

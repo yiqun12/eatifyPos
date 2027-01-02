@@ -4,6 +4,7 @@ import { getDocFromCache, getDocFromServer, writeBatch } from 'firebase/firestor
 import { useKitchenAction } from './useKitchenAction';
 
 jest.mock('firebase/firestore', () => ({
+  serverTimestamp: () => 'pending',
   doc: (...parts) => parts.join('/'), collection: (...parts) => parts.join('/'),
   writeBatch: jest.fn(), getDocFromCache: jest.fn(), getDocFromServer: jest.fn()
 }));
