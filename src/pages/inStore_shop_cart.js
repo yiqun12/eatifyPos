@@ -1,3 +1,4 @@
+import { cashWarning } from "../checkoutGuard";
 import { settleCash } from "../cashSettlement";
 import { orderFields, currentOrder } from "../serviceOrders";
 import { moveTableTimers, tableRunning } from '../tableTimer';
@@ -1932,6 +1933,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               showOneHundred={true}
             >
               <div>
+                <div role="status" className="text-warning-emphasis">
+                  {cashWarning(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), orderFields(cartKey).posOrder)}
+                </div>
                 <p className="mb-2">{fanyi("Enter the Cash Received")}</p>
                 <input
                   type="text"

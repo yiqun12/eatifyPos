@@ -7,7 +7,7 @@ import { useUserContext } from '../context/userContext';
 import { currentOrder } from '../serviceOrders';
 import { writeCart, readCart } from '../cartRevision';
 import { paymentAllowed, canCloseAfterCard } from '../paymentGuard';
-import { acceptReaderReceipt, pendingMessage, rememberPending, reserveReader } from '../checkoutGuard';
+import { acceptReaderReceipt, retryWarning, rememberPending, reserveReader } from '../checkoutGuard';
 import myImage from '../components/check-mark.png';
 
 export default function PaymentComponent(props) {
@@ -25,11 +25,14 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
   const [items, setItems] = useState([]);
   const [selectedId, setSelectedId] = useState('');
   const [intent, setIntent] = useState(null);
+  const [previousId, setPreviousId] = useState();
+  const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(!!order);
   const [busy, setBusy] = useState(false);
   const [resetting, setResetting] = useState(false);
   const sending = useRef(false);
+  const dispatched = useRef(null);
   const mounted = useRef(false);
   const reader = items.find(item => item.id === selectedId)?.readerId;
 
@@ -57,12 +60,12 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
       const pending = record.pendingCard;
       if (pending) {
         rememberPending(ticket, pending.id);
-        if (pending.split && (!split || pending.group !== String(containerId))) {
-          setError('Reopen the original split group to check this card payment.');
-          return;
+        setPreviousId(pending.id);
+        // Only resume a listener for this payment mode and split group.
+        if (!!pending.split === split && (!split || pending.group === String(containerId))) {
+          setIntent(pending);
+          setIsPaymentClick(true);
         }
-        setIntent(pending);
-        setIsPaymentClick(true);
       }
       setChecking(false);
     }).catch(() => { if (active) setError('Cannot verify this open order. Check the connection and reopen Card Pay.'); });
@@ -70,7 +73,7 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
   }, [store, order, split, containerId, setIsPaymentClick]);
 
   async function makePayment() {
-    if (checking || intent || sending.current || !reader) return;
+    if (checking || confirmed || received || resetting || sending.current || !reader) return;
     const source = readCart(key);
     if (!paymentAllowed(storeID, source, expectedCart)) return;
     sending.current = true;
@@ -93,13 +96,21 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
         partial: split && paid !== Number(localStorage.getItem('splitSubtotalTotalPrice')),
         ...(split && { group: String(containerId), paid })
       };
-      const attempt = order ? await reserveReader(store, selectedTable, order, source, request) : { ...request, source };
+      const attempt = order ? await reserveReader(store, selectedTable, order, source, request, previousId) : { ...request, source };
+      setPreviousId(attempt.id);
       setIntent(attempt);
-      await firebase.functions().httpsCallable('processPayment')({
+      // A reader command can outlive this dialog. Only the latest attempt
+      // may report an error here. Its receipt is handled by the listener.
+      dispatched.current = attempt.id;
+      firebase.functions().httpsCallable('processPayment')({
         reader_id: reader, payment_intent_id: attempt.id, connected_stripe_account_id, amount: totalPrice
+      }).catch(() => {
+        if (mounted.current && dispatched.current === attempt.id) {
+          setError('Payment not confirmed. Check the reader and Daily Revenue before retrying.');
+        }
       });
     } catch (e) {
-      setError(e.message === pendingMessage ? pendingMessage : 'Payment not confirmed. Check the reader and Daily Revenue.');
+      setError('Payment not confirmed. Check the reader and Daily Revenue before retrying.');
     } finally {
       sending.current = false;
       setBusy(false);
@@ -144,6 +155,7 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
             updateDoc(receipt.ref, { posOrder: order }).catch(e => console.warn(e.code));
           }
           if (!active) return;
+          if (result === 'review' || result === 'accepted') setConfirmed(true);
           if (result === 'review') {
             window.alert('Card payment received. Table changed. Cart kept for review. Check Daily Revenue before collecting.');
             return;
@@ -187,7 +199,7 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
           <label className="flex">
             <input className="form-check-input" type="radio" name="dataItem"
               style={{ marginRight: '5px' }} value={item.id} translate="no"
-              disabled={busy || !!intent} checked={intent ? item.readerId === intent.readerId : selectedId === item.id}
+              disabled={busy || resetting} checked={selectedId === item.id}
               onChange={() => setSelectedId(item.id)} />
             POS Machine No.{split ? index + 1 : items.length - index} --- Added in {item.date.split('-').slice(1, 3).join('/')}/{item.date.slice(0, 4)}
           </label>
@@ -200,10 +212,11 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
         </div>
       ) : (
         <>
+          {previousId && !confirmed && <p role="status">{retryWarning}</p>}
           <div className="mt-2 row margin pad">
             <button id="create-payment-button" className="btn btn-primary"
-              disabled={!reader || checking || busy || !!intent || resetting} onClick={makePayment}>
-              {busy ? 'Processing…' : 'Process Payment'}
+              disabled={!reader || checking || confirmed || busy || resetting} onClick={event => { if (event.detail < 2) makePayment(); }}>
+              {busy ? 'Processing…' : previousId ? 'Retry Card Payment' : 'Process Payment'}
             </button>
           </div>
           <div className="mt-2 row margin pad">
@@ -212,7 +225,6 @@ function Reader({ expectedCart, setDiscount, setTips, setExtra, setInputValue, s
               Reset POS Machine
             </button>
           </div>
-          {intent && <p role="status">Waiting for card confirmation. Closing this window or resetting the reader does not confirm cancellation.</p>}
           {error && <p role="alert" style={{ color: 'red' }}>{error}</p>}
         </>
       )}

@@ -1,6 +1,7 @@
 import { arrayUnion, doc, runTransaction } from 'firebase/firestore';
 
-export const pendingMessage = 'Card payment unresolved. Reopen Card Pay and check the reader before collecting again.';
+export const pendingMessage = 'Check the unresolved card payment before marking this order unpaid.';
+export const retryWarning = 'The previous card payment may still succeed. Check the reader before collecting again.';
 
 const markerKey = ref => 'posReader:' + ref.path;
 export function rememberPending(ref, id) {
@@ -9,8 +10,18 @@ export function rememberPending(ref, id) {
 }
 
 export function pendingHere(ref) {
-  try { return !!localStorage.getItem(markerKey(ref)); }
+  try { return localStorage.getItem(markerKey(ref)); }
   catch { return true; }
+}
+
+export function cashWarning(store, order) {
+  return order?.id && pendingHere(doc(store, 'Orders', order.id)) ? retryWarning : '';
+}
+
+export function forgetPending(ticket, id) {
+  try {
+    if (id && pendingHere(ticket) === id) localStorage.removeItem(markerKey(ticket));
+  } catch { /* The server remains authoritative online. */ }
 }
 
 function version(data) {
@@ -20,12 +31,16 @@ function version(data) {
 
 // Only a successful reservation may dispatch a reader request. A transaction
 // retry must never submit an external payment or change browser state.
-export async function reserveReader(store, tableNum, order, source, request) {
+export async function reserveReader(store, tableNum, order, source, request, replaceId) {
   const ticket = doc(store, 'Orders', order.id);
   const table = doc(store, 'Table', store.id + '-' + tableNum);
   const attempt = await runTransaction(store.firestore, async tx => {
     const current = (await tx.get(ticket)).data();
-    if (current?.pendingCard) throw new Error(pendingMessage);
+    // Only supersede the attempt visible when the cashier clicked Retry.
+    // Concurrent clicks from the same starting state cannot both dispatch.
+    if (current?.pendingCard?.id !== replaceId) {
+      throw new Error('Payment changed. Reopen Card Pay to check the latest attempt.');
+    }
     const cart = (await tx.get(table)).data();
     if (current?.state !== 'Open' || cart?.posOrder?.id !== order.id || cart.product !== source) {
       throw new Error('Table changed. Reopen the order before collecting.');
@@ -69,10 +84,7 @@ export async function acceptReaderReceipt(store, order, attempt, receipt) {
     return 'accepted';
   });
   if (result === 'accepted' || result === 'handled') {
-    try {
-      const key = markerKey(ticket);
-      if (localStorage.getItem(key) === attempt.id) localStorage.removeItem(key);
-    } catch { /* The server remains authoritative online. */ }
+    forgetPending(ticket, attempt.id);
   }
   return result;
 }

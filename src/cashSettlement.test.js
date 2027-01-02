@@ -143,7 +143,7 @@ describe('online final cash settlement', () => {
 });
 
 describe('reader reservation', () => {
-  const { reserveReader, acceptReaderReceipt, pendingMessage } = require('./checkoutGuard');
+  const { reserveReader, acceptReaderReceipt } = require('./checkoutGuard');
   const attempt = { id: 'pi_test', readerId: 'reader', partial: false };
   const receipt = { parent: { id: 'success_payment' } };
   let tx, records;
@@ -162,25 +162,48 @@ describe('reader reservation', () => {
     runTransaction.mockImplementation((db, body) => body(tx));
     getDoc.mockResolvedValue({ metadata: { fromCache: false } });
   });
-  const reserve = (fields = {}) => reserveReader(store, 'A', order, product, { ...attempt, ...fields });
+  const reserve = (fields = {}, replaceId) => reserveReader(store, 'A', order, product, { ...attempt, ...fields }, replaceId);
   const confirm = pending => acceptReaderReceipt(store, order, pending, receipt);
 
-  test('a second register cannot dispatch another card or collect full or split cash', async () => {
-    await reserve();
-    localStorage.removeItem('posReader:Orders/opened');
-    await expect(reserve({ id: 'other' })).rejects.toThrow(pendingMessage);
-    await expect(settleCash(store, payment, 'Closed')).resolves.toBe(false);
-    await expect(settleCash(store, payment, null)).resolves.toBe(false);
-    expect(tx.set).not.toHaveBeenCalled();
-    expect(tx.update).toHaveBeenCalledTimes(1);
+  test('a deliberate retry replaces only the displayed attempt and ignores the old receipt', async () => {
+    const old = await reserve();
+    await expect(reserve({ id: 'accidental' })).rejects.toThrow('Payment changed');
+    const next = await reserve({ id: 'new' }, old.id);
+    await expect(reserve({ id: 'concurrent' }, old.id)).rejects.toThrow('Payment changed');
+    await expect(confirm(old)).resolves.toBe('handled');
+    expect(records.Orders.pendingCard.id).toBe('new');
+    expect(records.Table.product).toBe(product);
+    records.success_payment.id = next.id;
+    await expect(confirm(next)).resolves.toBe('accepted');
+    expect(records.Orders.state).toBe('Closed');
   });
 
-  test('an offline register remembers its unresolved card even on a cache fallback', async () => {
+  test.each(['Closed', null])('cash can replace a pending card, close=%s', async close => {
+    const old = await reserve();
+    await expect(settleCash(store, payment, close)).resolves.toBe(true);
+    expect(records.Orders.pendingCard).toBeNull();
+    expect(localStorage.getItem('posReader:Orders/opened')).toBeNull();
+    expect(records.Table.product).toBe(close ? '[]' : product);
+    await expect(confirm(old)).resolves.toBe('handled');
+    expect(records.success_payment.powerBy).toBe('Paid by Cash');
+  });
+
+  test.each([true, false])('cash fallback after a pending card, navigator.onLine=%s', async online => {
     await reserve();
+    navigator.onLine = online;
+    getDocFromCache.mockResolvedValue({ exists: () => false });
     getDoc.mockResolvedValueOnce({ metadata: { fromCache: true } });
-    await expect(settleCash(store, payment, 'Closed')).resolves.toBe(false);
-    navigator.onLine = false;
-    await expect(settleCash(store, payment, 'Closed')).resolves.toBe(false);
+    await expect(settleCash(store, payment, 'Closed')).resolves.toBe(true);
+    expect(batch.commit).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem('posCheckout:shops/shop/auto')).superseded).toBe(attempt.id);
+    expect(batch.set.mock.calls[3][1]).toMatchObject({ state: 'Closed', pendingCard: null });
+  });
+
+  test.each([true, false])('marking unpaid still checks the pending reader, online=%s', async online => {
+    await reserve();
+    navigator.onLine = online;
+    await expect(settleCash(store, { ...payment, powerBy: 'Unpaid' }, 'Unpaid')).resolves.toBe(false);
+    expect(tx.set).not.toHaveBeenCalled();
     expect(batch.commit).not.toHaveBeenCalled();
   });
 
@@ -289,10 +312,11 @@ test.each(['invalid timestamp','different owner','card','local replacement','oth
   expect(window.alert).toHaveBeenCalled();
 });
 
-test.each(['original', 'changed', 'saved', 'card pending', 'closed'])('online recovery rechecks %s in a transaction', async mode => {
+test.each(['original', 'changed', 'saved', 'card pending', 'replaced card', 'newer card', 'closed'])('online recovery rechecks %s in a transaction', async mode => {
   navigator.onLine = true;
   const interrupted = JSON.parse(sessionStorage.getItem(marker));
   interrupted.savedAt -= 86400000;
+  if (mode.endsWith('card')) interrupted.superseded = 'pi_first';
   sessionStorage.setItem(marker, JSON.stringify(interrupted));
   const table = { product, posOrder: order };
   getDocFromCache.mockResolvedValueOnce({ data: () => table }).mockResolvedValue({ exists: () => false });
@@ -302,18 +326,19 @@ test.each(['original', 'changed', 'saved', 'card pending', 'closed'])('online re
     get: async ref => ({
       exists: () => mode === 'saved',
       data: () => ref.parent.id === 'Table' ? { ...table, product: mode === 'changed' ? '[2]' : product }
-        : { state: mode === 'closed' ? 'Closed' : 'Open', pendingCard: mode === 'card pending', tableNum: 'A' }
+        : { state: mode === 'closed' ? 'Closed' : 'Open', pendingCard: mode === 'card pending' || mode.endsWith('card')
+          ? { id: mode === 'newer card' ? 'pi_other' : 'pi_first' } : null, tableNum: 'A' }
     })
   };
   runTransaction.mockImplementation((db, callback) => callback(tx));
   await resumeCash(store);
   expect(batch.commit).not.toHaveBeenCalled();
-  if (mode === 'original') {
+  if (mode === 'original' || mode === 'replaced card') {
     expect(tx.set.mock.calls[0][0].id).toBe('payment-id');
     expect(tx.set).toHaveBeenCalledTimes(3);
-    expect(tx.update).toHaveBeenCalledWith(expect.anything(), { state: 'Closed', closedAt: payment.dateTime });
+    expect(tx.update).toHaveBeenCalledWith(expect.anything(), { state: 'Closed', closedAt: payment.dateTime, pendingCard: null });
   } else expect(tx.set).not.toHaveBeenCalled();
-  expect(sessionStorage.getItem(marker) === null).toBe(['original', 'saved'].includes(mode));
+  expect(sessionStorage.getItem(marker) === null).toBe(['original', 'saved', 'replaced card'].includes(mode));
 });
 
 test('online checkout persists before the first read and marks a transaction as server only', async () => {

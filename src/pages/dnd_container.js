@@ -1,5 +1,6 @@
 import { paymentAllowed } from "../paymentGuard";
 import { orderFields } from "../serviceOrders";
+import { cashWarning } from "../checkoutGuard";
 import { settleCash } from "../cashSettlement";
 import { readCart } from "../cartRevision";
 import { React, useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
@@ -1200,6 +1201,9 @@ function Container(props) {
                 showOneHundred={true}
               >
                 <div>
+                  <div role="status" className="text-warning-emphasis">
+                    {cashWarning(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), orderFields(store + "-" + selectedTable).posOrder)}
+                  </div>
                   <p className="mb-2">Enter the Cash Received</p>
                   <input
                     type="text"

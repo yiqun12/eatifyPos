@@ -86,6 +86,7 @@ export function persistCart(ref, data, previous, write, action = {}) {
         // A refresh can keep the local cart while interrupting its first
         // IndexedDB write. A close must be a complete record even then.
         summary = { ...old, tableNum, state: action.close || 'Canceled', closedAt: data.date };
+        if (action.close === 'Closed') summary.pendingCard = null;
         if (action.mergedInto) summary.mergedInto = action.mergedInto;
       }
       order = null;
