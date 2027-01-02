@@ -1,3 +1,4 @@
+import { moveTableTimers, tableRunning } from '../tableTimer';
 import { groupAndSumItems, lineTotal } from '../cartLine';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react'
@@ -30,7 +31,7 @@ import { ReactComponent as MinusSvg } from './minus.svg';
 import logo_fork from './logo_fork.png'
 import Hero from './Hero'
 import cuiyuan from './cuiyuan.png'
-import { collection, doc, setDoc, addDoc } from "firebase/firestore";
+import { collection, doc, setDoc, updateDoc, addDoc } from "firebase/firestore";
 import { onSnapshot, query } from 'firebase/firestore';
 import QRCode from 'qrcode.react';
 
@@ -95,6 +96,17 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   useEffect(() => {
     setProducts(JSON.parse(readCart(cartKey) || "[]"));
   }, [id, cartKey]);
+
+  const liveTimer = selectedTableItem?.posTimer && products?.find(row =>
+    row.id === selectedTableItem.id && row.count === selectedTableItem.count
+  )?.posTimer;
+  useEffect(() => {
+    // A different register may have ended or moved this opening.
+    if (selectedTableItem?.posTimer && !liveTimer) {
+      setIsTableTimingModalOpen(false);
+      setSelectedTableItem(null);
+    }
+  }, [selectedTableItem, liveTimer]);
 
   // 监听来自TableTimingModal的更新事件
   useEffect(() => {
@@ -300,7 +312,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           // product.isTableItem && // Consider if this flag is reliably set, or rely on other attributes
           product.attributeSelected &&
           product.attributeSelected['开台商品'] && // This is a key identifier
-          product.count === tableItem.count // count is crucial for uniqueness
+          product.count === tableItem.count && (!tableItem.posTimer || product.posTimer?.timerSetAt === tableItem.posTimer.timerSetAt)
         );
 
         if (productIndex !== -1) {
@@ -310,6 +322,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           // 更新商品价格和相关信息
           updatedProductsArray[productIndex] = {
             ...updatedProductsArray[productIndex],
+            ...(tableItem.posTimer && { posTimer: null }),
             subtotal: finalPrice, // This is the total timed charge
             itemTotalPrice: Math.round(finalPrice * updatedProductsArray[productIndex].quantity * 100) / 100,
             // Optionally, you can store information about the timing being ended
@@ -1355,7 +1368,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       product.isTableItem && 
       product.attributeSelected && 
       product.attributeSelected['开台商品'] &&
-      localStorage.getItem(`${store}-${product.id}-${product.count}-isSent_startTime`)
+      tableRunning(store, product)
     );
     
     return unfinishedTables.length > 0;
@@ -1522,13 +1535,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     setDndTestKey(prevKey => prevKey + 1); // increment key to force re-render
   };
   const mergeProduct = async (table_name) => {
-    ///combine toble
-
-
-    SetTableInfo(`${store}-${table_name}`, JSON.stringify(groupAndSumItems(
-      [...JSON.parse(readCart(`${store}-${selectedTable}`)), ...JSON.parse(readCart(`${store}-${table_name}`))]
-    )))
-    SetTableInfo(`${store}-${selectedTable}`, JSON.stringify([]))
+    const moving = JSON.parse(readCart(`${store}-${selectedTable}`) || "[]");
+    const destination = JSON.parse(readCart(`${store}-${table_name}`) || "[]");
+    SetTableInfo(`${store}-${table_name}`, JSON.stringify(groupAndSumItems([...moving, ...destination])));
+    SetTableInfo(`${store}-${selectedTable}`, JSON.stringify([]));
+    moveTableTimers(store, selectedTable, table_name, moving);
     SetTableIsSent(`${store}-${table_name}-isSent`, JSON.stringify(groupAndSumItems(
       [...JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), ...JSON.parse(localStorage.getItem(store + "-" + table_name + "-isSent"))])
     ))
@@ -1715,7 +1726,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                               Edit
                             </button> : <></>}
                           {/* 开台/结台按钮 */}
-                          {localStorage.getItem(`${store}-${product.id}-${product.count}-isSent_startTime`) && (
+                          {tableRunning(store, product) && (
                             <button
                               onClick={() => {
                                 // 创建商品对象用于结台
@@ -1729,6 +1740,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                                   subtotal: parseFloat(product.subtotal) || 0,
                                   image: product.image,
                                   attributeSelected: product.attributeSelected || {},
+                                  posTimer: product.posTimer,
                                   count: product.count, // Essential for unique identification and timer lookup
                                   // quantity: product.quantity, // Not directly used by modal for rate calculation if subtotal is hourly rate
                                   // isTableItem: product.isTableItem, // Pass if used by handleTableEnd or for other logic
@@ -2465,6 +2477,14 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         tableItem={selectedTableItem}
         onTableStart={handleTableStartFromCart}
         onTableEnd={handleTableEnd}
+        liveTimer={liveTimer}
+        onRuleChange={(item, settings) => {
+          const ref = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", cartKey);
+          // A delayed offline rule change must never write back an old cart.
+          updateDoc(ref, {
+            [`timerRules.${item.count}`]: { timerSetAt: item.posTimer.timerSetAt, ...settings }
+          }).catch(error => console.error('Table rule sync failed', error));
+        }}
         onRemarksUpdate={SetTableInfo} // 传递SetTableInfo函数用于保存备注到数据库
         fanyi={fanyi} // Pass the fanyi function as a prop
       />

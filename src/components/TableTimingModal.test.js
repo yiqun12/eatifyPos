@@ -30,3 +30,23 @@ test('ending one timed item clears only its own settings', () => {
     expect(localStorage.getItem('shop-b-' + key)).toBe('30');
   }
 });
+
+test.each([
+  [BILLING_RULES.RULE_5, 4.50, 1, 0.08],
+  [BILLING_RULES.RULE_5, 4.50, 3, 0.23],
+  [BILLING_RULES.RULE_5, 6.30, 1, 0.11],
+  [BILLING_RULES.RULE_5, 10.50, 1, 0.18],
+  [BILLING_RULES.RULE_5, 4.49, 1, 0.07],
+  [BILLING_RULES.RULE_5, 4.51, 1, 0.08],
+  [BILLING_RULES.RULE_6, 19.99, 1, 10],
+  [BILLING_RULES.RULE_6, 29.99, 40, 15],
+  [BILLING_RULES.RULE_6, 29.99, 41, 29.99],
+  [BILLING_RULES.RULE_1, 6.02, 61, 7.53],
+  [BILLING_RULES.RULE_2, 9.99, 30, 5],
+  [BILLING_RULES.RULE_3, 9.99, 61, 14.99],
+  [BILLING_RULES.RULE_4, 4.50, 61, 4.58],
+  [BILLING_RULES.CUSTOM_RULE, 6.02, 16, 3.01],
+  [BILLING_RULES.CUSTOM_RULE, 6.03, 61, 7.04],
+])('%s at $%s/hour for %i min rounds the whole fee once to $%s', (rule, rate, minutes, expected) => {
+  expect(calculatePriceForBillingRule(minutes, rate, rule, customTimerConfig(timer))).toBe(expected);
+});
