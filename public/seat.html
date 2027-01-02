@@ -1062,17 +1062,26 @@
       $('#addTableModal').modal('show');
     });
 
-    function placeTable(table) {
-      // Intersect the scrolled iframe viewport and the visible canvas, then
-      // convert pixels back to board coordinates before testing for collisions.
+    // Canvas pixels visible after scrolling both the iframe and the seat host.
+    function visibleCanvas() {
       const rect = canvas.upperCanvasEl.getBoundingClientRect()
-      const clip = document.getElementById('canvas-container').getBoundingClientRect()
+      const clip = seatHost.getBoundingClientRect()
+      return {
+        left: Math.max(0, clip.left, rect.left) - rect.left,
+        top: Math.max(0, clip.top, rect.top) - rect.top,
+        right: Math.min(innerWidth, clip.left + seatHost.clientWidth, rect.right) - rect.left,
+        bottom: Math.min(innerHeight, clip.top + seatHost.clientHeight, rect.bottom) - rect.top
+      }
+    }
+
+    function placeTable(table) {
+      const view = visibleCanvas()
       const [, , , , tx, ty] = canvas.viewportTransform
       const zoom = canvas.getZoom()
-      const left = Math.max(0, (Math.max(0, clip.left) - rect.left - tx) / zoom)
-      const top = Math.max(0, (Math.max(0, clip.top) - rect.top - ty) / zoom)
-      const right = Math.min(canvas.width, (Math.min(innerWidth, clip.right, rect.right) - rect.left - tx) / zoom)
-      const bottom = Math.min(canvas.height, (Math.min(innerHeight, clip.bottom, rect.bottom) - rect.top - ty) / zoom)
+      const left = Math.max(0, (view.left - tx) / zoom)
+      const top = Math.max(0, (view.top - ty) / zoom)
+      const right = Math.min(canvas.width, (view.right - tx) / zoom)
+      const bottom = Math.min(canvas.height, (view.bottom - ty) / zoom)
       const { width, height } = table.getBoundingRect(true, true)
       const occupied = canvas.getObjects().filter(o => o !== table && o.type !== 'line')
         .map(o => o.getBoundingRect(true, true))
@@ -1317,48 +1326,24 @@
   }
 
 
-    function zoomCanvas(factor) {
-      if (!canvas) return;
-      
-      const zoom = canvas.getZoom();
-      const newZoom = zoom * factor;
-      
-      if (newZoom >= 0.1 && newZoom <= 5) {
-        // Zoom to center and update coordinates
-        canvas.zoomToPoint(new fabric.Point(canvas.width / 2, canvas.height / 2), newZoom);
-        canvas.forEachObject(obj => obj.setCoords());
-        canvas.requestRenderAll();
-        console.log('Zoom applied:', newZoom);
-      }
+    function clampZoom(zoom) {
+      return Math.max(0.1, Math.min(5, zoom))
     }
 
-    // Initialize zoom and pan functionality
+    function zoomCanvas(factor) {
+      const view = visibleCanvas()
+      const center = new fabric.Point((view.left + view.right) / 2, (view.top + view.bottom) / 2)
+      canvas.zoomToPoint(center, clampZoom(canvas.getZoom() * factor))
+    }
+
     function enableZoomPan() {
-      if (!canvas) return;
-      
-      // Mouse wheel zoom (admin mode only)
-      canvas.on('mouse:wheel', function(opt) {
-        if (current_mode !== 'admin') {
-          return; // Disable zoom in non-admin mode
-        }
-        
-        const delta = opt.e.deltaY;
-        let zoom = canvas.getZoom();
-        zoom *= 0.999 ** delta;
-        if (zoom > 5) zoom = 5;
-        if (zoom < 0.1) zoom = 0.1;
-        
-        // Use zoomToPoint for better user experience
-        canvas.zoomToPoint({ x: opt.e.offsetX, y: opt.e.offsetY }, zoom);
-        
-        // Recalculate coordinates after zooming
-        canvas.forEachObject(obj => obj.setCoords());
-        canvas.requestRenderAll();
-        
-        opt.e.preventDefault();
-        opt.e.stopPropagation();
-      });
-      
+      canvas.on('mouse:wheel', ({ e }) => {
+        if (current_mode !== 'admin') return
+        canvas.zoomToPoint({ x: e.offsetX, y: e.offsetY }, clampZoom(canvas.getZoom() * 0.999 ** e.deltaY))
+        e.preventDefault()
+        e.stopPropagation()
+      })
+
       // Explicit pan must bypass Fabric hit testing before it starts a drag.
       const surface = canvas.upperCanvasEl
       const preparePan = e => {
@@ -1392,35 +1377,61 @@
         canvas.setViewportTransform(canvas.viewportTransform)
       })
 
-      // Touch events for mobile (admin mode only)
-      canvas.on('touch:gesture', function(opt) {
-        if (current_mode !== 'admin') {
-          return; // Disable touch zoom in non-admin mode
+      // The bundled Fabric build has no gesture plugin. Intercept two fingers
+      // before Fabric interprets the first finger as a drag or resize.
+      let pinch = null
+      let drag = null
+      canvas.on('before:transform', ({ e, transform }) => {
+        if (e.touches) drag = { transform, start: fabric.util.saveObjectTransform(transform.target) }
+      })
+
+      function fingers(touches) {
+        const [a, b] = touches
+        const rect = surface.getBoundingClientRect()
+        return {
+          x: (a.clientX + b.clientX) / 2 - rect.left,
+          y: (a.clientY + b.clientY) / 2 - rect.top,
+          distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
         }
-        
-        if (opt.e.touches && opt.e.touches.length === 2) {
-          // Handle pinch zoom
-          const touch1 = opt.e.touches[0];
-          const touch2 = opt.e.touches[1];
-          const distance = Math.sqrt(
-            Math.pow(touch2.clientX - touch1.clientX, 2) +
-            Math.pow(touch2.clientY - touch1.clientY, 2)
-          );
-          
-          if (this.lastDistance) {
-            const delta = distance - this.lastDistance;
-            let zoom = canvas.getZoom();
-            zoom *= 1 + (delta * 0.001);
-            if (zoom > 5) zoom = 5;
-            if (zoom < 0.1) zoom = 0.1;
-            canvas.setZoom(zoom);
+      }
+
+      function handlePinch(e) {
+        if (current_mode !== 'admin' || (!pinch && e.touches.length < 2)) return
+        e.stopPropagation()
+        if (e.cancelable) e.preventDefault()
+        // After one finger lifts, keep blocking edits until both are up.
+        if (e.touches.length !== 2) return
+        const point = fingers(e.touches)
+        if (!pinch || e.type === 'touchstart') {
+          if (drag) {
+            // The first finger may have moved before the second touched down.
+            drag.transform.target.set(drag.start).setCoords()
+            drag.transform.actionPerformed = false
+            canvas.requestRenderAll()
           }
-          this.lastDistance = distance;
-          opt.e.preventDefault();
+          previous = null
+          canvas.selection = !panMode
+          pinch = { ...point, view: canvas.viewportTransform.slice() }
+          return
         }
-      });
-      
-      console.log('Zoom and pan enabled');
+        const [startZoom, , , , x, y] = pinch.view
+        const zoom = clampZoom(startZoom * point.distance / Math.max(1, pinch.distance))
+        // Keep the same board point under the moving midpoint.
+        canvas.setViewportTransform([zoom, 0, 0, zoom,
+          point.x - (pinch.x - x) * zoom / startZoom,
+          point.y - (pinch.y - y) * zoom / startZoom])
+      }
+
+      surface.addEventListener('touchstart', handlePinch, { capture: true, passive: false })
+      surface.addEventListener('touchmove', handlePinch, { capture: true, passive: false })
+      surface.addEventListener('touchend', e => {
+        if (!e.touches.length) pinch = drag = null
+      })
+      surface.addEventListener('touchcancel', e => {
+        if (current_mode !== 'admin') return
+        // Fabric 4 listens for touchend (not touchcancel) to release its drag.
+        surface.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: e.changedTouches }))
+      })
     }
 
     // Update mode display
