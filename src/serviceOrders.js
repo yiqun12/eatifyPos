@@ -1,5 +1,5 @@
 // Table is mutable. A service order survives a move, partial payments and the 05:00 boundary.
-import { arrayUnion, doc, getDoc, getDocFromCache, runTransaction, updateDoc, writeBatch } from 'firebase/firestore';
+import { arrayUnion, doc, getDoc, getDocFromCache, increment, onSnapshot, runTransaction, updateDoc, writeBatch } from 'firebase/firestore';
 import moment from 'moment-timezone';
 import { revenueDayKey } from './revenueDates';
 
@@ -52,73 +52,122 @@ export function orderLabel(order, day) {
   return prefix + '#' + String(n).padStart(3, '0');
 }
 
-// One offline register per store. Keep the preceding business day too:
-// a network timeout for a 04:59 opening can finish after the 05:00 rollover.
-function offlineSequence(store, day, observed) {
-  const key = 'posOfflineNumbers:' + store.path;
+// One register while disconnected. Keep the previous day for a 04:59
+// opening whose acknowledgement crosses the store's 05:00 rollover.
+function sequence(store, day, observed) {
+  const key = 'posOrderNumbers:' + store.path;
   const days = JSON.parse(localStorage.getItem(key) || '{}');
   const last = days[day] ?? 0;
-  if (!Number.isSafeInteger(last) || last < 0) throw new Error('Invalid offline counter');
-  if (observed !== undefined && observed <= last) return;
+  if (!Number.isSafeInteger(last) || last < 0) throw new Error('Invalid order counter');
   const next = observed ?? last + 1;
+  if (!Number.isSafeInteger(next) || next <= last) return;
   days[day] = next;
   for (const old of Object.keys(days).sort().slice(0, -2)) delete days[old];
   if (!(day in days)) return;
   localStorage.setItem(key, JSON.stringify(days));
-  return 'L' + String(next).padStart(3, '0');
+  return next;
 }
 
-const localNumber = (store, order) => {
-  try {
-    const number = offlineSequence(store, order.day);
-    if (number) return number;
-  } catch { /* Storage unavailable. Never restart an uncertain sequence at L001. */ }
-  // Retain the original fallback when a short number cannot be persisted.
+function observe(store, day, number) {
+  if (!Number.isSafeInteger(number) || number < 1) return;
+  try { sequence(store, day, number); }
+  catch { /* A read-only report must still work without local storage. */ }
+}
+
+const counterRef = (store, day) => doc(store, 'OrderCounters', day);
+
+// Prime the register even if the cashier is viewing an older reporting period.
+export function watchCounter(store, day) {
+  return onSnapshot(counterRef(store, day), snap => {
+    observe(store, day, snap.data()?.last);
+  }, warn);
+}
+
+function assignOffline(store, order, batch, candidate) {
+  const { day } = order;
+  let number = candidate;
+  try { number ??= sequence(store, day); }
+  catch { /* Use a distinct emergency label if we cannot persist the counter. */ }
+  if (number) {
+    if (candidate) observe(store, day, candidate);
+    // A submitted transaction may have committed just before losing its reply.
+    // In that case replay its exact value, never a second increment.
+    batch.set(counterRef(store, day), { last: candidate ?? increment(1) }, { merge: true });
+    return { number };
+  }
   const id = order.id.startsWith('initial-')
     ? Array.from(crypto.getRandomValues(new Uint8Array(4)), x => x.toString(16).padStart(2, '0')).join('')
     : order.id.slice(0, 8);
-  return 'L' + id.toUpperCase();
-};
+  return { localNumber: 'L' + id.toUpperCase() };
+}
+
 const orderRef = (store, order) => doc(store, 'Orders', order.id);
 const warn = error => console.error('Service order sync failed', error.code || error.message);
 
-// Transactions serialize distinct registers. Queue starts locally to preserve tap order.
-// Offline tickets have a separate namespace. A late transaction cannot renumber one.
+// An opening can still be waiting for the network when the next table
+// opens offline. Finish earlier reservations first, in tap order.
+const waiting = new Map();
+function drain(key) {
+  for (const reserve of waiting.get(key) || []) reserve();
+}
+
 export function issueNumber(store, order, opening) {
   if (issuing.has(order.id)) return issuing.get(order.id);
   const ref = orderRef(store, order);
-  const counter = doc(store, 'OrderCounters', order.day);
+  const counter = counterRef(store, order.day);
   const key = counter.path;
-  const allocate = () => runTransaction(store.firestore, async tx => {
-    const existing = await tx.get(ref);
-    if (!existing.exists()) throw new Error('Missing order');
-    const assigned = numberOf(existing.data());
-    if (assigned) return assigned;
-    const last = (await tx.get(counter)).data()?.last || 0;
-    const number = last + 1;
-    tx.set(counter, { last: number }, { merge: true });
-    tx.set(ref, { number }, { merge: true });
-    return number;
+  let candidate;
+  let finished = false;
+  const allocate = () => {
+    if (finished) return;
+    return runTransaction(store.firestore, async tx => {
+      const existing = await tx.get(ref);
+      if (!existing.exists()) throw new Error('Missing order');
+      const assigned = numberOf(existing.data());
+      if (assigned) return assigned;
+      const last = (await tx.get(counter)).data()?.last || 0;
+      if (finished) return;
+      candidate = last + 1;
+      tx.set(counter, { last: candidate }, { merge: true });
+      tx.set(ref, { number: candidate }, { merge: true });
+      return candidate;
+    });
+  };
+  let timer, reserve;
+  const offline = new Promise(resolve => {
+    reserve = () => {
+      if (finished || !opening) return;
+      finished = true;
+      const batch = writeBatch(store.firestore);
+      const fields = assignOffline(store, order, batch, candidate);
+      // Never create a phantom order if the original opening was rejected.
+      batch.update(ref, fields);
+      batch.commit().catch(warn);
+      resolve(numberOf(fields));
+    };
+    if (opening) {
+      if (!waiting.has(key)) waiting.set(key, new Set());
+      waiting.get(key).add(reserve);
+    }
+    timer = setTimeout(() => opening ? drain(key) : resolve(null), 4500);
   });
-  let timer;
-  let refused = false;
-  const ready = opening?.catch(error => {
-    refused = true;
-    throw error;
-  });
-  const pending = Promise.all([queues.get(key), ready]).then(allocate);
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('Number allocation timed out')), 4500);
-  });
-  const job = Promise.race([pending, timeout]).catch(() => {
-    if (!opening || refused) return null;
-    const number = localNumber(store, order);
-    // Do not create a phantom order after a rejected opening write, or
-    // override a number assigned remotely while this register was disconnected.
-    updateDoc(ref, { localNumber: number }).catch(warn);
+  const pending = Promise.all([queues.get(key), opening]).then(allocate, () => null);
+  const job = Promise.race([pending, offline]).catch(error => {
+    if (!opening || error.code === 'permission-denied') {
+      warn(error);
+      return null;
+    }
+    drain(key);
+    return offline;
+  }).then(number => {
+    observe(store, order.day, number);
     return number;
   }).finally(() => {
+    finished = true;
     clearTimeout(timer);
+    const set = waiting.get(key);
+    set?.delete(reserve);
+    if (!set?.size) waiting.delete(key);
     issuing.delete(order.id);
     if (queues.get(key) === job) queues.delete(key);
   });
@@ -137,6 +186,7 @@ export function persistCart(ref, data, previous, write, action = {}) {
   let order = action.transfer || old;
   let summary;
   let allocate = false;
+  let batch = action.batch;
   if (action.transfer) {
     summary = { ...order, tableNum, state: 'Open' };
   } else if (!empty && !old && (!previous || previous === '[]') && !action.legacy) {
@@ -144,8 +194,11 @@ export function persistCart(ref, data, previous, write, action = {}) {
     order = newOrder(seed || doc(ref.parent).id, data.date, zones.get(store.id) || 'America/Los_Angeles');
     // Distinguish simultaneous first edits, even if both clocks show the same time.
     order.origin = data.posCartRevision.writer.slice(0, 10);
-    if (navigator.onLine === false) order.localNumber = localNumber(store, order);
-    else allocate = true;
+    if (navigator.onLine === false) {
+      drain(counterRef(store, order.day).path);
+      batch ??= writeBatch(ref.firestore);
+      Object.assign(order, assignOffline(store, order, batch));
+    } else allocate = true;
     summary = { ...order, tableNum, state: 'Open' };
   } else if (empty && old) {
     const sent = localStorage.getItem(key + '-isSent');
@@ -164,7 +217,7 @@ export function persistCart(ref, data, previous, write, action = {}) {
   if (!order && empty) payload.nextOrderId = doc(ref.parent).id;
   let result;
   if (summary || action.batch) {
-    const batch = action.batch || writeBatch(ref.firestore);
+    batch ??= writeBatch(ref.firestore);
     batch.set(ref, payload);
     if (summary) batch.set(orderRef(store, order || old), summary, { merge: true });
     result = action.committed || batch.commit();
@@ -183,12 +236,8 @@ export function linkIntent(store, order, intent) {
 // retry from a confirmed server snapshot. The transaction rechecks the number.
 export function recoverNumber(snapshot, order = snapshot.data()) {
   if (!order?.day) return;
-  // Restore the high-water mark from cached or synced summaries without
-  // treating legacy L + eight-character identifiers as sequence numbers.
-  if (/^L[0-9]{3,7}$/.test(order.localNumber)) {
-    try { offlineSequence(snapshot.ref.parent.parent, order.day, Number(order.localNumber.slice(1))); }
-    catch { /* A read-only report must still work without local storage. */ }
-  }
+  // Historical L-prefixed receipts retain their original labels.
+  if (order.number) observe(snapshot.ref.parent.parent, order.day, order.number);
   if (!recovery.size && numberOf(order)) return;
   const ref = snapshot.ref;
   if (numberOf(order)) {

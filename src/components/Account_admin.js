@@ -1,6 +1,6 @@
 import { resumeCash } from "../cashSettlement";
 import { orderReport } from '../orderReport';
-import { printableOrder, recoverNumber, setOrderZone } from '../serviceOrders';
+import { printableOrder, recoverNumber, setOrderZone, watchCounter } from '../serviceOrders';
 import ServiceOrderRow from './ServiceOrderRow';
 import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
 import { calibrateTableClock } from '../tableClock';
@@ -563,6 +563,11 @@ const Account = () => {
         if (storeID) setOrderZone(storeID, zone);
     }, [storeID, zone]);
     const [today, setToday] = useState(() => businessToday(zone));
+    useEffect(() => {
+        if (!storeID || !user?.uid) return;
+        const store = doc(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', storeID);
+        return watchCounter(store, format(today, 'yyyy-MM-dd'));
+    }, [storeID, user?.uid, today]);
     // A null selection follows today. Explicit ranges remain fixed across rollovers.
     const [pinnedStart, setStartDate] = useState(null);
     const startDate = pinnedStart || today;
