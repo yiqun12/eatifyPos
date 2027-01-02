@@ -101,10 +101,29 @@ test.each([true, false])('a full browser exit retains the original payment ID, o
   expect(localStorage.getItem(name)).toBeNull();
 });
 
-test.each(['expired','different owner','card','local replacement','other store'])('never replay a checkout with %s', async mode => {
+test.each([
+  [5, 'Closed'], [1440, 'Closed'], [1440, 'Unpaid'], [10080, 'Unpaid']
+])('recover a matching %i-minute-old %s checkout exactly once', async (minutes, close) => {
+  sessionStorage.removeItem(marker);
+  const original = { ...payment, powerBy: close === 'Unpaid' ? 'Unpaid' : payment.powerBy };
+  localStorage.setItem(marker, JSON.stringify({
+    product, payment: original, close, savedAt: Date.now() - minutes * 60000
+  }));
+  getDocFromCache.mockResolvedValueOnce({ data: () => ({ product, posOrder: order }) })
+    .mockResolvedValueOnce({ exists: () => false }).mockResolvedValue({ exists: () => true });
+  await resumeCash(store);
+  await resumeCash(store);
+  expect(batch.commit).toHaveBeenCalledTimes(1);
+  expect(batch.set.mock.calls[0][0].id).toBe('payment-id');
+  expect(batch.set.mock.calls[0][1]).toEqual(original);
+  expect(batch.set.mock.calls[3][1]).toMatchObject({ state: close, closedAt: original.dateTime });
+  expect(localStorage.getItem(marker)).toBeNull();
+});
+
+test.each(['invalid timestamp','different owner','card','local replacement','other store'])('never replay a checkout with %s', async mode => {
   const backup = JSON.parse(sessionStorage.getItem(marker));
   sessionStorage.removeItem(marker);
-  if (mode === 'expired') backup.savedAt -= 310000;
+  if (mode === 'invalid timestamp') backup.savedAt = null;
   if (mode === 'different owner') backup.payment.uid = 'other';
   if (mode === 'other store') backup.payment.store = 'other';
   if (mode === 'card') backup.payment.powerBy = 'POS Machine';
@@ -119,6 +138,9 @@ test.each(['expired','different owner','card','local replacement','other store']
 
 test.each(['original', 'changed', 'saved', 'card pending', 'closed'])('online recovery rechecks %s in a transaction', async mode => {
   navigator.onLine = true;
+  const interrupted = JSON.parse(sessionStorage.getItem(marker));
+  interrupted.savedAt -= 86400000;
+  sessionStorage.setItem(marker, JSON.stringify(interrupted));
   const table = { product, posOrder: order };
   getDocFromCache.mockResolvedValueOnce({ data: () => table }).mockResolvedValue({ exists: () => false });
   getDoc.mockResolvedValue({ metadata: { fromCache: false } });
