@@ -1,11 +1,11 @@
-import { getDocFromCache, runTransaction, writeBatch } from 'firebase/firestore';
+import { getDocFromCache, getDocFromServer, runTransaction, writeBatch } from 'firebase/firestore';
 import { pendingCartWrite } from './cartRevision';
 import { moveOrder } from './moveOrder';
 
 jest.mock('firebase/firestore', () => ({
   serverTimestamp: () => 'pending',
   doc: (...args) => args.join('/'), collection: (...args) => args.join('/'),
-  getDocFromCache: jest.fn(), runTransaction: jest.fn(), writeBatch: jest.fn()
+  getDocFromCache: jest.fn(), getDocFromServer: jest.fn(), runTransaction: jest.fn(), writeBatch: jest.fn()
 }));
 jest.mock('./cartRevision', () => ({
   pendingCartWrite: jest.fn(),
@@ -21,13 +21,13 @@ const snapshot = path => {
   return {
     exists: () => fields[key] != null,
     metadata: { fromCache: !navigator.onLine },
-    data: () => ({ product: fields[key] })
+    data: () => fields[key] == null ? undefined : { product: fields[key] }
   };
 };
 const set = jest.fn();
 const clean = items => items;
-const move = (target = 'B', empty = true) =>
-  moveOrder('db', 'test', 'shop', 'A', target, empty, first, clean);
+const move = (target = 'B') =>
+  moveOrder('db', 'test', 'shop', 'A', target, clean);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -44,14 +44,37 @@ test('rejects a self move before accessing the database', async () => {
   expect(localStorage.getItem('shop-A')).toBe(first);
 });
 
-test('an online move waits for a recent cart edit before reading the desks', async () => {
-  let release;
-  pendingCartWrite.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
-  const result = move();
+test('a pending local addition moves immediately without waiting for upload', async () => {
+  pendingCartWrite.mockReturnValueOnce(new Promise(() => {}));
+  fields['shop-A'] = JSON.stringify([{ ...tea, quantity: 2, itemTotalPrice: 6 }]);
+  getDocFromCache.mockImplementation(snapshot);
+  const commit = jest.fn(() => new Promise(() => {}));
+  writeBatch.mockReturnValue({ set, commit });
+  await move();
   expect(runTransaction).not.toHaveBeenCalled();
-  release();
-  await result;
-  expect(runTransaction).toHaveBeenCalledTimes(1);
+  expect(getDocFromServer).not.toHaveBeenCalled();
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(set.mock.calls[0][1].data).toEqual([tea]);
+  expect(localStorage.getItem('shop-B')).toBe(fields['shop-A']);
+});
+
+test('an occupied destination and a new item on the source are included even with stale local rows', async () => {
+  const extra = { ...tea, id: 'coffee', count: 'two' };
+  fields['shop-A'] = JSON.stringify([tea, extra]);
+  fields['shop-B'] = JSON.stringify([{ ...tea, count: 'three' }]);
+  const result = await move();
+  expect(result.targetWasEmpty).toBe(false);
+  expect(set.mock.calls[0][1].data).toEqual([extra]);
+  expect(JSON.parse(localStorage.getItem('shop-B'))).toEqual(expect.arrayContaining([
+    extra, expect.objectContaining({ id: 'tea', quantity: 2 })
+  ]));
+  expect(localStorage.getItem('shop-A')).toBe('[]');
+});
+
+test('a repeat click on a now empty source has no order or ticket to write', async () => {
+  fields['shop-A'] = '[]';
+  expect(await move()).toBeNull();
+  expect(set).not.toHaveBeenCalled();
 });
 
 test('new desk without kitchen history moves both baselines before listeners catch up', async () => {
@@ -67,19 +90,17 @@ test('new desk without kitchen history moves both baselines before listeners cat
 test('the printed portion follows the retained row when merging the same dish', async () => {
   fields['shop-B'] = JSON.stringify([{ ...tea, count: 'two' }]);
   localStorage.setItem('shop-B', fields['shop-B']);
-  await move('B', false);
+  await move();
   expect(JSON.parse(localStorage.getItem('shop-B'))[0]).toMatchObject({ quantity: 2, count: 'two' });
   expect(JSON.parse(localStorage.getItem('shop-B-isSent'))[0]).toMatchObject({ quantity: 1, count: 'two' });
 });
 
-test.each([['shop-B', first], ['shop-A', '[]'], ['shop-B-isSent', 'null']])(
-  'invalid or changed %s aborts the entire move', async (key, data) => {
-    fields[key] = data;
-    await expect(move()).rejects.toThrow();
-    expect(set).not.toHaveBeenCalled();
-    expect(localStorage.getItem('shop-A')).toBe(first);
-  }
-);
+test('malformed kitchen history still prevents overwriting a desk', async () => {
+  fields['shop-B-isSent'] = 'null';
+  await expect(move()).rejects.toThrow();
+  expect(set).not.toHaveBeenCalled();
+  expect(localStorage.getItem('shop-A')).toBe(first);
+});
 
 test('a rejected commit cannot clear local orders or kitchen records', async () => {
   runTransaction.mockImplementationOnce(async (db, action) => {
@@ -91,12 +112,9 @@ test('a rejected commit cannot clear local orders or kitchen records', async () 
   expect(localStorage.getItem('shop-A-isSent')).toBe(first);
 });
 
-test('offline requires complete cached records and queues one batch including new jobs', async () => {
+test('offline moves can use an empty destination without a kitchen record', async () => {
   jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   getDocFromCache.mockImplementation(snapshot);
-  await expect(move()).rejects.toThrow('Incomplete');
-  expect(writeBatch).not.toHaveBeenCalled();
-  fields['shop-B-isSent'] = '[]';
   fields['shop-A-isSent'] = '[]';
   const commit = jest.fn().mockResolvedValue(undefined);
   writeBatch.mockReturnValue({ set, commit });
@@ -104,4 +122,22 @@ test('offline requires complete cached records and queues one batch including ne
   expect(commit).toHaveBeenCalledTimes(1);
   expect(set).toHaveBeenCalledTimes(5);
   expect(set.mock.calls[0][1]).toMatchObject({ selectedTable: 'A', data: [tea] });
+  expect(localStorage.getItem('shop-B-isSent')).toBe(first);
+});
+
+test.each([true, false])('offline picker preserves a destination with missing cache, history backup %s', async backup => {
+  jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const coffee = { ...tea, id: 'coffee', count: 'other' };
+  const pickerCart = JSON.stringify([coffee]);
+  if (backup) localStorage.setItem('shop-B-isSent', pickerCart);
+  getDocFromCache.mockImplementation(async path => {
+    if (path.endsWith('shop-B')) throw new Error('unavailable');
+    return snapshot(path);
+  });
+  writeBatch.mockReturnValue({ set, commit: () => Promise.resolve() });
+  const result = await moveOrder('db', 'test', 'shop', 'A', 'B', clean, pickerCart);
+  expect(result.targetWasEmpty).toBe(false);
+  expect(getDocFromServer).not.toHaveBeenCalled();
+  expect(JSON.parse(localStorage.getItem('shop-B'))).toEqual([tea, coffee]);
+  expect(JSON.parse(localStorage.getItem('shop-B-isSent'))).toEqual(backup ? [tea, coffee] : [tea]);
 });

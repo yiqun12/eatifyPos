@@ -3,7 +3,7 @@ import { useKitchenAction } from '../useKitchenAction';
 import { usePressGuard } from '../usePressGuard';
 import { moveOrder } from '../moveOrder';
 import { useLanguage } from '../Language';
-import { moveTableTimers, tableRunning } from '../tableTimer';
+import { cartWithTimerRules, moveTableTimers, tableRunning } from '../tableTimer';
 import { lineTotal } from '../cartLine';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react'
@@ -629,7 +629,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const deskUid = user?.uid;
   const cartPress = usePressGuard();
   const deskPress = usePressGuard();
-  const [movingDesk, setMovingDesk] = useState(false);
   const [arrEmpty, setArrEmpty] = useState([]);
   const [arrOccupied, setArrOccupied] = useState([]);
 
@@ -645,16 +644,12 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const docs = [];
       snapshot.forEach((doc) => {
         if (doc.id.startsWith(store + "-") && doc.id !== cartKey) {
-          docs.push({ id: doc.id, product: doc.data().product });
+          docs.push({ table: doc.id.slice(store.length + 1), product: cartWithTimerRules(doc.data()) });
         }
 
       });
-      setArrEmpty(docs
-        .filter(element => element.product === "[]")
-        .map(element => element.id.slice((store + "-").length)))
-      setArrOccupied(docs
-        .filter(element => element.product !== "[]")
-        .map(element => element.id.slice((store + "-").length)))
+      setArrEmpty(docs.filter(element => element.product === "[]"));
+      setArrOccupied(docs.filter(element => element.product !== "[]"));
     }, (error) => {
       // Handle any errors
       console.error("Error getting documents:", error);
@@ -1416,25 +1411,23 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const resetDndTest = () => {
     setDndTestKey(prevKey => prevKey + 1); // increment key to force re-render
   };
-  const mergeProduct = async (target, empty) => {
-    if (movingDesk || target === selectedTable) return;
-    setMovingDesk(true);
+  const mergeProduct = async (target, targetCart) => {
+    if (target === selectedTable) return;
+    let result;
     try {
-      const moving = await moveOrder(db, user.uid, store, selectedTable, target, empty,
-        JSON.stringify(products), cleanProductData);
-      moveTableTimers(store, selectedTable, target, moving);
+      result = await moveOrder(db, user.uid, store, selectedTable, target, cleanProductData, targetCart);
+      if (result) moveTableTimers(store, selectedTable, target, result.moving);
       saveId(Math.random());
       setChangeTableModal(false);
     } catch (error) {
       console.error("Change Desk", error);
       window.alert("Check both tables and the connection before trying again.");
       return;
-    } finally {
-      setMovingDesk(false);
     }
+    if (!result) return;
     try {
       const startKey = cartKey + "-isSent_startTime";
-      if (empty) {
+      if (result.targetWasEmpty) {
         localStorage.setItem(store + "-" + target + "-isSent_startTime",
           localStorage.getItem(startKey) || String(Date.now()));
       }
@@ -1444,14 +1437,13 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     }
   };
 
-  const deskButton = (option, empty) => (
+  const deskButton = ({ table: option, product }, empty) => (
     <button
       key={JSON.stringify([cartKey, option, empty])}
       {...deskPress}
       type="button"
-      disabled={movingDesk}
       className="btn btn-primary mb-2 mr-2 notranslate"
-      onClick={() => mergeProduct(option, empty)}
+      onClick={() => mergeProduct(option, product)}
       style={empty ? { backgroundColor: '#966f33' } : undefined}
     >
       {option}
@@ -2007,7 +1999,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 <div className="modal-content">
                   <div className="modal-header">
                     <h5 className="modal-title">{t("Select Dining Desk to Merge for")} {selectedTable}</h5>
-                    <button style={uniqueModalStyles.closeBtnStyle} disabled={movingDesk} onClick={() => { setChangeTableModal(false); }}>
+                    <button style={uniqueModalStyles.closeBtnStyle} onClick={() => { setChangeTableModal(false); }}>
                       &times;
                     </button>
                   </div>
