@@ -1,3 +1,4 @@
+import { forwardPrintJob } from './forwardPrintJob';
 import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
 import { calibrateTableClock } from '../tableClock';
 import { cartWithTimerRules } from '../tableTimer';
@@ -1829,42 +1830,18 @@ const Account = () => {
             });
         });
     }
-    const [iframeAllowed, setIframeAllowed] = useState(false);
     const iframeRef1 = useRef(null);
-    const broadcastChannel = new BroadcastChannel('iframe_presence_channel');
-
-    // Function to send a message to the iframe
-    const sendMessageToIframes = (type, data) => {
-        const message = { type, json: data };
-
-        // Send message if the iframe is allowed and the reference points to the iframe element
-        if (iframeAllowed && iframeRef1.current) {
-            iframeRef1.current.contentWindow.postMessage(message, 'http://localhost:3001');
-        }
+    const sendMessageToIframes = (type, data, documentId) => {
+        const send = () => {
+            const driver = iframeRef1.current?.contentWindow;
+            if (!driver) return false;
+            driver.postMessage({ type, json: data }, 'http://localhost:3001');
+            return true;
+        };
+        // QR requests come directly from a button, not a shared snapshot.
+        if (!documentId) return send();
+        return forwardPrintJob([storeID, type, documentId].join('/'), send);
     };
-
-    useEffect(() => {
-        const handleMessage = (event) => {
-            if (event.data === 'iframe_exists') {
-                // Another instance has an iframe, do not allow this instance to create one
-                setIframeAllowed(false);
-            }
-        };
-
-        broadcastChannel.addEventListener('message', handleMessage);
-        broadcastChannel.postMessage('does_iframe_exist');
-
-        const timeoutId = setTimeout(() => {
-            setIframeAllowed(true);
-            broadcastChannel.postMessage('iframe_exists');
-        }, 1); // Adjust timeout as necessary
-
-        return () => {
-            clearTimeout(timeoutId);
-            broadcastChannel.removeEventListener('message', handleMessage);
-            broadcastChannel.close();
-        };
-    }, []);
 
     useEffect(() => {
         // Ensure the user is defined
@@ -1882,7 +1859,7 @@ const Account = () => {
         const unsubscribe = onSnapshot(q, (snapshot) => {
             snapshot.docChanges().forEach((change) => {
                 if (change.type === "added") {
-                    sendMessageToIframes('listOrder', change.doc.data())
+                    sendMessageToIframes('listOrder', change.doc.data(), change.doc.id)
                 }
             });
         }, (error) => {
@@ -1909,7 +1886,7 @@ const Account = () => {
         const unsubscribe = onSnapshot(q, (snapshot) => {
             snapshot.docChanges().forEach((change) => {
                 if (change.type === "added") {
-                    sendMessageToIframes('OpenCashDraw', change.doc.data())
+                    sendMessageToIframes('OpenCashDraw', change.doc.data(), change.doc.id)
                 }
             });
         }, (error) => {
@@ -1936,7 +1913,7 @@ const Account = () => {
         const unsubscribe = onSnapshot(q, (snapshot) => {
             snapshot.docChanges().forEach((change) => {
                 if (change.type === "added") {
-                    sendMessageToIframes('SendToKitchen', change.doc.data())
+                    sendMessageToIframes('SendToKitchen', change.doc.data(), change.doc.id)
                 }
             });
         }, (error) => {
@@ -1989,7 +1966,7 @@ const Account = () => {
         const unsubscribe = onSnapshot(q, (snapshot) => {
             snapshot.docChanges().forEach((change) => {
                 if (change.type === "added") {
-                    sendMessageToIframes('DeletedSendToKitchen', change.doc.data())
+                    sendMessageToIframes('DeletedSendToKitchen', change.doc.data(), change.doc.id)
                 }
             });
         }, (error) => {
@@ -2035,7 +2012,7 @@ const Account = () => {
                         jsonObject.storePhone = selectedStore.Phone;
                         jsonObject.storeNameCHI = selectedStore.storeNameCHI;
                         jsonObject.storeCityAddress = selectedStore.Address;
-                        sendMessageToIframes('CustomerReceipt', jsonObject)
+                        sendMessageToIframes('CustomerReceipt', jsonObject, change.doc.id)
                     }
                 }
             });
@@ -2098,7 +2075,7 @@ const Account = () => {
                         jsonObject.storePhone = selectedStore.Phone;
                         jsonObject.storeNameCHI = selectedStore.storeNameCHI;
                         jsonObject.storeCityAddress = selectedStore.Address;
-                        sendMessageToIframes('MerchantReceipt', jsonObject)
+                        sendMessageToIframes('MerchantReceipt', jsonObject, change.doc.id)
                     }
                 }
             });
@@ -2146,7 +2123,7 @@ const Account = () => {
                         jsonObject.storePhone = selectedStore.Phone;
                         jsonObject.storeNameCHI = selectedStore.storeNameCHI;
                         jsonObject.storeCityAddress = selectedStore.Address;
-                        sendMessageToIframes('bankReceipt', jsonObject)
+                        sendMessageToIframes('bankReceipt', jsonObject, change.doc.id)
                     }
                 }
             });
@@ -2310,65 +2287,8 @@ const Account = () => {
                 success={modalInfo} // Pass modal-specific info/success message
             />
 
-            {iframeAllowed ?
-                <iframe
-                    ref={iframeRef1} // Correct reference used here
-                    src="http://localhost:3001"
-                    title="Localhost Iframe 1"
-                    width="0"
-                    height="0"        >
-
-                </iframe>
-                :
-
-                <div >
-                    {
-                        storeID !== '' && (
-                            <div style={{
-                                backgroundColor: '#FFEB3B',
-                                padding: '10px',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-                            }}>
-                                {
-                                    (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")) ? (
-                                        <div style={{ maxWidth: '60%', fontSize: '16px', lineHeight: '1.5' }}>
-                                            <i className="bi bi-exclamation-triangle-fill" style={{ marginRight: '5px' }}></i>
-                                            由于已经打开新的管理页面，这个页面打印机驱动接口已被自动终止。
-                                        </div>
-                                    ) : (
-                                        <div style={{ maxWidth: '60%', fontSize: '16px', lineHeight: '1.5' }}>
-                                            <i className="bi bi-exclamation-triangle-fill" style={{ marginRight: '5px' }}></i>
-                                            Due to the recent opening of new administrative pages, the printer driver interface on this page has been automatically terminated.
-                                        </div>
-                                    )
-                                }
-                                <button onClick={() => window.location.reload()} style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    backgroundColor: '#9E9E9E',
-                                    color: 'white',
-                                    fontWeight: 'bold',
-                                    padding: '10px 20px',
-                                    borderRadius: '4px',
-                                    border: 'none',
-                                    fontSize: '14px',
-                                    cursor: 'pointer',
-                                    boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
-                                }}>
-                                    <i className="bi bi-arrow-clockwise" style={{ marginRight: '5px' }}></i>
-                                    {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? '重新加载打印机驱动接口。' : 'Click here to Refresh Driver'}
-                                </button>
-                            </div>
-                        )
-                    }
-
-                </div>
-
-            }
+            <iframe ref={iframeRef1} src="http://localhost:3001"
+                title="Localhost Iframe 1" width="0" height="0" />
             <div>
                 <style>
                     {`
