@@ -1,3 +1,4 @@
+import { queueTicket } from '../kitchenTicket';
 import { useLanguage } from '../Language';
 import { moveTableTimers, tableRunning } from '../tableTimer';
 import { groupAndSumItems, lineTotal } from '../cartLine';
@@ -484,6 +485,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     const item = cart[index];
     if (delta === "delete" || (delta === -1 && item.quantity <= 1)) {
       cart.splice(index, 1);
+      if (item.isTableItem && tableRunning(store, item)) {
+        queueTicket(db, user.uid, store, selectedTable, cart, cleanProductData, item);
+      }
     } else {
       const quantity = Number(item.quantity) + delta;
       if (!(item.quantity > 0) || !Number.isFinite(quantity)) return;
@@ -644,23 +648,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       localStorage.setItem(startTimeKey, Date.now().toString());
       console.log(`Saved start time for ${selectedTable}: ${startTimeKey}`);
     }
-    try {
-
-      if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
-        if (localStorage.getItem(store + "-" + selectedTable + "-isSent") === null || localStorage.getItem(store + "-" + selectedTable + "-isSent") === "[]") {
-          console.log("//no item in the array no item isSent.")
-          return //no item in the array no item isSent.
-        } else {//delete all items
-        }
-      }
-      compareArrays(JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), JSON.parse(readCart(store + "-" + selectedTable)))
-      SetTableIsSent(store + "-" + selectedTable + "-isSent", readCart(store + "-" + selectedTable) !== null ? readCart(store + "-" + selectedTable) : "[]")
-
-    } catch (e) {
-      console.error("Error adding document: ", e);
-    }
-  }
-
+    if (currentCart) queueTicket(db, user.uid, store, selectedTable, JSON.parse(currentCart), cleanProductData);
+  };
 
   const [arrEmpty, setArrEmpty] = useState([]);
   const [arrOccupied, setArrOccupied] = useState([]);
@@ -676,7 +665,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     const unsubscribe = onSnapshot(query(collectionRef), (snapshot) => {
       const docs = [];
       snapshot.forEach((doc) => {
-        docs.push({ id: doc.id, ...doc.data() });
+        if (doc.id !== cartKey) docs.push({ id: doc.id, product: doc.data().product });
 
       });
       setArrEmpty(docs
@@ -697,99 +686,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
     // Cleanup subscription on unmount
     return () => unsubscribe();
-  }, []); // Dependencies for useEffect
-
-  async function compareArrays(array1, array2) {//array1 isSent array2 is full array
-    const array1ById = Object.fromEntries(array1.map(item => [item.count, item]));
-    const array2ById = Object.fromEntries(array2.map(item => [item.count, item]));
-    const add_array = []
-    const delete_array = []
-    for (const [count, item1] of Object.entries(array1ById)) {
-      const item2 = array2ById[count];
-      if (item2) {
-        // If item exists in both arrays
-        if (item1.quantity > item2.quantity) {
-          console.log('Deleted trigger:', {
-            ...item1,
-            quantity: item1.quantity - item2.quantity,
-            itemTotalPrice: (lineTotal(item1) / item1.quantity) * (item1.quantity - item2.quantity)
-          });
-          delete_array.push({
-            ...item1,
-            quantity: item1.quantity - item2.quantity,
-            itemTotalPrice: (lineTotal(item1) / item1.quantity) * (item1.quantity - item2.quantity)
-          })
-
-        } else if (item1.quantity < item2.quantity) {
-          console.log('Added trigger:', {
-            ...item2,
-            quantity: item2.quantity - item1.quantity,
-            itemTotalPrice: (lineTotal(item2) / item2.quantity) * (item2.quantity - item1.quantity)
-          });
-          add_array.push({
-            ...item2,
-            quantity: item2.quantity - item1.quantity,
-            itemTotalPrice: (lineTotal(item2) / item2.quantity) * (item2.quantity - item1.quantity)
-          })
-        }
-      } else {
-        // If item exists in array 1 but not in array 2
-        console.log('Deleted trigger:', item1);
-        delete_array.push(item1)
-      }
-    }
-
-    for (const [count, item2] of Object.entries(array2ById)) {
-      const item1 = array1ById[count];
-      if (!item1) {
-        // If item exists in array 2 but not in array 1
-        console.log('Added trigger:', item2);
-        add_array.push(item2)
-      }
-    }
-    const promises = [];//make them call at the same time
-
-    if (add_array.length !== 0) {
-      const dateTime = new Date().toISOString();
-      const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      
-      // 清理商品数据
-      const cleanedAddArray = cleanProductData(add_array);
-      
-      const addPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
-        date: date,
-        data: cleanedAddArray, // 使用清理后的数据
-        selectedTable: selectedTable
-      }).then(docRef => {
-        console.log("Document written with ID: ", docRef.id);
-      });
-      promises.push(addPromise);
-    }
-
-    if (delete_array.length !== 0) {
-      const dateTime = new Date().toISOString();
-      const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      
-      // 清理商品数据
-      const cleanedDeleteArray = cleanProductData(delete_array);
-      
-      const deletePromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
-        date: date,
-        data: cleanedDeleteArray, // 使用清理后的数据
-        selectedTable: selectedTable
-      }).then(docRef => {
-        console.log("DeleteSendToKitchen Document written with ID: ", docRef.id);
-      });
-      promises.push(deletePromise);
-    }
-
-    // Execute both promises in parallel
-    Promise.all(promises).then(() => {
-      console.log("All operations completed");
-    }).catch(error => {
-      console.error("Error in executing parallel operations", error);
-    });
-  }
+  }, [user?.uid, store, cartKey]);
 
   const OpenCashDraw = async () => {
     try {
@@ -1558,14 +1455,18 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const mergeProduct = async (table_name) => {
     const moving = JSON.parse(readCart(`${store}-${selectedTable}`) || "[]");
     const destination = JSON.parse(readCart(`${store}-${table_name}`) || "[]");
+    if (!moving.length || table_name === selectedTable) return;
+    const sentKey = store + '-' + table_name + '-isSent';
+    const sent = JSON.parse(localStorage.getItem(sentKey) || '[]');
+    SendToKitchen();
     SetTableInfo(`${store}-${table_name}`, JSON.stringify(groupAndSumItems([...moving, ...destination])));
     SetTableInfo(`${store}-${selectedTable}`, JSON.stringify([]));
     moveTableTimers(store, selectedTable, table_name, moving);
-    SetTableIsSent(`${store}-${table_name}-isSent`, JSON.stringify(groupAndSumItems(
-      [...JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), ...JSON.parse(localStorage.getItem(store + "-" + table_name + "-isSent"))])
-    ))
-    SetTableIsSent(`${store}-${selectedTable}-isSent`, JSON.stringify([]))
-
+    const mergedSent = JSON.stringify(groupAndSumItems([...moving, ...sent]));
+    SetTableIsSent(sentKey, mergedSent);
+    SetTableIsSent(cartKey + '-isSent', '[]');
+    localStorage.setItem(sentKey, mergedSent);
+    localStorage.setItem(cartKey + '-isSent', '[]');
   };
 
 
@@ -1810,7 +1711,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           <div className='flex flex-col space-y-2 flex-shrink-0' style={isMobile ? { width: "120px" } : { width: "150px" }}>
             {/* Display Start Time */}
             <a
-              onClick={() => { SendToKitchen(); setChangeTableModal(true); }}
+              onClick={() => { setChangeTableModal(true); }}
               className="mt-3 bg-white btn btn-sm btn-link mx-1 border-black"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >

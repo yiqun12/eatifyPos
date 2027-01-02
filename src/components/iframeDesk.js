@@ -1,10 +1,11 @@
+import { queueTicket } from '../kitchenTicket';
 import { useLanguage } from '../Language';
 import { createSeatLayoutSync, saveSeatLayout, SeatLayoutError } from '../seatLayout';
 import { prepareTableCart, readCart } from "../cartRevision";
 import React from 'react';
 import './style.css';
 import { useCallback, useState, useEffect } from 'react';
-import { collection, doc, getDoc, addDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, getDocFromCache } from "firebase/firestore";
 import { db } from '../firebase/index';
 import { useMyHook } from '../pages/myHook';
 import Button from '@mui/material/Button';
@@ -261,6 +262,14 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             } finally {
                 if (current()) setLoadingTable(null);
             }
+            // The table listener can arrive before its kitchen history.
+            const sentKey = key + '-isSent';
+            if (localStorage.getItem(sentKey) === null) {
+                const cached = await getDocFromCache(doc(db, 'stripe_customers', uid, 'TitleLogoNameContent', store, 'TableIsSent', sentKey)).catch(() => null);
+                if (cached?.exists() && current() && localStorage.getItem(sentKey) === null) {
+                    localStorage.setItem(sentKey, cached.data().product);
+                }
+            }
             if (!current()) return;
             setSelectedTable(tableNumber);
             setModalOpen(true);
@@ -516,22 +525,6 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         });
     };
 
-    const SetTableIsSent = async (table_name, product) => {
-        try {
-            if (localStorage.getItem(table_name) === product) {
-                return
-            }
-            const dateTime = new Date().toISOString();
-            const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-            const docData = { product: product, date: date };
-            const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "TableIsSent", table_name);
-            await setDoc(docRef, docData);
-
-        } catch (error) {
-            console.error("Error adding document: ", error);
-        }
-    };
-
     const SendToKitchen = async () => {
         console.log(selectedTable)
         console.log(store)
@@ -542,110 +535,8 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             localStorage.setItem(startTimeKey, Date.now().toString());
             console.log(`Saved start time for ${selectedTable}: ${startTimeKey}`);
         }
-        try {
-            if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
-                if (localStorage.getItem(store + "-" + selectedTable + "-isSent") === null || localStorage.getItem(store + "-" + selectedTable + "-isSent") === "[]") {
-                    console.log("//no item in the array no item isSent.")
-                    return //no item in the array no item isSent.
-                } else {//delete all items
-                }
-            }
-            const isSentData = JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent") || '[]');
-            const currentData = JSON.parse(readCart(store + "-" + selectedTable) || '[]');
-            compareArrays(cleanProductData(isSentData), cleanProductData(currentData))
-
-            const cartForSetTable = readCart(store + "-" + selectedTable) !== null ? readCart(store + "-" + selectedTable) : "[]";
-            SetTableIsSent(store + "-" + selectedTable + "-isSent", JSON.stringify(cleanProductData(JSON.parse(cartForSetTable))))
-
-        } catch (e) {
-            console.error("Error adding document: ", e);
-        }
-    }
-    async function compareArrays(array1, array2) {//array1 isSent array2 is full array
-        const array1ById = Object.fromEntries(array1.map(item => [item.count, item]));
-        const array2ById = Object.fromEntries(array2.map(item => [item.count, item]));
-        const add_array = []
-        const delete_array = []
-        for (const [count, item1] of Object.entries(array1ById)) {
-            const item2 = array2ById[count];
-            if (item2) {
-                // If item exists in both arrays
-                if (item1.quantity > item2.quantity) {
-                    console.log('Deleted trigger:', {
-                        ...item1,
-                        quantity: item1.quantity - item2.quantity,
-                        itemTotalPrice: (item1.itemTotalPrice / item1.quantity) * (item1.quantity - item2.quantity)
-                    });
-                    delete_array.push({
-                        ...item1,
-                        quantity: item1.quantity - item2.quantity,
-                        itemTotalPrice: (item1.itemTotalPrice / item1.quantity) * (item1.quantity - item2.quantity)
-                    })
-
-                } else if (item1.quantity < item2.quantity) {
-                    console.log('Added trigger:', {
-                        ...item2,
-                        quantity: item2.quantity - item1.quantity,
-                        itemTotalPrice: (item2.itemTotalPrice / item2.quantity) * (item2.quantity - item1.quantity)
-                    });
-                    add_array.push({
-                        ...item2,
-                        quantity: item2.quantity - item1.quantity,
-                        itemTotalPrice: (item2.itemTotalPrice / item2.quantity) * (item2.quantity - item1.quantity)
-                    })
-                }
-            } else {
-                // If item exists in array 1 but not in array 2
-                console.log('Deleted trigger:', item1);
-                delete_array.push(item1)
-            }
-        }
-
-        for (const [count, item2] of Object.entries(array2ById)) {
-            const item1 = array1ById[count];
-            if (!item1) {
-                // If item exists in array 2 but not in array 1
-                console.log('Added trigger:', item2);
-                add_array.push(item2)
-            }
-        }
-        const promises = [];//make them call at the same time
-
-        if (add_array.length !== 0) {
-            const dateTime = new Date().toISOString();
-            const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-            const addPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
-                date: date,
-                data: add_array,
-                selectedTable: selectedTable
-            }).then(docRef => {
-                console.log("Document written with ID: ", docRef.id);
-            });
-            promises.push(addPromise);
-        }
-
-        if (delete_array.length !== 0) {
-            const dateTime = new Date().toISOString();
-            const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-            const deletePromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
-                date: date,
-                data: delete_array,
-                selectedTable: selectedTable
-            }).then(docRef => {
-                console.log("DeleteSendToKitchen Document written with ID: ", docRef.id);
-            });
-            promises.push(deletePromise);
-        }
-
-        // Execute both promises in parallel
-        Promise.all(promises).then(() => {
-            console.log("All operations completed");
-        }).catch(error => {
-            console.error("Error in executing parallel operations", error);
-        });
-    }
-
-
+        if (currentCart) queueTicket(db, user.uid, store, selectedTable, JSON.parse(currentCart), cleanProductData);
+    };
 
     return (
 
