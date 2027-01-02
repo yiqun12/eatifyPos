@@ -1175,7 +1175,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   // 计算真正的原始总价（排除加价商品）
   const calculateOriginalTotalPrice = () => {
     const originalProducts = products.filter(product =>
-      !(product.name === fanyi("Surcharge!") && product.id === "SURCHARGE_ITEM")
+      product.id !== "SURCHARGE_ITEM"
     );
     const originalSubtotal = originalProducts.reduce((acc, item) =>
       acc + (item ? lineTotal(item) : 0), 0
@@ -1238,7 +1238,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const addSurchargeProduct = (surchargeAmount) => {
     // 检查是否已存在加价商品
     const existingSurchargeIndex = products.findIndex(product =>
-      product.name === fanyi("Surcharge!") && product.id === "SURCHARGE_ITEM"
+      product.id === "SURCHARGE_ITEM"
     );
 
     let updatedProducts;
@@ -1271,7 +1271,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   const removeSurchargeProduct = () => {
     const updatedProducts = products.filter(product =>
-      !(product.name === fanyi("Surcharge!") && product.id === "SURCHARGE_ITEM")
+      product.id !== "SURCHARGE_ITEM"
     );
 
     if (updatedProducts.length !== products.length) {
