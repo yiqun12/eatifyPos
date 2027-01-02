@@ -1,4 +1,4 @@
-import { saveSeatLayout, SeatLayoutError } from '../seatLayout';
+import { createSeatLayoutSync, saveSeatLayout, SeatLayoutError } from '../seatLayout';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
 import './style.css';
@@ -25,13 +25,13 @@ import { forwardRef, useImperativeHandle } from 'react';
 // Create a CSS class to hide overflow
 const bodyOverflowHiddenClass = 'body-overflow-hidden';
 
-const Iframe = forwardRef(({ src, width, height, storeName, title, seatActive }, ref) => {
+const Iframe = forwardRef(({ src, width, height, layoutSync, seatActive }, ref) => {
     const iframeRef = useRef();
     const sendMessage = useCallback(() => {
-        if (seatActive && iframeRef.current) {
-            iframeRef.current.contentWindow.postMessage(storeName + '_restaurant_seat_arrangement', window.location.origin);
+        if (seatActive && layoutSync && iframeRef.current) {
+            iframeRef.current.contentWindow.postMessage(layoutSync.message(), window.location.origin);
         }
-    }, [storeName, seatActive]);
+    }, [layoutSync, seatActive]);
 
     useImperativeHandle(ref, () => ({
         sendMessage,
@@ -39,7 +39,7 @@ const Iframe = forwardRef(({ src, width, height, storeName, title, seatActive },
     }), [sendMessage]);
     useEffect(() => {
         sendMessage();
-    }, [title, sendMessage]);
+    }, [sendMessage]);
 
     // A real same-origin navigation lets the service worker serve the seat assets.
     return <iframe ref={iframeRef} src={src} onLoad={sendMessage}
@@ -51,7 +51,9 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
     const [divWidth, setDivWidth] = useState(0);
     const divRef = useRef();
 
-    const [title, setTitle] = useState(0);
+    const { user } = useUserContext();
+    const uid = user?.uid;
+    const layoutSync = React.useMemo(() => uid && store ? createSeatLayoutSync(store) : null, [store, uid]);
 
     const [iframeHeight, setIframeHeight] = useState(0); // Start with a default value
 
@@ -95,44 +97,6 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         };
     }, []); // Empty dependency array means this effect will only run on mount and unmount
 
-
-    const syncData = async () => {
-        console.log("sync data")
-
-        let sessionData;
-
-        try {
-            // Get a reference to the specific document with ID equal to store
-            const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
-
-            // Fetch the document
-            const docSnapshot = await getDoc(docRef);
-
-            if (docSnapshot.exists()) {
-                // The document exists
-                sessionData = docSnapshot.data().key;
-                const { key, ...rest } = docSnapshot.data();
-                localStorage.setItem("TitleLogoNameContent", JSON.stringify(rest));
-                console.log("rest")
-                console.log(rest.restaurant_seat_arrangement)
-                localStorage.setItem(store + '_restaurant_seat_arrangement', rest.restaurant_seat_arrangement ?? 'null')
-                setTitle(Math.random())
-                saveId(Math.random());
-            }
-
-        } catch (error) {
-            console.error("Error fetching the document:", error);
-        }
-
-    }
-
-
-
-    useEffect(() => {
-        syncData();
-    }, []);
-
-    const { user, user_loading } = useUserContext();
 
     const buttonStyles = {
         // Converting global and element styles to React's inline style
@@ -182,6 +146,9 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
 
     /**listen to localtsorage */
     const { id, saveId } = useMyHook(null);
+    // The provider recreates saveId on every notification.
+    const notify = useRef(saveId);
+    notify.current = saveId;
 
     // 添加监听localStorage变化，自动刷新iframe
     useEffect(() => {
@@ -225,11 +192,6 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
     const iframeRef = useRef(null);
     const [changeEvent, setChangeEvent] = useState("seat");
 
-
-    const handleClick = () => {
-        iframeRef.current.sendMessage();
-        //setChangeEvent(changeEvent+1)
-    };
 
     const SetTableInfo = async (table_name, product) => {
         try {
@@ -324,15 +286,11 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             setSelectedSeatMode("admin");
         } else if (event.data === "customer mode active") {
             setSelectedSeatMode("customer");
-            //synOldLayOut(store)
         } else if (event.data === "table_deselected") {
             setSelectedTable("null");
             saveId(Math.random());
             console.log(event.data)
             console.log("Table deselected");
-        }
-        else if (event.data === 'reload') {
-            synOldLayOut(store)
         }
     }, []);
 
@@ -441,32 +399,45 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         sessionStorage.setItem(sessionStorage.getItem("tableMode"), JSON.stringify(cartItems));
     }
 
-    const synOldLayOut = async (store) => {
-        const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
-        const old_layout = await getDoc(docRef)
-        //console.log("hello")
-        localStorage.setItem(store + "_restaurant_seat_arrangement", old_layout.data().restaurant_seat_arrangement ?? 'null')
-        setTitle(Math.random())
-        handleClick()
-        saveId(Math.random());
-    }
-
     useEffect(() => {
-        const save = async event => {
-            const request = event.data;
-            if (request?.type !== 'saveSeatLayout' || event.origin !== window.location.origin ||
-                !iframeRef.current?.owns(event.source) || request.store !== store + '_restaurant_seat_arrangement') return;
-            let error;
+        const refresh = async (initial = false) => {
+            if (!layoutSync) return;
             try {
-                await saveSeatLayout(db, user.uid, store, request.base, request.layout);
+                const shop = doc(db, 'stripe_customers', uid, 'TitleLogoNameContent', store);
+                const data = await layoutSync.refresh(() => getDoc(shop));
+                if (!data) return;
+                iframeRef.current?.sendMessage();
+                notify.current(Math.random());
+                if (initial) {
+                    const { key, ...rest } = data;
+                    localStorage.setItem('TitleLogoNameContent', JSON.stringify(rest));
+                }
+            } catch (error) {
+                console.warn('Could not refresh the local shop cache', error);
+            }
+        };
+        const onMessage = async event => {
+            if (event.origin !== window.location.origin || !iframeRef.current?.owns(event.source)) return;
+            const request = event.data;
+            if (request === 'reload') return refresh();
+            if (request?.type !== 'saveSeatLayout' || request.store !== store + '_restaurant_seat_arrangement') return;
+            let error, cached;
+            try {
+                if (!layoutSync) throw new SeatLayoutError('Wait for the shop to load and try again.');
+                cached = await layoutSync.save(request.layout, () =>
+                    saveSeatLayout(db, uid, store, request.base, request.layout));
             } catch (e) {
                 error = e instanceof SeatLayoutError ? e.message : 'Layout not saved. Check your connection and try again.';
             }
-            event.source.postMessage({ type: 'seatLayoutResult', store: request.store, id: request.id, error }, event.origin);
+            event.source.postMessage({ type: 'seatLayoutResult', store: request.store, id: request.id, error, cached }, event.origin);
         };
-        window.addEventListener('message', save);
-        return () => window.removeEventListener('message', save);
-    }, [store, user?.uid]);
+        window.addEventListener('message', onMessage);
+        refresh(true);
+        return () => {
+            layoutSync?.invalidate();
+            window.removeEventListener('message', onMessage);
+        };
+    }, [layoutSync, store, uid]);
 
     // for split payment modal
 
@@ -717,8 +688,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
 
                                 <Iframe
                                     className="notranslate" key={changeEvent}
-                                    ref={iframeRef} src={`${process.env.PUBLIC_URL}/seat.html`} width={(divWidth) + "px"} height={`${iframeHeight}px`} storeName={store}
-                                    title={title} seatActive={seatActive} />
+                                    ref={iframeRef} src={`${process.env.PUBLIC_URL}/seat.html`} width={(divWidth) + "px"} height={`${iframeHeight}px`} layoutSync={layoutSync} seatActive={seatActive} />
 
                                 {isModalOpen && (
                                     <div id="addTableModal" className="modal fade show" role="dialog" style={{
