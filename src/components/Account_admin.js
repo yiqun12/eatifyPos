@@ -281,6 +281,7 @@ const Account = () => {
         { input: "Daily Revenue", output: "每日收入" },
         { input: "Monthly reports require an internet connection.", output: "离线时无法查看月报，请联网后再试。" },
         { input: "Offline sales data may be incomplete. Reconnect to verify the totals.", output: "离线数据可能不完整，请联网核实营业额。" },
+        { input: "Loading daily sales…", output: "正在加载当日营业数据…" },
         { input: "Waiting for monthly sales to sync…", output: "正在等待月报数据同步…" },
         { input: "Show Chart", output: "显示折线图" },
         { input: "Hide Chart", output: "隐藏折线图" },
@@ -613,10 +614,13 @@ const Account = () => {
     const [isItemAnalyticsModalOpen, setItemAnalyticsModalOpen] = useState(false);
 
     const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
-    const [monthPending, setMonthPending] = useState(false);
     const canViewMonth = isOnline && browserOnline;
     const isMonth = isMonthRange(startDate, endDate);
     const monthBlocked = isMonth && !canViewMonth;
+    // Cancellations may arrive before the payment queries for a newly selected date.
+    const revenueRange = JSON.stringify([user?.uid, activeStoreTab, from, until, zone, isMonth]);
+    const [loadedRange, setLoadedRange] = useState(null);
+    const revenuePending = loadedRange !== revenueRange;
 
     useEffect(() => {
         const update = () => setBrowserOnline(navigator.onLine);
@@ -729,7 +733,7 @@ const Account = () => {
         setOpened([]);
         setRevenueError(false);
         setCarry([]);
-        setMonthPending(isMonth);
+        setLoadedRange(null);
         if (!activeStoreTab || !user?.uid || monthBlocked) return;
         let active = true;
 
@@ -782,8 +786,8 @@ const Account = () => {
         const unsubscribePayments = watchOpeningRevenue(payments, summaries, from, until, (newData, tickets, fromCache) => {
             if (!active) return;
             if (isMonth) {
-                setMonthPending(fromCache);
                 if (fromCache) {
+                    setLoadedRange(null);
                     setOpened([]);
                     setOrders([]);
                     setRevenueData([]);
@@ -862,6 +866,7 @@ const Account = () => {
             }));
 
             setRevenueData(dailyRevenueArray);
+            setLoadedRange(revenueRange);
         }, error => {
             if (!active) return;
             console.warn('Revenue unavailable', error.code);
@@ -869,7 +874,7 @@ const Account = () => {
             setOrders([]);
             setOpened([]);
             setRevenueData([]);
-            setMonthPending(false);
+            setLoadedRange(revenueRange);
         });
 
         console.log("fetchPost2");
@@ -880,7 +885,7 @@ const Account = () => {
             unsubscribeDelete();
             unsubscribePayments();
         };
-    }, [activeStoreTab, user?.uid, from, until, zone, isMonth, monthBlocked, pinnedStart, endDate, selectedTime, currentTime]);
+    }, [activeStoreTab, user?.uid, from, until, zone, isMonth, monthBlocked, pinnedStart, endDate, selectedTime, currentTime, revenueRange]);
 
 
     useEffect(() => {
@@ -2102,7 +2107,7 @@ const Account = () => {
 
     // Live snapshots must not collapse pages that the cashier has already loaded.
     useEffect(() => setOrderLimit(100), [activeStoreTab, user?.uid, from, until, order_status, order_table]);
-    const items = displayedOrders.slice(0, orderLimit);
+    const items = revenuePending ? [] : displayedOrders.slice(0, orderLimit);
     const handleLoadMore = () => setOrderLimit(n => n + 100);
 
     useEffect(() => {
@@ -2331,8 +2336,9 @@ const Account = () => {
             {fanyi('Offline sales data may be incomplete. Reconnect to verify the totals.')}
         </div>
     );
-    const renderItemAnalytics = () => isMonth && monthPending
-        ? <div role="status" className="p-6">{fanyi('Waiting for monthly sales to sync…')}</div>
+    const loadingSales = <div role="status" className="p-3">{fanyi(isMonth ? 'Waiting for monthly sales to sync…' : 'Loading daily sales…')}</div>;
+    const renderItemAnalytics = () => revenuePending
+        ? loadingSales
         : <>
             {offlineDayNotice}
             <ItemSalesAnalytics orders={paidOrders} dateRange={{ startDate, endDate }} />
@@ -4198,7 +4204,7 @@ const Account = () => {
                                     purpose={purpose}
                                   />
                                 </div> */}
-                                                                {(isMobile || isChartPasswordVerified) && (
+                                                                {!revenuePending && (isMobile || isChartPasswordVerified) && (
                                                                     <PieChart className='notranslate' width={isMobile ? width2 / 2 : 300} height={250}>
                                                                         <Pie
                                                                             cx={80} // Move the pie to the left by adjusting the cx value
@@ -4453,7 +4459,8 @@ const Account = () => {
                                                         </div>
 
                                                         {offlineDayNotice}
-                                                        {showChart ?
+                                                        {revenuePending && loadingSales}
+                                                        {showChart && !revenuePending ?
                                                             <div className="mt-3 mb-3">
                                                                 <div className="d-flex justify-content-between align-items-center mb-2">
                                                                     <div style={{ fontWeight: 'bold' }}>{fanyi('Daily Revenue')}</div>
@@ -4465,9 +4472,7 @@ const Account = () => {
                                                                         <svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 16 16"><path fill="currentColor" d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z" /></svg>
                                                                     </button>
                                                                 </div>
-                                                                {isMonth && monthPending ? (
-                                                                        <div role="status">{fanyi('Waiting for monthly sales to sync…')}</div>
-                                                                    ) : sortedData.length > 0 ? (
+                                                                {sortedData.length > 0 ? (
                                                                     <LineChart className="chart" width={chartWidth} height={250} data={sortedData}>
                                                                         <CartesianGrid strokeDasharray="3 3" />
                                                                         <XAxis dataKey="date" />
