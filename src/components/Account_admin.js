@@ -269,6 +269,7 @@ const Account = () => {
         { input: "Sales Analytics", output: "销量分析" },
         { input: "Daily Revenue", output: "每日收入" },
         { input: "Monthly reports require an internet connection.", output: "离线时无法查看月报，请联网后再试。" },
+        { input: "Offline sales data may be incomplete. Reconnect to verify the totals.", output: "离线数据可能不完整，请联网核实营业额。" },
         { input: "Waiting for monthly sales to sync…", output: "正在等待月报数据同步…" },
         { input: "Show Chart", output: "显示折线图" },
         { input: "Hide Chart", output: "隐藏折线图" },
@@ -2269,9 +2270,17 @@ const Account = () => {
         checkPasswordStatus();
     }, [storeID, showSection, user?.uid]); // Rerun if store, section, or user changes
 
+    const offlineDayNotice = (!isOnline || !browserOnline) && !endDate && startDate < today && (
+        <div role="status" className="alert alert-warning my-2">
+            {fanyi('Offline sales data may be incomplete. Reconnect to verify the totals.')}
+        </div>
+    );
     const renderItemAnalytics = () => isMonth && monthPending
         ? <div role="status" className="p-6">{fanyi('Waiting for monthly sales to sync…')}</div>
-        : <ItemSalesAnalytics orders={paidOrders} dateRange={{ startDate, endDate }} />;
+        : <>
+            {offlineDayNotice}
+            <ItemSalesAnalytics orders={paidOrders} dateRange={{ startDate, endDate }} />
+        </>;
 
     return (
         <div>
@@ -4387,6 +4396,7 @@ const Account = () => {
 
                                                         </div>
 
+                                                        {offlineDayNotice}
                                                         {showChart ?
                                                             <div className="mt-3 mb-3">
                                                                 <div className="d-flex justify-content-between align-items-center mb-2">
