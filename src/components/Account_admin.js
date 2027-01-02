@@ -1126,7 +1126,7 @@ const Account = () => {
             const isInitial = snapshot.metadata.hasPendingWrites === false && snapshot.metadata.fromCache === false;
             const docs = [];
             snapshot.forEach((doc) => {
-                docs.push({ orderId: doc.id, ...doc.data() });
+                docs.push({ ...doc.data(), orderId: doc.id });
             });
 
             console.log("PendingDineInOrder");
@@ -3227,9 +3227,8 @@ const Account = () => {
                                                     </div>
 
                                                     {showSection === 'stripeCard' ? <div>
-                                                        <Test_Notification_Page storeID={data.id}
+                                                        <Test_Notification_Page key={data.id} storeID={data.id}
                                                             reviewVar={numberReviewVariable}
-                                                            setReviewVar={setNumberReviewVariable}
                                                             sortedData={notificationData}
                                                             setSortedData={setNotificationData} />
                                                     </div> : <div></div>
