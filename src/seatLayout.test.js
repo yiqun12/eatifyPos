@@ -1,5 +1,5 @@
 import { runTransaction } from 'firebase/firestore';
-import { saveSeatLayout, SeatLayoutError } from './seatLayout';
+import { createSeatLayoutSync, saveSeatLayout, SeatLayoutError } from './seatLayout';
 
 jest.mock('firebase/firestore', () => ({
   doc: (...path) => path[path.length - 1],
@@ -51,3 +51,57 @@ test.each(['local', 'remote', 'invalid', 'changed layout', 'existing cart'])(
     expect(tx.update).not.toHaveBeenCalled();
   }
 );
+
+describe('seat layout refresh and save ordering', () => {
+  const key = 'shop_restaurant_seat_arrangement';
+  const next = layout('B', 'C');
+  const snapshot = (value, fromCache = false) => ({
+    exists: () => true, metadata: { fromCache }, data: () => ({ restaurant_seat_arrangement: value })
+  });
+
+  test('discard read finishing after save cannot undo the confirmed layout', async () => {
+    const sync = createSeatLayoutSync('shop');
+    let resolve;
+    const reading = sync.refresh(() => new Promise(done => { resolve = done; }));
+    await sync.save(next, async () => {});
+    resolve(snapshot(original));
+    expect(await reading).toBeUndefined();
+    await sync.refresh(() => snapshot(original, true));
+    expect(localStorage.getItem(key)).toBe(next);
+    await sync.refresh(() => snapshot(original));
+    expect(localStorage.getItem(key)).toBe(original);
+  });
+
+  test('a second save or refresh cannot race a pending commit, and failure allows retry', async () => {
+    const sync = createSeatLayoutSync('shop');
+    let reject;
+    const saving = sync.save(next, () => new Promise((_, fail) => { reject = fail; }));
+    await expect(sync.save(original, jest.fn())).rejects.toThrow(SeatLayoutError);
+    const read = jest.fn();
+    await sync.refresh(read);
+    expect(read).not.toHaveBeenCalled();
+    reject(new Error('offline'));
+    await expect(saving).rejects.toThrow('offline');
+    expect(localStorage.getItem(key)).toBeNull();
+    await sync.save(next, async () => {});
+    expect(localStorage.getItem(key)).toBe(next);
+  });
+
+  test('quota failure serves confirmed data until storage recovers', async () => {
+    const sync = createSeatLayoutSync('shop');
+    localStorage.setItem(key, original);
+    const set = jest.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new Error('quota');
+    });
+    try {
+      expect(await sync.save(next, async () => {})).toBe(false);
+      expect(localStorage.getItem(key)).toBe(original);
+      expect(sync.message()).toEqual({type:'seatLayoutFallback', store:key, layout:next});
+      await sync.refresh(() => snapshot(next));
+      expect(sync.message()).toBe(key);
+      expect(localStorage.getItem(key)).toBe(next);
+    } finally {
+      set.mockRestore();
+    }
+  });
+});

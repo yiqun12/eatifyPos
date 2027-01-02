@@ -157,3 +157,52 @@ test("a pending editor reads the other page's newer edit during handoff", async 
   await second.writeCart("A", "A", { product: "[]" }, () => Promise.resolve());
   expect(first.readCart("A")).toBe("[]");
 });
+
+describe('opening a table', () => {
+  const snapshot = product => ({ exists: () => true, data: () => ({ product }) });
+  const active = () => true;
+
+  test('cached orders and known empty tables open without network access', async () => {
+    const { prepareTableCart } = require('./cartRevision');
+    const load = jest.fn();
+    localStorage.setItem('A', '[{"quantity":1}]');
+    localStorage.setItem('B', '[]');
+    await prepareTableCart('A', load, active);
+    await prepareTableCart('B', load, active);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  test('cold open waits for the order and preserves a newer live snapshot', async () => {
+    const { prepareTableCart, readCart, applyCartSnapshot } = require('./cartRevision');
+    let reply;
+    const ready = prepareTableCart('A', () => new Promise(resolve => { reply = resolve; }), active);
+    expect(readCart('A')).toBeNull();
+    applyCartSnapshot('A', { product: '[{"quantity":2}]' });
+    reply(snapshot('[{"quantity":1}]'));
+    await ready;
+    expect(readCart('A')).toBe('[{"quantity":2}]');
+  });
+
+  test('missing or damaged local data is recovered without initializing the remote cart', async () => {
+    const { prepareTableCart, readCart } = require('./cartRevision');
+    localStorage.setItem('A', 'bad');
+    await prepareTableCart('A', () => snapshot('[{"quantity":1}]'), active);
+    expect(readCart('A')).toBe('[{"quantity":1}]');
+    await prepareTableCart('B', () => ({ exists: () => false, metadata: {fromCache:false} }), active);
+    expect(readCart('B')).toBe('[]');
+  });
+
+  test('a failed, invalid or unconfirmed read does not create an empty cart', async () => {
+    const { prepareTableCart, readCart } = require('./cartRevision');
+    for (const load of [
+      () => Promise.reject(new Error('offline')),
+      () => snapshot('null'),
+      () => ({ exists: () => false, metadata: {fromCache:true} })
+    ]) {
+      await expect(prepareTableCart('A', load, active)).rejects.toThrow();
+      expect(readCart('A')).toBeNull();
+    }
+    await prepareTableCart('A', () => snapshot('[]'), () => false);
+    expect(readCart('A')).toBeNull();
+  });
+});
