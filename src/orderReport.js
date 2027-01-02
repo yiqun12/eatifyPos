@@ -1,0 +1,54 @@
+import { parseDateUTC } from './comonFunctions';
+
+// The ledger is still dateTime-based. Only the presentation groups and sorts by opening.
+export function orderReport(orders, voids, sessions, status, table, zone) {
+  const matches = row => (!status || row.status === status) &&
+    (!table || String(row.tableNum ?? '') === table);
+  const paidOrders = orders.filter(matches);
+  const byId = new Map(sessions.map(o => [o.id, o]));
+  const intents = new Map();
+  const rootOf = ticket => {
+    let root = byId.get(ticket.id) || ticket;
+    const seen = new Set();
+    while (byId.has(root.mergedInto) && !seen.has(root.id)) {
+      seen.add(root.id);
+      root = byId.get(root.mergedInto);
+    }
+    return root;
+  };
+  const groups = new Map();
+  const rows = [];
+  const group = ticket => {
+    const id = ticket.id;
+    if (!groups.has(id)) {
+      const order = byId.get(id) || ticket;
+      groups.set(id, { id, ticket: order, tableNum: order.tableNum,
+        date: parseDateUTC(order.openedAt, zone), timestamp: order.openedAt,
+        payments: [], voids: [], merged: [] });
+    }
+    return groups.get(id);
+  };
+  for (const order of byId.values()) {
+    for (const id of order.intents || []) intents.set(id, order);
+    if (order.mergedInto && byId.has(order.mergedInto)) {
+      group(rootOf(order)).merged.push(order);
+    } else if (!status && matches(order)) group(order);
+  }
+  for (const row of [...paidOrders, ...voids.filter(matches)]) {
+    const ticket = row.posOrder || intents.get(row.intent_ID);
+    if (!ticket?.openedAt) {
+      rows.push(row);
+      continue;
+    }
+    const entry = group(rootOf(ticket));
+    if (entry.tableNum == null) entry.tableNum = row.tableNum;
+    if (row.status === 'Canceled') entry.voids.push(row);
+    else entry.payments.push(row);
+  }
+  for (const entry of groups.values()) {
+    if (!entry.payments.length && !entry.voids.length && (status || !matches(entry))) continue;
+    rows.push(entry);
+  }
+  rows.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  return { paidOrders, displayedOrders: rows };
+}

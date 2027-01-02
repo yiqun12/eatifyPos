@@ -1,3 +1,7 @@
+import { resumeCash } from "../cashSettlement";
+import { orderReport } from '../orderReport';
+import { printableOrder, recoverNumber, setOrderZone } from '../serviceOrders';
+import ServiceOrderRow from './ServiceOrderRow';
 import { applyCartSnapshot, forgetCart } from "../cartRevision";
 //import Navbar from './Navbar'
 import 'bootstrap/dist/css/bootstrap.css';
@@ -372,9 +376,12 @@ const Account = () => {
         if (!user || !user.uid) return;
         if (!storeID) return;
         const collectionRef = collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "Table");
-        // clearDemoLocalStorage();
-        // Listen for changes in the collection
-        const unsubscribe = onSnapshot(query(collectionRef), (snapshot) => {
+        let active = true;
+        let unsubscribe;
+        const subscribe = () => {
+            if (active) unsubscribe = onSnapshot(query(collectionRef), receive, error => console.error(error));
+        };
+        const receive = snapshot => {
             //
             snapshot.docChanges().forEach((change) => {
                 const doc = change.doc;
@@ -396,14 +403,10 @@ const Account = () => {
             });
 
             saveId(Math.random());
-        }, (error) => {
-            // Handle any errors
-            console.error("Error getting documents:", error);
-        });
-
-        // Cleanup subscription on unmount
-        return () => unsubscribe();
-    }, [storeID]); // Dependencies for useEffect
+        };
+        resumeCash(collectionRef.parent).then(subscribe, subscribe);
+        return () => { active = false; unsubscribe?.(); };
+    }, [storeID, user?.uid]); // Dependencies for useEffect
 
 
     useEffect(() => {
@@ -475,7 +478,7 @@ const Account = () => {
             }
         }
     }
-    const MerchantReceipt = async (store, stringify_JSON, discount, selectedTable, service_fee, finalPrice, tips) => {
+    const MerchantReceipt = async (store, stringify_JSON, discount, selectedTable, service_fee, finalPrice, tips, posOrder) => {
         console.log(store, stringify_JSON, discount, selectedTable, service_fee, finalPrice)
         try {
             const dateTime = new Date().toISOString();
@@ -483,6 +486,7 @@ const Account = () => {
             const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "MerchantReceipt"), {
                 date: date,
                 //data: localStorage.getItem(store + "-" + selectedTable) !== null ? JSON.parse(localStorage.getItem(store + "-" + selectedTable)) : [],
+                ...(posOrder && { posOrder }),
                 data: JSON.parse(stringify_JSON),
                 selectedTable: selectedTable,
                 discount: discount,
@@ -539,6 +543,12 @@ const Account = () => {
     const [revenueData, setRevenueData] = useState([]);
     const [cancelOrder, setCancelOrder] = useState([]);
     const zone = AmericanTimeZone || 'America/Los_Angeles';
+    const [opened, setOpened] = useState([]);
+    const [closed, setClosed] = useState([]);
+    const [carry, setCarry] = useState([]);
+    React.useLayoutEffect(() => {
+        if (storeID) setOrderZone(storeID, zone);
+    }, [storeID, zone]);
     const [today, setToday] = useState(() => businessToday(zone));
     // A null selection follows today. Explicit ranges remain fixed across rollovers.
     const [pinnedStart, setStartDate] = useState(null);
@@ -691,6 +701,9 @@ const Account = () => {
         setOrders([]);
         setCancelOrder([]);
         setRevenueData([]);
+        setOpened([]);
+        setClosed([]);
+        setCarry([]);
         setMonthPending(isMonth);
         if (!activeStoreTab || !user?.uid || monthBlocked) return;
         let active = true;
@@ -700,6 +713,29 @@ const Account = () => {
         const listen = (source, receive) => isMonth
             ? onSnapshot(source, { includeMetadataChanges: true }, receive)
             : onSnapshot(source, receive);
+
+        // A carry-over is visible on both dates, without counting its payment twice.
+        const summaries = collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'Orders');
+        const watch = (field, set) => onSnapshot(query(summaries,
+            where(field, '>=', from), where(field, '<', until)),
+            { includeMetadataChanges: true }, snap => {
+                if (!active) return;
+                // On reload the server may confirm identical cached data without
+                // a document change. Check that confirmation for interrupted numbering.
+                set(isMonth && snap.metadata.fromCache ? [] : snap.docs.map(d => {
+                    const ticket = d.data();
+                    recoverNumber(d, ticket);
+                    return ticket;
+                }));
+            }, error => console.warn('Order history unavailable', error.code));
+        const stopOpen = watch('openedAt', setOpened);
+        const stopClose = watch('closedAt', setClosed);
+        // Include an earlier party still dining in today's default view.
+        const stopCarry = !pinnedStart && !endDate && selectedTime === OPEN_TIME && currentTime === OPEN_TIME
+            ? onSnapshot(query(summaries, where('state', '==', 'Open')), snap => {
+                if (active) setCarry(snap.docs.map(d => d.data()).filter(order => order.openedAt < from));
+            }, error => console.warn('Open orders unavailable', error.code))
+            : null;
 
         const paymentsQueryDelete = query(
             collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'DeletedSendToKitchen'),
@@ -771,6 +807,7 @@ const Account = () => {
                     receiptData: item.receiptData,
                     date: formattedDate,
                     timestamp: item.dateTime,
+                    posOrder: item.posOrder,
                     email: item.user_email,
                     dineMode: item.metadata.isDine,
                     status: item.powerBy,
@@ -826,10 +863,13 @@ const Account = () => {
 
         return () => {
             active = false;
+            stopOpen();
+            stopClose();
+            stopCarry?.();
             unsubscribeDelete();
             unsubscribePayments();
         };
-    }, [activeStoreTab, user?.uid, from, until, zone, isMonth, monthBlocked]);
+    }, [activeStoreTab, user?.uid, from, until, zone, isMonth, monthBlocked, pinnedStart, endDate, selectedTime, currentTime]);
 
 
     useEffect(() => {
@@ -1821,7 +1861,11 @@ const Account = () => {
     const broadcastChannel = new BroadcastChannel('iframe_presence_channel');
 
     // Function to send a message to the iframe
-    const sendMessageToIframes = (type, data) => {
+    const sendMessageToIframes = async (type, data) => {
+        if (data?.posOrder && iframeAllowed && iframeRef1.current) {
+            const store = doc(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', storeID);
+            data = { ...data, posOrder: await printableOrder(store, data.posOrder) };
+        }
         const message = { type, json: data };
 
         // Send message if the iframe is allowed and the reference points to the iframe element
@@ -2035,15 +2079,13 @@ const Account = () => {
     }, [storeID]); // Dependencies for useEffect
     // Function to generate chunks of data
     const [orderLimit, setOrderLimit] = useState(100);
-    const { paidOrders, displayedOrders } = React.useMemo(() => {
-        const matches = order =>
-            (!order_status || order.status === order_status) &&
-            (!order_table || String(order.tableNum ?? "") === order_table);
-        const paidOrders = orders.filter(matches);
-        const displayedOrders = paidOrders.concat(cancelOrder.filter(matches))
-            .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-        return { paidOrders, displayedOrders };
-    }, [orders, order_status, order_table, cancelOrder]);
+    const { paidOrders, displayedOrders } = React.useMemo(() =>
+        orderReport(orders, cancelOrder, monthBlocked ? [] : [...carry, ...opened, ...closed], order_status, order_table, zone),
+        [orders, cancelOrder, carry, opened, closed, order_status, order_table, zone, monthBlocked]);
+
+    const orderTables = React.useMemo(() => Array.from(new Set(
+        [...orders, ...cancelOrder, ...carry, ...opened, ...closed].map(row => row.tableNum).filter(Boolean)
+    )), [orders, cancelOrder, carry, opened, closed]);
 
     // Live snapshots must not collapse pages that the cashier has already loaded.
     useEffect(() => setOrderLimit(100), [activeStoreTab, user?.uid, from, until, order_status, order_table]);
@@ -2144,7 +2186,7 @@ const Account = () => {
         // Cleanup subscription on unmount
         return () => unsubscribe();
     }, [storeID]); // Dependencies for useEffect
-    let displayIndex = paidOrders.length;
+    let displayIndex = displayedOrders.filter(row => !row.ticket && row.status !== "Canceled").length;
     const [selectedTableIframe, setSelectedTableIframe] = useState("null");
     const [isModalOpenIframe, setModalOpenIframe] = useState(false);
 
@@ -4420,7 +4462,7 @@ const Account = () => {
                                                         {isMobile ? <div >
                                                             <select value={order_table} onChange={(e) => setOrder_table(e.target.value)}>
                                                                 <option value="">Select Specific Dining Table Type</option>
-                                                                {Array.from(new Set(orders?.map(order => order?.tableNum))).map((option, index) => (
+                                                                {orderTables.map((option, index) => (
                                                                     <option className='notranslate' key={index} value={option}>{option}</option>
                                                                 ))}
                                                                 {/* The options will be dynamically created here */}
@@ -4464,7 +4506,7 @@ const Account = () => {
                                                                             {!isMobile ?
                                                                                 <select value={order_table} onChange={(e) => setOrder_table(e.target.value)}>
                                                                                     <option value="">Select Specific Dining Table Type</option>
-                                                                                    {Array.from(new Set(orders?.map(order => order?.tableNum))).map((option, index) => (
+                                                                                    {orderTables.map((option, index) => (
                                                                                         <option className='notranslate' key={index} value={option}>{option}</option>
                                                                                     ))}
                                                                                     {/* The options will be dynamically created here */}
@@ -4493,6 +4535,16 @@ const Account = () => {
                                                                 >
 
                                                                     {items?.map((order, index) => {
+                                                                        if (order.ticket) return <ServiceOrderRow key={order.id} row={order} zone={zone} store={activeStoreTab}
+                                                                            mobile={isMobile} expanded={expandedOrderIds.includes(order.id)}
+                                                                            toggle={() => toggleExpandedOrderId(order.id)}
+                                                                            print={p => MerchantReceipt(p.store || activeStoreTab, p.receiptData, p.metadata.discount,
+                                                                                p.tableNum, p.metadata.service_fee, p.total, p.metadata.tips, {
+                                                                                    id: order.id, day: order.ticket.day, openedAt: order.timestamp,
+                                                                                    number: order.ticket.localNumber || order.ticket.number || null
+                                                                                })}
+                                                                            tips={p => { setSplitPaymentModalOpen(true); setModalStore(p.store); setModalID(p.id);
+                                                                                setModalTips(p.metadata.tips); setModalSubtotal(p.metadata.subtotal); setModalTotal(p.metadata.total); }} />;
                                                                         const orderNumber = order.status === "Canceled" ? null : displayIndex--;
 
                                                                         return (

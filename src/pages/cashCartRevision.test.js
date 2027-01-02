@@ -8,10 +8,14 @@ jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
   collection: (...parts) => parts.pop(), query: jest.fn(), onSnapshot: () => () => {},
-  setDoc: async () => {}, doc: jest.fn(), addDoc: jest.fn()
+  setDoc: async () => {}, doc: (...args) => args.length === 1 ? args[0] : { id: args.pop() }, addDoc: jest.fn()
 }));
 jest.mock('../cartRevision', () => ({
   readCart: key => globalThis.localStorage.getItem(key),
+  commitCarts: async (store, date, changes, addWrites) => {
+    addWrites({ set: mockCashSet });
+    for (const { key, product } of changes) globalThis.localStorage.setItem(key, product);
+  },
   // Update the local order without delivering a snapshot to the component.
   writeCart: (key, ref, data) => globalThis.localStorage.setItem(key, data.product)
 }));
@@ -23,10 +27,12 @@ jest.mock('./dnd_test', () => () => null);
 const coffee = { name: 'Coffee', CHI: '咖啡', count: 'c', id: 'a', quantity: 1, itemTotalPrice: 5.5, attributeSelected: {} };
 const tea = { name: 'Tea', CHI: '茶', count: 't', id: 'b', quantity: 1, itemTotalPrice: 3, attributeSelected: {} };
 const storeRows = rows => localStorage.setItem('shop-A', JSON.stringify(rows));
-const payments = () => addDoc.mock.calls.filter(([name]) => name === 'success_payment').map(([, data]) => data);
+const mockCashSet = jest.fn();
+const payments = () => [...addDoc.mock.calls, ...mockCashSet.mock.calls].filter(([name]) => name === 'success_payment').map(([, data]) => data);
 
 beforeEach(() => {
   localStorage.clear();
+  mockCashSet.mockClear();
   addDoc.mockResolvedValue({ id: 'test' });
   storeRows([coffee, tea]);
   localStorage.setItem('shop-A-isSent', '[]');

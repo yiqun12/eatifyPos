@@ -1,3 +1,4 @@
+import { orderFields, currentOrder, orderLabel, recoverNumber } from "../serviceOrders";
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
 import './style.css';
@@ -41,6 +42,18 @@ const Iframe = forwardRef(({ src, width, height, storeName, title, seatActive },
     return <iframe ref={iframeRef} src={src} onLoad={sendMessage}
         title="Seat" width={width} height={height} />;
 });
+
+function OrderBadge({ store, table, uid }) {
+    const current = currentOrder(store + "-" + table);
+    const id = current?.id;
+    const [ticket, setTicket] = useState(null);
+    useEffect(() => {
+        if (!id || !uid) return;
+        return onSnapshot(doc(db, "stripe_customers", uid, "TitleLogoNameContent", store, "Orders", id),
+            { includeMetadataChanges: true }, snapshot => { recoverNumber(snapshot); setTicket(snapshot.data()); }, error => console.warn(error.code));
+    }, [store, uid, id]);
+    return id ? <small> {orderLabel(ticket?.id === id ? ticket : current) || "…"}</small> : null;
+}
 
 function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate, seatActive = true }) {
 
@@ -227,7 +240,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
         //setChangeEvent(changeEvent+1)
     };
 
-    const SetTableInfo = async (table_name, product) => {
+    const SetTableInfo = async (table_name, product, action) => {
         try {
             const dateTime = new Date().toISOString();
             const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
@@ -235,7 +248,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             const docData = { product: product, date: date };
 
             const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", table_name);
-            await writeCart(table_name, docRef, docData, setDoc);
+            await writeCart(table_name, docRef, docData, setDoc, action);
             //localStorage.setItem(store + "-" + selectedTable, JSON.stringify(groupAndSumItems(JSON.parse(product))))
             //localStorage.setItem(table_name, product)
 
@@ -472,7 +485,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                 console.log("added")
                 const docRefTable_ = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", store + "-" + item.name)
                 // Corrected the syntax for concatenating `store` and `item.id`
-                await setDoc(docRefTable_, { product: "[]" }, { merge: true });//initialize the table but no update on the main. 
+                await setDoc(docRefTable_, { product: "[]", nextOrderId: doc(docRefTable_.parent).id }, { merge: true });
                 console.log(`Added: ${item.name}`);
             } else if (item.change === 'deleted') {
                 // Corrected the syntax here as well
@@ -678,6 +691,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             const dateTime = new Date().toISOString();
             const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
             const addPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
+                ...orderFields(store + "-" + selectedTable),
                 date: date,
                 data: add_array,
                 selectedTable: selectedTable
@@ -691,6 +705,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
             const dateTime = new Date().toISOString();
             const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
             const deletePromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
+                ...orderFields(store + "-" + selectedTable),
                 date: date,
                 data: delete_array,
                 selectedTable: selectedTable
@@ -698,6 +713,9 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                 console.log("DeleteSendToKitchen Document written with ID: ", docRef.id);
             });
             promises.push(deletePromise);
+            if (array2.length === 0 && currentOrder(store + "-" + selectedTable)) {
+                SetTableInfo(store + "-" + selectedTable, "[]", { close: "Canceled" });
+            }
         }
 
         // Execute both promises in parallel
@@ -756,7 +774,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                                     <div>
                                                         <h3
                                                             className="notranslate text-red-600 m-0">
-                                                            {selectedTable}
+                                                            {selectedTable} <OrderBadge store={store} table={selectedTable} uid={user.uid} />
                                                         </h3>
                                                     </div>
                                                     <div>

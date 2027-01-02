@@ -1,3 +1,4 @@
+import { currentOrder, linkIntent } from "../serviceOrders";
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
@@ -5,7 +6,7 @@ import { useUserContext } from "../context/userContext";
 import { useState, useEffect } from 'react';
 import firebase from 'firebase/compat/app';
 import myImage from '../components/check-mark.png';  // Import the image
-import { collection, doc, setDoc, query, where, onSnapshot } from "firebase/firestore";
+import { collection, doc, setDoc, updateDoc, query, where, onSnapshot } from "firebase/firestore";
 import { db } from '../firebase/index';
 
 const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputValue, setProducts, setIsPaymentClick, isPaymentClick, received, setReceived, selectedTable, storeID, chargeAmount, connected_stripe_account_id, discount, service_fee, checkout_JSON, totalPrice,
@@ -21,7 +22,7 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
 
   var simulation_mode;
 
-  async function createPaymentIntent(amount, receipt_JSON) {
+  async function createPaymentIntent(amount, receipt_JSON, order) {
     console.log("createPaymentIntent");
 
     try {
@@ -30,6 +31,7 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
         amount: amount,
         connected_stripe_account_id: connected_stripe_account_id,
         receipt_JSON: receipt_JSON,
+        ...(order && { posOrder: order }),
         storeID: storeID,
         selectedTable: selectedTable,
         uid: user.uid,
@@ -96,7 +98,7 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
     }
   }
 
-  const [intent, setIntent] = useState([])
+  const [intent, setIntent] = useState(null)
   async function makePayment() {
     const createPaymentButton = document.getElementById("create-payment-button");
     const originalButtonText = createPaymentButton.textContent || createPaymentButton.innerText; // Store the original button text
@@ -108,9 +110,11 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
 
     try {
       let amount = Math.round(chargeAmount * 100);
-      const paymentIntent = await createPaymentIntent(amount, JSON.stringify(checkout_JSON));
+      const order = currentOrder(storeID + "-" + selectedTable);
+      const paymentIntent = await createPaymentIntent(amount, JSON.stringify(checkout_JSON), order);
       console.log("payment intent: ", paymentIntent);
       paymentIntentId = paymentIntent["id"];
+      linkIntent(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID), order, paymentIntentId);
       const reader = await processPayment(totalPrice);
       console.log("payment processed at reader: ", reader);
 
@@ -119,7 +123,7 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
         // console.log("simulated payment at: ", simulatedPayment);
       }
       console.log("intents" + paymentIntentId);
-      setIntent(paymentIntentId);
+      setIntent({ id: paymentIntentId, order });
 
     } catch (error) {
       console.error("Error in makePayment: ", error.message);
@@ -175,15 +179,26 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
   useEffect(() => {
     // Construct the query
     const paymentsRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID);
+    if (!intent?.id) return;
+    let handled = false;
     const successPaymentsQuery = query(
       collection(paymentsRef, "success_payment"),
-      where("id", "==", intent),
+      where("id", "==", intent.id),
       where("status", "==", "succeeded")
     );
 
     // Listen for real-time updates
     const unsubscribe = onSnapshot(successPaymentsQuery, { includeMetadataChanges: true }, (snapshot) => {
+      if (handled) return;
       const paymentData = snapshot.docs.map(doc => doc.data());
+      if (paymentData.length) {
+        handled = true;
+        const order = intent.order;
+        if (order) {
+          updateDoc(snapshot.docs[0].ref, { posOrder: order }).catch(e => console.warn(e.code));
+          if (currentOrder(storeID + "-" + selectedTable)?.id !== order.id) return;
+        }
+      }
 
       console.log("Payment update received: ", paymentData);
       if (paymentData.length === 0) {
@@ -199,7 +214,7 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
           const currentProducts = JSON.parse(readCart(`${storeID}-${selectedTable}`) || "[]");
           if (Number(localStorage.getItem("splitSubtotalCurrentPrice")) == Number(localStorage.getItem("splitSubtotalTotalPrice"))) {
             console.log("✅ All groups are paid!");
-            SetTableInfo(storeID + "-" + selectedTable, "[]")
+            SetTableInfo(storeID + "-" + selectedTable, "[]", { close: "Closed" })
             SetTableIsSent(storeID + "-" + selectedTable + "-isSent", "[]")
           }
           // 清理所有开台商品的计时信息
@@ -228,13 +243,13 @@ const PaymentComponent = ({ subtotal, setDiscount, setTips, setExtra, setInputVa
     return () => unsubscribe();
   }, [intent]); // Ensure dependencies are correctly listed
 
-  const SetTableInfo = async (table_name, product) => {
+  const SetTableInfo = async (table_name, product, action) => {
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const docData = { product: product, date: date };
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "Table", table_name);
-      await writeCart(table_name, docRef, docData, setDoc);
+      await writeCart(table_name, docRef, docData, setDoc, action);
 
     } catch (error) {
       setError("There was an error with processPayment:", error.message);

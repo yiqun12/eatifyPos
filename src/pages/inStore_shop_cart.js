@@ -1,5 +1,7 @@
+import { settleCash } from "../cashSettlement";
+import { orderFields, currentOrder } from "../serviceOrders";
 import { groupAndSumItems, lineTotal } from '../cartLine';
-import { writeCart, readCart } from "../cartRevision";
+import { writeCart, readCart, commitCarts } from "../cartRevision";
 import React from 'react'
 import { useState, useRef, useCallback } from 'react';
 import axios from "axios";
@@ -432,13 +434,13 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     console.log(isAllowed)
     setIsAllowed(!isAllowed);
   };
-  const SetTableInfo = async (table_name, product) => {
+  const SetTableInfo = async (table_name, product, action) => {
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
       const docData = { product: product, date: date };
       const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", table_name);
-      await writeCart(table_name, docRef, docData, setDoc);
+      await writeCart(table_name, docRef, docData, setDoc, action);
 
     } catch (error) {
       console.error("Error adding document: ", error);
@@ -560,6 +562,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "MerchantReceipt"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedData, // 使用清理后的数据
         selectedTable: selectedTable,
@@ -582,6 +585,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "CustomerReceipt"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedData, // 使用清理后的数据
         selectedTable: selectedTable,
@@ -605,6 +609,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedData = cleanProductData(rawData);
       
       const docRef = await addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "listOrder"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedData, // 使用清理后的数据
         selectedTable: selectedTable,
@@ -650,7 +655,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         } else {//delete all items
         }
       }
-      compareArrays(JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), JSON.parse(readCart(store + "-" + selectedTable)))
+      compareArrays(JSON.parse(localStorage.getItem(cartKey + "-isSent") || "[]"), JSON.parse(readCart(cartKey) || "[]"))
       SetTableIsSent(store + "-" + selectedTable + "-isSent", readCart(store + "-" + selectedTable) !== null ? readCart(store + "-" + selectedTable) : "[]")
 
     } catch (e) {
@@ -754,6 +759,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedAddArray = cleanProductData(add_array);
       
       const addPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedAddArray, // 使用清理后的数据
         selectedTable: selectedTable
@@ -771,6 +777,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       const cleanedDeleteArray = cleanProductData(delete_array);
       
       const deletePromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
+        ...orderFields(store + "-" + selectedTable),
         date: date,
         data: cleanedDeleteArray, // 使用清理后的数据
         selectedTable: selectedTable
@@ -778,6 +785,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         console.log("DeleteSendToKitchen Document written with ID: ", docRef.id);
       });
       promises.push(deletePromise);
+      if (array2.length === 0 && currentOrder(cartKey)) {
+        SetTableInfo(cartKey, "[]", { close: "Canceled" });
+      }
     }
 
     // Execute both promises in parallel
@@ -823,8 +833,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         // setIsTaxExempt(false); // 重置免税状态
         return
       }
-      // Wrap the addDoc call in a promise
-      const addDocPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "success_payment"), {
+      settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
+        ...orderFields(store + "-" + selectedTable),
         amount: Math.round(Math.round((Math.round(100 * finalPrice) / 100 + Math.round(100 * extra_tip) / 100) * 100) / 100 * 100),
         amount_capturable: 0,
         amount_details: { tip: { amount: 0 } },
@@ -885,20 +895,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         transfer_group: null,
         uid: user.uid,
         user_email: user.email,
-      });
-
-      // Assuming SetTableInfo and SetTableIsSent are asynchronous and return promises
-      // If they are not asynchronous, you can wrap their calls in Promise.resolve to treat them as promises
-      const setTableInfoPromise = SetTableInfo(`${store}-${selectedTable}`, "[]");
-      const setTableIsSentPromise = SetTableIsSent(`${store}-${selectedTable}-isSent`, "[]");
-
-      // Execute all promises in parallel
-      Promise.all([addDocPromise, setTableInfoPromise, setTableIsSentPromise]).then(() => {
-        console.log("All operations completed successfully.");
-
-      }).catch((error) => {
-        console.error("Error executing operations:", error);
-      });
+      }, "Unpaid");
       setProducts([]);
       setExtra(0)
       setInputValue("")
@@ -942,8 +939,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      // Wrap the addDoc call in a promise
-      const addDocPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "success_payment"), {
+      settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
+        ...orderFields(store + "-" + selectedTable),
         amount: Math.round(total * 100),
         amount_capturable: 0,
         amount_details: { tip: { amount: 0 } },
@@ -1005,20 +1002,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         transfer_group: null,
         uid: user.uid,
         user_email: user.email,
-      });
-
-      // Assuming SetTableInfo and SetTableIsSent are asynchronous and return promises
-      // If they are not asynchronous, you can wrap their calls in Promise.resolve to treat them as promises
-      const setTableInfoPromise = SetTableInfo(store + "-" + selectedTable, "[]");
-      const setTableIsSentPromise = SetTableIsSent(store + "-" + selectedTable + "-isSent", "[]");
-
-      // Execute all promises in parallel
-      Promise.all([addDocPromise, setTableInfoPromise, setTableIsSentPromise]).then(() => {
-
-        console.log("All operations completed successfully.");
-      }).catch((error) => {
-        console.error("Error executing operations:", error);
-      });
+      }, "Closed");
       setProducts([]);
       setExtra(0)
       setInputValue("")
@@ -1525,15 +1509,28 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     ///combine toble
 
 
-    SetTableInfo(`${store}-${table_name}`, JSON.stringify(groupAndSumItems(
-      [...JSON.parse(readCart(`${store}-${selectedTable}`)), ...JSON.parse(readCart(`${store}-${table_name}`))]
-    )))
-    SetTableInfo(`${store}-${selectedTable}`, JSON.stringify([]))
-    SetTableIsSent(`${store}-${table_name}-isSent`, JSON.stringify(groupAndSumItems(
-      [...JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), ...JSON.parse(localStorage.getItem(store + "-" + table_name + "-isSent"))])
-    ))
-    SetTableIsSent(`${store}-${selectedTable}-isSent`, JSON.stringify([]))
-
+    if (table_name === selectedTable) return;
+    const targetKey = store + "-" + table_name;
+    const source = currentOrder(cartKey);
+    const target = currentOrder(targetKey);
+    const rows = JSON.parse(readCart(targetKey) || '[]');
+    const moving = !target && (source || !rows.length);
+    const sourceRows = JSON.parse(readCart(cartKey) || '[]');
+    if (!sourceRows.length) return;
+    const combined = groupAndSumItems([...sourceRows, ...rows]);
+    const sent = groupAndSumItems([...JSON.parse(localStorage.getItem(cartKey + "-isSent") || "[]"),
+      ...JSON.parse(localStorage.getItem(targetKey + "-isSent") || "[]")]);
+    const date = new Date().toISOString().slice(0, 22).replace(/[T:.]/g, '-');
+    try {
+      await commitCarts(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), date, [
+        { key: targetKey, product: JSON.stringify(combined), sent: JSON.stringify(sent),
+          action: moving ? { transfer: source, legacy: !source } : {} },
+        { key: cartKey, product: '[]', sent: '[]',
+          action: moving ? { close: 'Moved' } : { close: 'Merged', mergedInto: target?.id } }
+      ]);
+    } catch (error) {
+      console.error('Table move failed', error);
+    }
   };
 
 
