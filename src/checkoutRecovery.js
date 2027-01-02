@@ -1,4 +1,5 @@
 import { doc, getDoc, getDocFromCache, runTransaction } from 'firebase/firestore';
+import { pendingHere } from './checkoutGuard';
 import { readCart } from './cartRevision';
 import { currentOrder, keepOrder } from './serviceOrders';
 
@@ -17,13 +18,24 @@ export function stageCheckout(store, ref, payment, close, product) {
   const name = prefix(store) + ref.id;
   try {
     localStorage.setItem(name, JSON.stringify({ product, payment, close, savedAt: Date.now() }));
+    active(localStorage).add(name);
     return { storage: localStorage, name };
   } catch {
     window.alert('Storage unavailable. Do not close the POS until checkout has synced.');
   }
 }
 
-function clearCheckout(marker) {
+// Once a transaction might have reached the server, only the server can
+// distinguish a committed receipt from a checkout that needs recovery.
+export function requireOnlineRecovery(marker) {
+  if (!marker) return;
+  const { storage, name } = marker;
+  const value = JSON.parse(storage.getItem(name));
+  if (!value) throw new Error('Checkout marker changed');
+  storage.setItem(name, JSON.stringify({ ...value, requireServer: true }));
+}
+
+export function clearCheckout(marker) {
   if (!marker) return;
   active(marker.storage).delete(marker.name);
   marker.storage.removeItem(marker.name);
@@ -81,7 +93,7 @@ export async function resumeCheckouts(store, submit) {
       try {
         const raw = storage.getItem(name);
         if (!raw) { active(storage).delete(name); continue; }
-        const { product, payment, close, savedAt } = JSON.parse(raw);
+        const { product, payment, close, savedAt, requireServer } = JSON.parse(raw);
         if (!payment.posOrder?.id || !validClose(payment, close) ||
             payment.uid !== store.parent.parent.id || payment.store !== store.id ||
             !product || product === '[]') throw new Error('Invalid checkout');
@@ -105,13 +117,16 @@ export async function resumeCheckouts(store, submit) {
             !Number.isFinite(savedAt) || Math.abs(Date.now() - savedAt) >= 300000) {
           throw new Error('Review required');
         }
-        if (navigator.onLine && !cached.metadata?.hasPendingWrites) {
+        if (navigator.onLine && (requireServer || !cached.metadata?.hasPendingWrites)) {
           const latest = await getDoc(seat);
           if (!latest.metadata.fromCache) {
             await recoverOnline(store, seat, ref, payment, product, close);
             clearCheckout(marker);
             continue;
           }
+        }
+        if (requireServer || pendingHere(doc(store, 'Orders', payment.posOrder.id))) {
+          throw new Error('Online verification required');
         }
         // The local cart may already show the optimistic clear. Restore
         // the identity just for the original close, never issue a new ID.

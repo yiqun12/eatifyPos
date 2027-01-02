@@ -2,7 +2,7 @@ import { collection, doc, getDoc, setDoc, runTransaction, waitForPendingWrites }
 import { commitCarts, readCart } from './cartRevision';
 import { pendingHere, pendingMessage, closeTable } from './checkoutGuard';
 import { currentOrder } from './serviceOrders';
-import { stageCheckout, trackCheckout, resumeCheckouts } from './checkoutRecovery';
+import { stageCheckout, trackCheckout, resumeCheckouts, clearCheckout, requireOnlineRecovery } from './checkoutRecovery';
 
 function submit(store, ref, payment, close, marker) {
   const key = store.id + '-' + payment.tableNum;
@@ -34,6 +34,9 @@ export async function settleCash(store, payment, close) {
   const table = doc(store, 'Table', key);
   if (closing.has(table.path)) return false;
   closing.add(table.path);
+  // Persist before the first network read. Reuse this exact receipt ID if
+  // the SDK discovers that this register is actually offline.
+  let marker = stageCheckout(store, ref, payment, close, product);
   try {
     // Check Firestore connectivity before starting a transaction. A register
     // can have LAN access even while the Firestore client is offline.
@@ -47,11 +50,13 @@ export async function settleCash(store, payment, close) {
         window.alert('Table changed. Check the order before collecting.');
         return false;
       }
-      submitLocal(store, ref, payment, close, product);
+      submitLocal(store, ref, payment, close, product, marker);
+      marker = null; // Firestore now owns the local batch.
       return true;
     }
     if (snapshot.metadata.hasPendingWrites) await waitForPendingWrites(store.firestore);
     const nextOrderId = doc(table.parent).id;
+    requireOnlineRecovery(marker);
     const accepted = await runTransaction(store.firestore, async tx => {
       // Firestore retries this read if a second register closes or edits the
       // table. Do not write to local storage or print inside the retry loop.
@@ -80,15 +85,15 @@ export async function settleCash(store, payment, close) {
     return false;
   } finally {
     closing.delete(table.path);
+    clearCheckout(marker);
   }
 }
 
-function submitLocal(store, ref, payment, close, product) {
+function submitLocal(store, ref, payment, close, product, marker = stageCheckout(store, ref, payment, close, product)) {
   if (!close) {
     setDoc(ref, payment).catch(() => window.alert('Split payment not confirmed. Check Daily Revenue.'));
     return;
   }
-  const marker = stageCheckout(store, ref, payment, close, product);
   submit(store, ref, payment, close, marker);
 }
 

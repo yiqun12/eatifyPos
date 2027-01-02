@@ -293,3 +293,36 @@ test.each(['original', 'changed', 'saved', 'card pending', 'closed'])('online re
   } else expect(tx.set).not.toHaveBeenCalled();
   expect(sessionStorage.getItem(marker) === null).toBe(['original', 'saved'].includes(mode));
 });
+
+test('online checkout persists before the first read and marks a transaction as server only', async () => {
+  navigator.onLine = true;
+  const key = 'posCheckout:shops/shop/auto';
+  let answer;
+  getDoc.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  let inFlight;
+  runTransaction.mockImplementationOnce(async () => {
+    inFlight = JSON.parse(localStorage.getItem(key));
+    return false;
+  });
+  const pending = settleCash(store, payment, 'Closed');
+  expect(JSON.parse(localStorage.getItem(key))).toMatchObject({ payment, product, close: 'Closed' });
+  answer({ metadata: { fromCache: false } });
+  await expect(pending).resolves.toBe(false);
+  expect(inFlight.requireServer).toBe(true);
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(batch.commit).not.toHaveBeenCalled();
+});
+
+test.each(['transaction', 'reader'])('offline recovery cannot bypass an unresolved %s', async mode => {
+  const saved = JSON.parse(sessionStorage.getItem(marker));
+  sessionStorage.removeItem(marker);
+  if (mode === 'transaction') saved.requireServer = true;
+  else localStorage.setItem('posReader:Orders/' + order.id, 'pi_pending');
+  localStorage.setItem(marker, JSON.stringify(saved));
+  getDocFromCache.mockResolvedValueOnce({ data: () => ({ product, posOrder: order }) })
+    .mockResolvedValue({ exists: () => false });
+  await resumeCash(store);
+  expect(batch.commit).not.toHaveBeenCalled();
+  expect(localStorage.getItem(marker)).toBeTruthy();
+  expect(window.alert).toHaveBeenCalled();
+});
