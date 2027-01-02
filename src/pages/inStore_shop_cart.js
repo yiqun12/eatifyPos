@@ -1872,8 +1872,10 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               <span className='notranslate'>{fanyi("Split Payment")}</span>
             </a>
             <button type="button" onClick={() => handlePaymentClick('unpaid')}
-              className="mt-3 btn btn-sm btn-outline-danger mx-1 text-left notranslate">
-              {fanyi("Mark as Unpaid")}
+              className="mt-3 btn btn-sm btn-outline-danger mx-1"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left' }}
+            >
+              <span className="notranslate">{fanyi("Mark as Unpaid")}</span>
             </button>
             <a
               onClick={() => handlePaymentClick('card')}
