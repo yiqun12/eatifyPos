@@ -1,5 +1,4 @@
 import { doc, getDocFromCache, getDocFromServer, writeBatch } from 'firebase/firestore';
-import { confirmOpening, retryOpening, pendingOpening } from './openingConfirmation';
 import { observeNumber, reconcileCounter } from './orderCounter';
 
 // Bridge the short gap between the synchronous reservation and Firestore's
@@ -17,40 +16,17 @@ export function stageOpening(store, key, payload) {
 // The server can accept the batch just before a disconnect. The same
 // counter value is rejected on retry, so verify the original table write.
 export async function commitOpening(batch, table, payload) {
-  const order = payload.posOrder;
-  const entry = confirmOpening(table, order);
-  let result = order;
   try { await batch.commit(); }
   catch (error) {
-    result = null;
-    const canRetry = entry && pendingOpening(order.id) === entry.promise;
-    if (entry) entry.rejected = true;
     if (error.code === 'permission-denied') {
       const snap = await getDocFromServer(table).catch(() => null);
       const saved = snap?.data();
       const rev = payload.posCartRevision;
       if (saved && !snap.metadata.hasPendingWrites && rev?.writer &&
           saved.posCartRevision?.writer === rev.writer && saved.posCartRevision.seq === rev.seq &&
-          saved.posOrder?.id === payload.posOrder.id && saved.posOrder.number === payload.posOrder.number) {
-        result = order;
-        return;
-      }
-      if (canRetry && snap && rev && (!saved || saved.product === '[]')) {
-        result = await retryOpening(table, payload, error);
-        // The transaction already committed. A full local store cannot undo it.
-        try {
-          const name = 'posOrder:' + table.id;
-          const local = JSON.parse(localStorage.getItem(name) || 'null');
-          if (local?.id === order.id && local.origin === order.origin) {
-            localStorage.setItem(name, JSON.stringify(result));
-          }
-        } catch { /* The table listener will also deliver the committed ticket. */ }
-        return result;
-      }
+          saved.posOrder?.id === payload.posOrder.id && saved.posOrder.number === payload.posOrder.number) return;
     }
     throw error;
-  } finally {
-    entry?.finish(result);
   }
 }
 
