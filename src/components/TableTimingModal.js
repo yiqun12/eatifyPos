@@ -38,50 +38,33 @@ export function clearBillingRule(prefix) {
 }
 
 export const calculatePriceForBillingRule = (totalMinutes, hourlyRate, ruleId, customRuleConfig) => {
-    let price = 0;
-    const minsElapsed = Math.max(0, totalMinutes); // Ensure minutes are not negative
-    const rate = Math.max(0, hourlyRate); // Ensure rate is not negative
+    const minsElapsed = Math.max(0, totalMinutes);
+    const hourlyCents = Math.round(Math.max(0, hourlyRate) * 100);
+    if (hourlyCents === 0) return 0;
 
-    if (rate === 0) return 0.00; // No charge if rate is zero
-
+    // Keep each rule in minutes. Round only once, after all blocks are added.
+    let billedMinutes;
     switch (ruleId) {
         case BILLING_RULES.RULE_1:
-            if (minsElapsed <= 60) price = rate;
-            else price = rate + Math.ceil((minsElapsed - 60) / 15) * (rate / 4);
+            billedMinutes = 60 + Math.ceil(Math.max(0, minsElapsed - 60) / 15) * 15;
             break;
         case BILLING_RULES.RULE_2:
-            if (minsElapsed <= 30) price = rate / 2;
-            else if (minsElapsed <= 60) price = rate;
-            else price = rate + Math.ceil((minsElapsed - 60) / 15) * (rate / 4);
+            billedMinutes = minsElapsed <= 30 ? 30 : 60 + Math.ceil(Math.max(0, minsElapsed - 60) / 15) * 15;
             break;
         case BILLING_RULES.RULE_3:
-            if (minsElapsed <= 60) price = rate;
-            else price = rate + Math.ceil((minsElapsed - 60) / 30) * (rate / 2);
+            billedMinutes = 60 + Math.ceil(Math.max(0, minsElapsed - 60) / 30) * 30;
             break;
         case BILLING_RULES.RULE_4:
-            if (minsElapsed <= 60) price = rate;
-            else price = rate + (minsElapsed - 60) * (rate / 60);
+            billedMinutes = Math.max(60, minsElapsed);
             break;
         case BILLING_RULES.RULE_5:
-            price = minsElapsed * (rate / 60);
+            billedMinutes = minsElapsed;
             break;
         case BILLING_RULES.RULE_6:
-            // 开台计费规则：
-            // - 不足40分钟按30分钟算
-            // - 超过40分钟不足1小时按1小时算
-            // - 1小时之后每10分钟算一次
-            if (minsElapsed <= 0) {
-                price = 0;
-            } else if (minsElapsed <= 40) {
-                // 不足40分钟按30分钟算
-                price = (30 / 60) * rate;
-            } else if (minsElapsed <= 60) {
-                // 超过40分钟不足1小时按1小时算
-                price = rate;
-            } else {
-                // 1小时之后每10分钟算一次
-                price = rate + Math.ceil((minsElapsed - 60) / 10) * (rate / 6);
-            }
+            if (minsElapsed <= 0) billedMinutes = 0;
+            else if (minsElapsed <= 40) billedMinutes = 30;
+            else if (minsElapsed <= 60) billedMinutes = 60;
+            else billedMinutes = 60 + Math.ceil((minsElapsed - 60) / 10) * 10;
             break;
         case BILLING_RULES.CUSTOM_RULE:
             if (!customRuleConfig) {
@@ -99,30 +82,18 @@ export const calculatePriceForBillingRule = (totalMinutes, hourlyRate, ruleId, c
               return 0.00; // Return 0 if params are invalid
             }
 
-            const priceForFirstBlock = (firstBlock / 60) * rate;
-
-            if (minsElapsed <= 0) {
-              price = 0;
-            } else if (minsElapsed <= firstBlock) {
-              const billedUnitsInFirst = Math.ceil(minsElapsed / initialSegment);
-              let billedMinutesForPrice = billedUnitsInFirst * initialSegment;
-              if (billedMinutesForPrice >= firstBlock) {
-                  price = priceForFirstBlock;
-              } else {
-                  price = (billedMinutesForPrice / 60) * rate;
-              }
-            } else { // minsElapsed > firstBlock
-              price = priceForFirstBlock;
-              const remainingMinutes = minsElapsed - firstBlock;
-              const additionalUnits = Math.ceil(remainingMinutes / subsequentSegment);
-              price += additionalUnits * (subsequentSegment / 60) * rate;
+            if (minsElapsed <= firstBlock) {
+                billedMinutes = Math.min(firstBlock, Math.ceil(minsElapsed / initialSegment) * initialSegment);
+            } else {
+                const additionalUnits = Math.ceil((minsElapsed - firstBlock) / subsequentSegment);
+                billedMinutes = firstBlock + additionalUnits * subsequentSegment;
             }
             break;
         default:
             console.warn(`[calculatePriceForBillingRule] Unknown billing rule ID: ${ruleId}. Defaulting to exact minute calculation.`);
-            price = minsElapsed * (rate / 60); // Fallback to exact minute for unknown rules
+            billedMinutes = minsElapsed;
     }
-    return Math.max(price, 0.00); // Ensure price is not negative, can be 0 if duration is 0
+    return Math.round(hourlyCents * billedMinutes / 60) / 100;
 };
 
 const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, onTableStart, onTableEnd, onRemarksUpdate, onRuleChange, liveTimer, forceStartMode = false }) => {
@@ -1180,7 +1151,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
                 <div className="form-group half">
                   <label>{fanyi("Calculated Fee")}:</label>
                   <div className="status-display active notranslate" style={{backgroundColor: '#e8f5e8', color: '#2d5a2d', border: '2px solid #4caf50'}}>
-                    ${(Math.round(parseFloat(calculatedFee) * 100) / 100).toFixed(2)}
+                    ${calculatedFee}
                   </div>
                 </div>
                 <div className="form-group half">
@@ -1193,7 +1164,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
                       onChange={(e) => setFinalFee(e.target.value)}
                       onClick={() => activateInputField('finalFee', finalFee)}
                       className={`${inputStyle} ${activeInputField === 'finalFee' ? 'ring-2 ring-blue-500' : ''}`}
-                      placeholder={'$'+(Math.round(parseFloat(calculatedFee) * 100) / 100).toFixed(2)}
+                      placeholder={'$'+calculatedFee}
                     />
                   </div>
                 </div>
@@ -1277,7 +1248,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
                       case 'customDuration':
                         return `${fanyi("Custom Duration")}: ${customDuration || '--'} ${fanyi("minutes")}`;
                       case 'finalFee':
-                        return `${fanyi("Final Fee")}: $${finalFee || (Math.round(parseFloat(calculatedFee) * 100) / 100).toFixed(2)}`;
+                        return `${fanyi("Final Fee")}: $${finalFee || calculatedFee}`;
                       case 'none':
                         return fanyi("No input fields available for keypad");
                       default:
