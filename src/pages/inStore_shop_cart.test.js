@@ -1,7 +1,7 @@
 import { LanguageProvider, LanguageSelector } from '../Language';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { addDoc, setDoc } from 'firebase/firestore';
+import { addDoc, setDoc, writeBatch } from 'firebase/firestore';
 import { writeCart } from '../cartRevision';
 import { MyHookProvider } from './myHook';
 import Cart from './inStore_shop_cart';
@@ -9,6 +9,9 @@ import Cart from './inStore_shop_cart';
 jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
+  serverTimestamp: () => 'pending',
+  getDocFromCache: async () => null,
+  writeBatch: jest.fn(),
   collection: jest.fn(), query: jest.fn(), onSnapshot: () => () => {},
   setDoc: jest.fn(), doc: () => ({}), addDoc: jest.fn()
 }));
@@ -20,16 +23,19 @@ jest.mock('./dnd_test', () => () => null);
 
 beforeEach(() => {
   localStorage.clear();
+  writeBatch.mockReturnValue({ set: jest.fn(), commit: async () => {} });
+  writeCart.mockImplementation(async (key, ref, data, write) => write(ref, { ...data, posCartRevision: { writer: 'test', seq: 1 } }));
+  setDoc.mockResolvedValue(undefined);
   addDoc.mockResolvedValue({ id: 'test' });
 });
 
-test('exact tender shows zero change and adding a tip never disables collection', () => {
+test('exact tender shows zero change and adding a tip never disables collection', async () => {
   localStorage.setItem('shop-A', JSON.stringify([{
     name: 'Tea', CHI: '茶', quantity: 2, itemTotalPrice: 13.5, attributeSelected: {}
   }]));
   localStorage.setItem('shop-A-isSent', '[]');
   render(<MyHookProvider><Cart store="shop" selectedTable="A" TaxRate={0} /></MyHookProvider>);
-  fireEvent.click(screen.getByText('Cash Pay'));
+  await act(async () => { fireEvent.click(screen.getByText('Cash Pay')); });
   const input = screen.getByText('Enter the Cash Received').parentElement.querySelector('input');
   fireEvent.change(input, { target: { value: '13.50' } });
   fireEvent.click(screen.getByText('Calculate Give Back Cash'));
@@ -80,7 +86,7 @@ test('only a deliberate unpaid confirmation sends the order and clears the table
   expect(dialog.hasAttribute('open')).toBe(false);
   expect(addDoc).toHaveBeenCalledTimes(1);
   expect(addDoc.mock.calls[0][1]).toMatchObject({ powerBy: 'Unpaid', tableNum: 'A', amount: 1100 });
-  expect(writeCart).toHaveBeenCalledWith('shop-A', expect.anything(), expect.objectContaining({ product: '[]' }), setDoc);
+  expect(writeCart).toHaveBeenCalledWith('shop-A', expect.anything(), expect.objectContaining({ product: '[]' }), expect.any(Function));
 });
 
 test('Edit Total beside the total opens the existing price editor', () => {
@@ -128,7 +134,7 @@ test.each(['Adjust Total', '$20'])('%s rechecks the current cart before changing
   expect(addDoc).not.toHaveBeenCalled();
 });
 
-test('switching languages inside cash checkout preserves tender, change and cart', () => {
+test('switching languages inside cash checkout preserves tender, change and cart', async () => {
   const cart = JSON.stringify([{name: 'Tea', quantity: 2, itemTotalPrice: 13.5, attributeSelected: {}}]);
   localStorage.setItem('shop-A', cart);
   localStorage.setItem('shop-A-isSent', '[]');
@@ -138,10 +144,10 @@ test('switching languages inside cash checkout preserves tender, change and cart
   const picker = screen.getByLabelText('Language / 语言');
   fireEvent.change(picker, { target: { value: 'zh' } });
   expect(addDoc).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('现金支付'));
+  await act(async () => { fireEvent.click(screen.getByText('现金支付')); });
   // The existing cash flow sends unsent items to the kitchen once.
-  expect(addDoc).toHaveBeenCalledTimes(1);
-  expect(addDoc.mock.calls[0][1]).toMatchObject({ selectedTable: 'A', data: JSON.parse(cart) });
+  expect(writeBatch).toHaveBeenCalledTimes(1);
+  expect(writeBatch.mock.results[0].value.set.mock.calls[0][1]).toMatchObject({ selectedTable: 'A', data: JSON.parse(cart) });
   const input = screen.getByText('输入收到的现金').parentElement.querySelector('input');
   fireEvent.change(input, { target: { value: '20' } });
   fireEvent.click(screen.getByText('计算返还现金'));
@@ -151,5 +157,5 @@ test('switching languages inside cash checkout preserves tender, change and cart
   expect(screen.getByText(/Give Back Cash:/).textContent).toContain('$6.5');
   expect(localStorage.getItem('shop-A')).toBe(cart);
   fireEvent.change(picker, { target: { value: 'auto' } });
-  expect(addDoc).toHaveBeenCalledTimes(1);
+  expect(writeBatch).toHaveBeenCalledTimes(1);
 });

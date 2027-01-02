@@ -80,6 +80,11 @@ export function applyCartSnapshot(key, data, hasPendingWrites = false) {
   return true;
 }
 
+// A server transaction can otherwise read the cart before the last tap arrives.
+export function pendingCartWrite(key) {
+  return latest.get(key)?.pending;
+}
+
 export function writeCart(key, ref, data, setDoc) {
   const previous = latest.get(key);
   const revision = { writer, seq: ++seq };
@@ -103,12 +108,15 @@ export function writeCart(key, ref, data, setDoc) {
   try {
     localStorage.setItem(pendingKey(key), token(revision));
   } catch { /* Keep the cart usable even if there is no space for the hint. */ }
+  state.pending = pending;
   return pending.then(() => {
+    state.pending = undefined;
     clearPending(key, revision);
     state.product = undefined;
     state.fallback = null;
     state.waiting = false;
   }, async error => {
+    state.pending = undefined;
     clearPending(key, revision);
     if (latest.get(key) === state) {
       state.rejected = true;

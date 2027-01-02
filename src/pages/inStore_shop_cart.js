@@ -1,6 +1,10 @@
+import { cancelTableOpening } from '../cancelTableOpening';
+import { clearPaidTable } from '../clearPaidTable';
+import { useKitchenAction } from '../useKitchenAction';
+import { moveOrder } from '../moveOrder';
 import { useLanguage } from '../Language';
-import { moveTableTimers, tableRunning } from '../tableTimer';
-import { groupAndSumItems, lineTotal } from '../cartLine';
+import { cartWithTimerRules, moveTableTimers, tableRunning } from '../tableTimer';
+import { lineTotal } from '../cartLine';
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react'
 import { useState, useRef, useCallback } from 'react';
@@ -483,6 +487,15 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
     const item = cart[index];
     if (delta === "delete" || (delta === -1 && item.quantity <= 1)) {
+      if (item.isTableItem && tableRunning(store, item)) {
+        cancelTableOpening(db, user.uid, store, selectedTable, item, cleanProductData)
+          .then(() => saveId(Math.random()))
+          .catch(error => {
+            console.error('Cancel opening', error);
+            window.alert(isChinese ? '取消开台失败，请核对订单。' : 'Could not cancel the opening. Check the order.');
+          });
+        return;
+      }
       cart.splice(index, 1);
     } else {
       const quantity = Number(item.quantity) + delta;
@@ -620,76 +633,30 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       console.error("Error adding document: ", e);
     }
   }
-  const SetTableIsSent = async (table_name, product) => {
-    try {
-      if (localStorage.getItem(table_name) === product) {
-        return
-      }
-      const dateTime = new Date().toISOString();
-      const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      const docData = { product: product, date: date };
-      const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "TableIsSent", table_name);
-      await setDoc(docRef, docData);
+  const withKitchen = useKitchenAction(db, user?.uid, store, selectedTable, cleanProductData);
 
-    } catch (error) {
-      console.error("Error adding document: ", error);
-    }
-  };
-
-  const SendToKitchen = async () => {
-    // Add logic to save start time if it doesn't exist
-    const startTimeKey = `${store}-${selectedTable}-isSent_startTime`;
-    const currentCart = readCart(`${store}-${selectedTable}`);
-    if (!localStorage.getItem(startTimeKey) && currentCart && currentCart !== '[]') {
-      localStorage.setItem(startTimeKey, Date.now().toString());
-      console.log(`Saved start time for ${selectedTable}: ${startTimeKey}`);
-    }
-    try {
-
-      if (readCart(store + "-" + selectedTable) === null || readCart(store + "-" + selectedTable) === "[]") {
-        if (localStorage.getItem(store + "-" + selectedTable + "-isSent") === null || localStorage.getItem(store + "-" + selectedTable + "-isSent") === "[]") {
-          console.log("//no item in the array no item isSent.")
-          return //no item in the array no item isSent.
-        } else {//delete all items
-        }
-      }
-      compareArrays(JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), JSON.parse(readCart(store + "-" + selectedTable)))
-      SetTableIsSent(store + "-" + selectedTable + "-isSent", readCart(store + "-" + selectedTable) !== null ? readCart(store + "-" + selectedTable) : "[]")
-
-    } catch (e) {
-      console.error("Error adding document: ", e);
-    }
-  }
-
-
+  const deskUid = user?.uid;
   const [arrEmpty, setArrEmpty] = useState([]);
   const [arrOccupied, setArrOccupied] = useState([]);
 
   useEffect(() => {
     // Ensure the user is defined
-    if (!user || !user.uid) return;
+    if (!deskUid || !store) return;
     console.log("docs");
 
-    const collectionRef = collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table");
+    const collectionRef = collection(db, "stripe_customers", deskUid, "TitleLogoNameContent", store, "Table");
 
     // Listen for changes in the collection
     const unsubscribe = onSnapshot(query(collectionRef), (snapshot) => {
       const docs = [];
       snapshot.forEach((doc) => {
-        docs.push({ id: doc.id, ...doc.data() });
+        if (doc.id.startsWith(store + "-") && doc.id !== cartKey) {
+          docs.push({ table: doc.id.slice(store.length + 1), product: cartWithTimerRules(doc.data()) });
+        }
 
       });
-      setArrEmpty(docs
-        .filter(element => element.product === "[]")
-        .map(element => element.id.slice((store + "-").length)))
-      setArrOccupied(docs
-        .filter(element => element.product !== "[]")
-        .map(element => element.id.slice((store + "-").length)))
-      //setCheckProduct(docs)
-      //console.log()
-      //setArr(docs.map(element => element.id.slice((store + "-").length)))
-
-
+      setArrEmpty(docs.filter(element => element.product === "[]"));
+      setArrOccupied(docs.filter(element => element.product !== "[]"));
     }, (error) => {
       // Handle any errors
       console.error("Error getting documents:", error);
@@ -697,99 +664,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
     // Cleanup subscription on unmount
     return () => unsubscribe();
-  }, []); // Dependencies for useEffect
-
-  async function compareArrays(array1, array2) {//array1 isSent array2 is full array
-    const array1ById = Object.fromEntries(array1.map(item => [item.count, item]));
-    const array2ById = Object.fromEntries(array2.map(item => [item.count, item]));
-    const add_array = []
-    const delete_array = []
-    for (const [count, item1] of Object.entries(array1ById)) {
-      const item2 = array2ById[count];
-      if (item2) {
-        // If item exists in both arrays
-        if (item1.quantity > item2.quantity) {
-          console.log('Deleted trigger:', {
-            ...item1,
-            quantity: item1.quantity - item2.quantity,
-            itemTotalPrice: (lineTotal(item1) / item1.quantity) * (item1.quantity - item2.quantity)
-          });
-          delete_array.push({
-            ...item1,
-            quantity: item1.quantity - item2.quantity,
-            itemTotalPrice: (lineTotal(item1) / item1.quantity) * (item1.quantity - item2.quantity)
-          })
-
-        } else if (item1.quantity < item2.quantity) {
-          console.log('Added trigger:', {
-            ...item2,
-            quantity: item2.quantity - item1.quantity,
-            itemTotalPrice: (lineTotal(item2) / item2.quantity) * (item2.quantity - item1.quantity)
-          });
-          add_array.push({
-            ...item2,
-            quantity: item2.quantity - item1.quantity,
-            itemTotalPrice: (lineTotal(item2) / item2.quantity) * (item2.quantity - item1.quantity)
-          })
-        }
-      } else {
-        // If item exists in array 1 but not in array 2
-        console.log('Deleted trigger:', item1);
-        delete_array.push(item1)
-      }
-    }
-
-    for (const [count, item2] of Object.entries(array2ById)) {
-      const item1 = array1ById[count];
-      if (!item1) {
-        // If item exists in array 2 but not in array 1
-        console.log('Added trigger:', item2);
-        add_array.push(item2)
-      }
-    }
-    const promises = [];//make them call at the same time
-
-    if (add_array.length !== 0) {
-      const dateTime = new Date().toISOString();
-      const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      
-      // 清理商品数据
-      const cleanedAddArray = cleanProductData(add_array);
-      
-      const addPromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "SendToKitchen"), {
-        date: date,
-        data: cleanedAddArray, // 使用清理后的数据
-        selectedTable: selectedTable
-      }).then(docRef => {
-        console.log("Document written with ID: ", docRef.id);
-      });
-      promises.push(addPromise);
-    }
-
-    if (delete_array.length !== 0) {
-      const dateTime = new Date().toISOString();
-      const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      
-      // 清理商品数据
-      const cleanedDeleteArray = cleanProductData(delete_array);
-      
-      const deletePromise = addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "DeletedSendToKitchen"), {
-        date: date,
-        data: cleanedDeleteArray, // 使用清理后的数据
-        selectedTable: selectedTable
-      }).then(docRef => {
-        console.log("DeleteSendToKitchen Document written with ID: ", docRef.id);
-      });
-      promises.push(deletePromise);
-    }
-
-    // Execute both promises in parallel
-    Promise.all(promises).then(() => {
-      console.log("All operations completed");
-    }).catch(error => {
-      console.error("Error in executing parallel operations", error);
-    });
-  }
+  }, [deskUid, store, cartKey]);
 
   const OpenCashDraw = async () => {
     try {
@@ -890,13 +765,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         user_email: user.email,
       });
 
-      // Assuming SetTableInfo and SetTableIsSent are asynchronous and return promises
-      // If they are not asynchronous, you can wrap their calls in Promise.resolve to treat them as promises
-      const setTableInfoPromise = SetTableInfo(`${store}-${selectedTable}`, "[]");
-      const setTableIsSentPromise = SetTableIsSent(`${store}-${selectedTable}-isSent`, "[]");
-
-      // Execute all promises in parallel
-      Promise.all([addDocPromise, setTableInfoPromise, setTableIsSentPromise]).then(() => {
+      const cleared = clearPaidTable(db, user.uid, store, selectedTable);
+      Promise.all([addDocPromise, cleared]).then(() => {
         console.log("All operations completed successfully.");
 
       }).catch((error) => {
@@ -1024,13 +894,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         user_email: user.email,
       });
 
-      // Assuming SetTableInfo and SetTableIsSent are asynchronous and return promises
-      // If they are not asynchronous, you can wrap their calls in Promise.resolve to treat them as promises
-      const setTableInfoPromise = SetTableInfo(store + "-" + selectedTable, "[]");
-      const setTableIsSentPromise = SetTableIsSent(store + "-" + selectedTable + "-isSent", "[]");
-
-      // Execute all promises in parallel
-      Promise.all([addDocPromise, setTableInfoPromise, setTableIsSentPromise]).then(() => {
+      const cleared = clearPaidTable(db, user.uid, store, selectedTable);
+      Promise.all([addDocPromise, cleared]).then(() => {
 
         console.log("All operations completed successfully.");
       }).catch((error) => {
@@ -1412,7 +1277,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       setUnfinishedAction(paymentAction);
     } else {
       // 直接执行支付
-      executePayment(paymentAction);
+      withKitchen(() => executePayment(paymentAction));
     }
   };
 
@@ -1420,10 +1285,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const executePayment = (paymentAction) => {
     if (paymentAction === 'card') {
       setMyModalVisible(true);
-      SendToKitchen();
     } else if (paymentAction === 'cash') {
       openUniqueModal();
-      SendToKitchen();
       setInputValue("");
       setResult(null);
       setExtra(0);
@@ -1555,19 +1418,43 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const resetDndTest = () => {
     setDndTestKey(prevKey => prevKey + 1); // increment key to force re-render
   };
-  const mergeProduct = async (table_name) => {
-    const moving = JSON.parse(readCart(`${store}-${selectedTable}`) || "[]");
-    const destination = JSON.parse(readCart(`${store}-${table_name}`) || "[]");
-    SetTableInfo(`${store}-${table_name}`, JSON.stringify(groupAndSumItems([...moving, ...destination])));
-    SetTableInfo(`${store}-${selectedTable}`, JSON.stringify([]));
-    moveTableTimers(store, selectedTable, table_name, moving);
-    SetTableIsSent(`${store}-${table_name}-isSent`, JSON.stringify(groupAndSumItems(
-      [...JSON.parse(localStorage.getItem(store + "-" + selectedTable + "-isSent")), ...JSON.parse(localStorage.getItem(store + "-" + table_name + "-isSent"))])
-    ))
-    SetTableIsSent(`${store}-${selectedTable}-isSent`, JSON.stringify([]))
-
+  const mergeProduct = async (target, targetCart) => {
+    if (target === selectedTable) return;
+    let result;
+    try {
+      result = await moveOrder(db, user.uid, store, selectedTable, target, cleanProductData, targetCart);
+      if (result) moveTableTimers(store, selectedTable, target, result.moving);
+      saveId(Math.random());
+      setChangeTableModal(false);
+    } catch (error) {
+      console.error("Change Desk", error);
+      window.alert("Check both tables and the connection before trying again.");
+      return;
+    }
+    if (!result) return;
+    try {
+      const startKey = cartKey + "-isSent_startTime";
+      if (result.targetWasEmpty) {
+        localStorage.setItem(store + "-" + target + "-isSent_startTime",
+          localStorage.getItem(startKey) || String(Date.now()));
+      }
+      localStorage.removeItem(startKey);
+    } catch (error) {
+      console.warn("Could not move the dining start time", error);
+    }
   };
 
+  const deskButton = ({ table: option, product }, empty) => (
+    <button
+      key={option}
+      type="button"
+      className="btn btn-primary mb-2 mr-2 notranslate"
+      onClick={() => mergeProduct(option, product)}
+      style={empty ? { backgroundColor: '#966f33' } : undefined}
+    >
+      {option}
+    </button>
+  );
 
   //   {startTimeDisplay && (
   //     <div className={`${!isMobile ? 'text-lg font-semibold' : 'font-medium'}`}>
@@ -1810,7 +1697,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           <div className='flex flex-col space-y-2 flex-shrink-0' style={isMobile ? { width: "120px" } : { width: "150px" }}>
             {/* Display Start Time */}
             <a
-              onClick={() => { SendToKitchen(); setChangeTableModal(true); }}
+              onClick={() => { setChangeTableModal(true); }}
               className="mt-3 bg-white btn btn-sm btn-link mx-1 border-black"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
@@ -1866,7 +1753,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
             </a>
 
             <a
-              onClick={() => { setSplitPaymentModalOpen(true); SendToKitchen(); localStorage.setItem("splitSubtotalTotalPrice", Math.round(totalPrice * 100) / 100); localStorage.setItem("splitSubtotalCurrentPrice", 0) }}
+              onClick={() => withKitchen(() => {
+                setSplitPaymentModalOpen(true);
+                localStorage.setItem("splitSubtotalTotalPrice", Math.round(totalPrice * 100) / 100);
+                localStorage.setItem("splitSubtotalCurrentPrice", 0);
+              })}
               className="mt-3 btn btn-sm btn-warning mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
             >
@@ -2120,39 +2011,10 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                   </div>
                   <div className="modal-body pt-0">
                     <div>{t("Empty Dining Desk(s):")} </div>
-                    {arrEmpty.map((option) => (
-
-                      <button
-                        type="button"
-                        className="btn btn-primary mb-2 mr-2 notranslate"
-                        onClick={() => {
-                          mergeProduct(option); setChangeTableModal(false);
-                          localStorage.setItem(`${store}-${option}-isSent_startTime`, localStorage.getItem(`${store}-${selectedTable}-isSent_startTime`)); // Clear start time
-                          localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`); // Clear start time
-                        }}
-                        style={{ backgroundColor: '#966f33' }}
-                      >
-                        {option}
-                      </button>
-
-                    ))}
-                    <hr></hr>
+                    {arrEmpty.map(option => deskButton(option, true))}
+                    <hr />
                     <div>{t("Dining Desk(s) in Use:")}</div>
-                    {arrOccupied.map((option) => (
-
-                      <button
-                        key={option}
-                        type="button"
-                        className="btn btn-primary mb-2 mr-2 notranslate"
-                        onClick={() => {
-                          mergeProduct(option); setChangeTableModal(false);
-                          localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`); // Clear start time
-                        }}
-                      >
-                        {option}
-                      </button>
-
-                    ))}
+                    {arrOccupied.map(option => deskButton(option, false))}
                   </div>
                   <div className="modal-footer">
                   </div>
@@ -2506,11 +2368,10 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
           <button type="button" className="btn btn-outline-secondary" onClick={() => unpaidDialog.current.close()}>
             {fanyi("Cancel")}
           </button>
-          <button type="button" className="btn btn-danger bg-danger" disabled={!canConfirmUnpaid} onClick={() => {
+          <button type="button" className="btn btn-danger bg-danger" disabled={!canConfirmUnpaid} onClick={() => withKitchen(() => {
             unpaidDialog.current.close();
-            SendToKitchen();
             MarkAsUnPaid();
-          }}>
+          }, () => unpaidDialog.current?.hasAttribute('open'))}>
             {fanyi("Confirm Unpaid")}
           </button>
         </div>

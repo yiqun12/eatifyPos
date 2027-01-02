@@ -1,12 +1,13 @@
 import { useLanguage } from '../Language';
-import { writeCart, readCart } from "../cartRevision";
+import { clearPaidTable } from "../clearPaidTable";
+import { readCart } from "../cartRevision";
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import { useUserContext } from "../context/userContext";
 import { useState, useEffect } from 'react';
 import firebase from 'firebase/compat/app';
 import myImage from '../components/check-mark.png';  // Import the image
-import { collection, doc, setDoc,query, where, onSnapshot} from "firebase/firestore";
+import { collection, doc, query, where, onSnapshot } from "firebase/firestore";
 import { db } from '../firebase/index';
 
 const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setProducts, setIsPaymentClick, isPaymentClick, received, setReceived, selectedTable, storeID, chargeAmount, connected_stripe_account_id, discount, service_fee, totalPrice }) => {
@@ -197,9 +198,13 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
       where("status", "==", "succeeded")
     );
   
-    // Listen for real-time updates
+    // A cached success can be delivered again when the server confirms it.
+    // Do not clear a reopened desk or add a split payment twice.
+    let handled = false;
     const unsubscribe = onSnapshot(successPaymentsQuery, { includeMetadataChanges: true }, (snapshot) => {
+      if (handled) return;
       const paymentData = snapshot.docs.map(doc => doc.data());
+      if (paymentData.length) handled = true;
   
       console.log("Payment update received: ", paymentData);
       if (paymentData.length > 0) {
@@ -212,8 +217,7 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
         setExtra(0);
         setProducts([]);
         // Resetting or setting additional state related to the table information
-        SetTableInfo(`${storeID}-${selectedTable}`, "[]");
-        SetTableIsSent(`${storeID}-${selectedTable}-isSent`, "[]");
+        clearPaidTable(db, user.uid, storeID, selectedTable);
         localStorage.removeItem(`${storeID}-${selectedTable}-isSent_startTime`); // Clear start time
       } else {
         // Actions if no payments are found
@@ -226,35 +230,6 @@ const PaymentComponent = ({ setDiscount, setTips, setExtra, setInputValue, setPr
   }, [intent]); // Ensure dependencies are correctly listed
   
   
-  const SetTableIsSent = async (table_name, product) => {
-    try {
-      if (localStorage.getItem(table_name) === product) {
-        return
-      }
-
-      const dateTime = new Date().toISOString();
-      const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      const docData = { product: product, date: date };
-      const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "TableIsSent", table_name);
-      await setDoc(docRef, docData);
-
-    } catch (error) {
-      console.error("Error adding document: ", error);
-    }
-  };
-
-  const SetTableInfo = async (table_name, product) => {
-    try {
-      const dateTime = new Date().toISOString();
-      const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      const docData = { product: product, date: date };
-      const docRef = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "Table", table_name);
-      await writeCart(table_name, docRef, docData, setDoc);
-
-    } catch (error) {
-      console.error("Error adding document: ", error);
-    }
-  };
   const [selectedId, setSelectedId] = useState("");
 
   // Function to format date string into human-readable format

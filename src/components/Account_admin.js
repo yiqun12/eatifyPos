@@ -1,3 +1,4 @@
+import { listenKitchen } from '../kitchenListener';
 import { useLanguage } from '../Language';
 import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
 import { calibrateTableClock } from '../tableClock';
@@ -1813,19 +1814,20 @@ const Account = () => {
     }
     const [iframeAllowed, setIframeAllowed] = useState(false);
     const iframeRef1 = useRef(null);
-    const broadcastChannel = new BroadcastChannel('iframe_presence_channel');
+
 
     // Function to send a message to the iframe
     const sendMessageToIframes = (type, data) => {
         const message = { type, json: data };
 
         // Send message if the iframe is allowed and the reference points to the iframe element
-        if (iframeAllowed && iframeRef1.current) {
+        if (iframeRef1.current) {
             iframeRef1.current.contentWindow.postMessage(message, 'http://localhost:3001');
         }
     };
 
     useEffect(() => {
+        const broadcastChannel = new BroadcastChannel('iframe_presence_channel');
         const handleMessage = (event) => {
             if (event.data === 'iframe_exists') {
                 // Another instance has an iframe, do not allow this instance to create one
@@ -1903,31 +1905,12 @@ const Account = () => {
     }, [storeID]); // Dependencies for useEffect
 
     useEffect(() => {
-        // Ensure the user is defined
-        if (!user || !user.uid) return;
-        if (!storeID) return;
+        if (!storeID || !user?.uid) return;
+        const stopAdd = listenKitchen(db, user.uid, storeID, 'SendToKitchen', sendMessageToIframes);
+        const stopCancel = listenKitchen(db, user.uid, storeID, 'DeletedSendToKitchen', sendMessageToIframes);
+        return () => { stopAdd(); stopCancel(); };
+    }, [storeID, user?.uid]);
 
-        // Assuming you convert your date to a Firestore compatible timestamp or keep it in a comparable string format
-        let dateTime = new Date().toISOString();
-        let date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-        const collectionRef = collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "SendToKitchen");
-
-        // Adjust the query to include a condition for the `date` field
-        const q = query(collectionRef, where("date", ">", date));
-
-        const unsubscribe = onSnapshot(q, (snapshot) => {
-            snapshot.docChanges().forEach((change) => {
-                if (change.type === "added") {
-                    sendMessageToIframes('SendToKitchen', change.doc.data())
-                }
-            });
-        }, (error) => {
-            console.error("Error getting documents:", error);
-        });
-
-        // Cleanup subscription on unmount
-        return () => unsubscribe();
-    }, [storeID]); // Dependencies for useEffect
     const divRef = useRef(null);
 
     const handleScroll = () => {
@@ -1955,32 +1938,7 @@ const Account = () => {
             };
         }
     }, []);
-    useEffect(() => {
-        // Ensure the user is defined
-        if (!user || !user.uid) return;
-        if (!storeID) return;
 
-        // Assuming you convert your date to a Firestore compatible timestamp or keep it in a comparable string format
-        let dateTime = new Date().toISOString();
-        let date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-        const collectionRef = collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "DeletedSendToKitchen");
-
-        // Adjust the query to include a condition for the `date` field
-        const q = query(collectionRef, where("date", ">", date));
-
-        const unsubscribe = onSnapshot(q, (snapshot) => {
-            snapshot.docChanges().forEach((change) => {
-                if (change.type === "added") {
-                    sendMessageToIframes('DeletedSendToKitchen', change.doc.data())
-                }
-            });
-        }, (error) => {
-            console.error("Error getting documents:", error);
-        });
-
-        // Cleanup subscription on unmount
-        return () => unsubscribe();
-    }, [storeID]); // Dependencies for useEffect
 
     useEffect(() => {
         // Ensure the user is defined
