@@ -102,8 +102,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const [selectedTableItem, setSelectedTableItem] = useState(null);
 
   // 未结台提示弹窗状态
-  const [showUnfinishedTableWarning, setShowUnfinishedTableWarning] = useState(false);
-  const [pendingPaymentAction, setPendingPaymentAction] = useState(null);
+  const [unfinishedAction, setUnfinishedAction] = useState(null);
 
   const { id, saveId } = useMyHook(null);
   useEffect(() => {
@@ -279,6 +278,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "No service fee", output: "无服务费" },
     { input: "Apply", output: "应用" },
     { input: "Unfinished Tables Warning", output: "未结台提醒" },
+    { input: "This order still has timed items running.", output: "本桌还有商品正在计费。" },
+    { input: "Please end all timed items before editing the total.", output: "请先完成本桌所有计时商品的结台，再改价。" },
     { input: "There are unfinished tables that need to be ended before payment.", output: "有未结台的桌子需要先结台才能支付。" },
     { input: "Please end all tables first, then proceed with payment.", output: "请先结台所有桌子，再进行支付。" },
     { input: "Go to End Tables", output: "去结台" },
@@ -293,13 +294,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     }
     return input;
   }, [translations]);
-
-  const handleOpenCustomPriceModal = () => {
-    const originalTotal = calculateOriginalTotalPrice();
-    setCustomTotalPrice(originalTotal); // Initialize with the current cart total
-    setModalTaxExempt(isTaxExempt); // Sync modal's tax exempt state with global
-    setIsCustomPriceModalOpen(true);
-  };
 
   // Function to apply percentage discount
   const handlePercentageDiscount = (multiplier) => {
@@ -970,8 +964,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     if (checkUnfinishedTables(rows)) {
       setProducts(rows);
       closeUniqueModal();
-      setPendingPaymentAction('cash');
-      setShowUnfinishedTableWarning(true);
+      setUnfinishedAction('cash');
       return;
     }
     if (due !== finalPrice) {
@@ -1155,6 +1148,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
   // 自定义改价功能处理函数
   const handleCustomPriceClick = () => {
+    if (blockPriceEdit()) return;
+
     let effectiveTargetSubtotalToShow;
     const originalItemsSubtotal = parseFloat(calculateOriginalTotalPrice());
 
@@ -1211,6 +1206,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   };
 
   const applyCustomPrice = (newPriceString, taxChoice) => {
+    if (blockPriceEdit()) return;
+
     const newPriceTarget = parseFloat(newPriceString);
 
     if (newPriceString === null || newPriceString === undefined || newPriceString.trim() === '' || isNaN(newPriceTarget) || newPriceTarget < 0) {
@@ -1419,13 +1416,22 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     return unfinishedTables.length > 0;
   };
 
+  // A timer can be added or moved here while the price editor is open.
+  const blockPriceEdit = () => {
+    const current = JSON.parse(readCart(cartKey) || "[]");
+    if (!checkUnfinishedTables(current)) return false;
+    setProducts(current);
+    handleCancelCustomPrice();
+    setUnfinishedAction('editTotal');
+    return true;
+  };
+
   // 处理支付前的检查
   const handlePaymentClick = (paymentAction) => {
     const current = paymentAction === 'cash' ? JSON.parse(readCart(cartKey) || "[]") : products;
     if (paymentAction === 'cash') setProducts(current);
     if (checkUnfinishedTables(current)) {
-      setPendingPaymentAction(paymentAction);
-      setShowUnfinishedTableWarning(true);
+      setUnfinishedAction(paymentAction);
     } else {
       // 直接执行支付
       executePayment(paymentAction);
@@ -1444,14 +1450,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       setResult(null);
       setExtra(0);
     }
-  };
-
-  // 关闭警告弹窗，用户需要先去结台
-  const closeWarningAndEndTables = () => {
-    setShowUnfinishedTableWarning(false);
-    setPendingPaymentAction(null);
-    // 这里可以添加跳转到结台页面的逻辑
-    // 或者显示未结台商品的列表
   };
 
   // Effect for closing number pad removed - now controlled by KeypadModal
@@ -2542,7 +2540,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       </dialog>
 
       {/* 未结台警告弹窗 */}
-      {showUnfinishedTableWarning && (
+      {unfinishedAction && (
         <div className="confirmation-overlay" style={{
           position: 'fixed',
           top: 0,
@@ -2577,14 +2575,18 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               fontSize: '14px',
               color: '#666'
             }}>
-              {fanyi("There are unfinished tables that need to be ended before payment.")}
+              {unfinishedAction === 'editTotal'
+                ? fanyi("This order still has timed items running.")
+                : fanyi("There are unfinished tables that need to be ended before payment.")}
             </p>
             <p style={{
               margin: '0 0 20px 0',
               fontSize: '12px',
               color: '#999'
             }}>
-              {fanyi("Please end all tables first, then proceed with payment.")}
+              {unfinishedAction === 'editTotal'
+                ? fanyi("Please end all timed items before editing the total.")
+                : fanyi("Please end all tables first, then proceed with payment.")}
             </p>
             <div style={{
               display: 'flex',
@@ -2592,7 +2594,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               justifyContent: 'center'
             }}>
               <button 
-                onClick={closeWarningAndEndTables}
+                onClick={() => setUnfinishedAction(null)}
                 style={{
                   padding: '10px 24px',
                   border: 'none',
