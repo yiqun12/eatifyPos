@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 
 import React from 'react'
 import { useState, useMemo } from 'react';
@@ -25,6 +26,7 @@ const App = () => {
 };
 
 const Item = () => {
+    const { t, isChinese } = useLanguage();
     function getTimeZoneByZip(zipCode) {
         // Use the library to find the timezone ID from the ZIP code
         const timeZoneId = lookup(zipCode);
@@ -71,22 +73,6 @@ const Item = () => {
         }
     }, [receiptToken]); // useEffect will run when receiptToken changes
 
-    // for translations sake
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = useMemo(() => {
-        const trans = JSON.parse(sessionStorage.getItem("translations"))
-        const translationsMode = sessionStorage.getItem("translationsMode")
-
-        return (text) => {
-            if (trans != null && translationsMode != null) {
-                if (trans[text] != null && trans[text][translationsMode] != null) {
-                    return trans[text][translationsMode];
-                }
-            }
-
-            return text;
-        };
-    }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
 
     if (!store || !receiptToken) return <div></div>; // Render a loading state if payment_data is not fetched
 
@@ -102,8 +88,7 @@ const Item = () => {
                         <div>
 
                             <b>
-                                We have received your unpaid order.
-                                Please contact the seller to confirm your order.
+                                {t("We have received your unpaid order. Please contact the seller to confirm your order.")}
                             </b>
                         </div>
 
@@ -123,7 +108,7 @@ const Item = () => {
                             <div className="col-9">
                                 <div className="row d-flex">
                                     <b>
-                                        {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(product?.CHI) : (product?.name)}
+                                        {(isChinese && product?.CHI) || product?.name || product?.CHI}
                                     </b>
                                 </div>
                                 <div className="row d-flex">

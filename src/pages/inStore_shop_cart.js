@@ -2,6 +2,7 @@ import { trackKitchenWrite } from '../kitchenOrder';
 import { useKitchenAction } from '../useKitchenAction';
 import { usePressGuard } from '../usePressGuard';
 import { moveOrder } from '../moveOrder';
+import { useLanguage } from '../Language';
 import { moveTableTimers, tableRunning } from '../tableTimer';
 import { lineTotal } from '../cartLine';
 import { writeCart, readCart } from "../cartRevision";
@@ -56,6 +57,7 @@ import TableTimingModal from '../components/TableTimingModal';
 const subtotalFor = rows => (Array.isArray(rows) ? rows : []).reduce((sum, item) => sum + (item ? lineTotal(item) : 0), 0);
 
 const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAllowed, isAllowed, store, selectedTable, acct, openSplitPaymentModal, TaxRate }) => {
+  const { t, isChinese } = useLanguage();
   // Removed startTime prop as it's read from localStorage now
   // startTime = 1744625303617 // Removed hardcoded value
 
@@ -291,13 +293,12 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   ], []);
 
   const fanyi = useCallback((input) => {
-    const lang = localStorage.getItem("Google-language");
-    if (lang?.includes("Chinese") || lang?.includes("中")) {
+    if (isChinese) {
       const translation = translations.find(t => t.input.toLowerCase() === input.toLowerCase());
       return translation ? translation.output : input;
     }
     return input;
-  }, [translations]);
+  }, [translations, isChinese]);
 
   // Function to apply percentage discount
   const handlePercentageDiscount = (multiplier) => {
@@ -503,28 +504,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const handlePlusClick = (productId, count) => changeQuantity(productId, count, 1);
   const handleMinusClick = (productId, count) => changeQuantity(productId, count, -1);
 
-  // for translations sake
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-
-    return (text) => {
-      //console.log(trans)
-      //console.log(translationsMode)
-
-      if (trans != null) {
-        if (translationsMode != null) {
-          if (trans[text] != null) {
-            if (trans[text][translationsMode] != null) {
-              return trans[text][translationsMode]
-            }
-          }
-        }
-      }
-
-      return text
-    }
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")])
 
 
   // 清理商品数据中的开台时间戳信息
@@ -552,8 +531,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               const hours = date.getHours().toString().padStart(2, '0');
               const minutes = date.getMinutes().toString().padStart(2, '0');
               const formattedTime = `${hours}:${minutes}`;
-              const lang = localStorage.getItem("Google-language");
-              if (lang?.includes("Chinese") || lang?.includes("中")) {
+              if (isChinese) {
                 return `开台时间: ${formattedTime}`;
               } else {
                 return `Start Time: ${formattedTime}`;
@@ -1615,7 +1593,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                     <div className={`flex flex-col w-full ${!isMobile ? 'text-lg' : ''} notranslate`}>
                       <div className="flex justify-between w-full">
                         <span className="product-title" style={{ wordBreak: 'break-word', hyphens: 'auto' }}>
-                          {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(product?.CHI) : (product?.name)}
+                          {(isChinese && product?.CHI) || product?.name || product?.CHI}
                         </span>
                         <span className="product-price ml-2" style={{ flexShrink: 0 }}>${(Math.round(lineTotal(product) * 100) / 100).toFixed(2)}</span>
                       </div>
@@ -1640,8 +1618,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                                     const hours = date.getHours().toString().padStart(2, '0');
                                     const minutes = date.getMinutes().toString().padStart(2, '0');
                                     const formattedTime = `${hours}:${minutes}`;
-                                    const lang = localStorage.getItem("Google-language");
-                                    if (lang?.includes("Chinese") || lang?.includes("中")) {
+                                    if (isChinese) {
                                       return `开台时间: ${formattedTime}`;
                                     } else {
                                       return `Start Time: ${formattedTime}`;
@@ -1664,7 +1641,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                       <div className="flex flex-wrap gap-2 justify-between items-center">
                         {/* 左侧按钮组 */}
                         <div className="flex flex-wrap gap-1">
-                          {!product.CHI.includes("开台") ?
+                          {!product.CHI?.includes?.("开台") ?
 
                             <button
                               onClick={() => {
@@ -1674,7 +1651,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                               style={{ whiteSpace: 'nowrap', height: '30px', fontSize: '15px', padding: '2px 8px' }}
                             >
                               <i className="bi bi-pencil-square me-1"></i>
-                              Edit
+                              {t("Edit")}
                             </button> : <></>}
                           {/* 开台/结台按钮 */}
                           {tableRunning(store, product) && (
@@ -1855,7 +1832,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                   className="mt-3 btn btn-md btn-info"
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
                 >
-                  <span>Open Cash Drawer</span>
+                  <span>{t("Open Cash Drawer")}</span>
                 </a>
               }
               showCloseButton={true}
@@ -2010,16 +1987,16 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                   >
                     <div className='flex p-2 pt-4'>
                       <Button className='mr-2' variant="danger" style={{ marginTop: "auto" }} onClick={resetDndTest}>
-                        Reset
+                        {t("Reset")}
                       </Button>
                       <div style={{ fontWeight: 'bold', fontSize: '15px' }}>
                         <div>
                           <div>
-                            ✅ Paid Subtotal:&nbsp;
+                            {t("✅ Paid Subtotal:")}&nbsp;
                             <span className='notranslate'>${round2digtNum(localStorage.getItem("splitSubtotalCurrentPrice")).toFixed(2)}</span>
                           </div>
                           <div>
-                            💰Total Subtotal:&nbsp;
+                            {t("💰Total Subtotal:")}&nbsp;
                             <span className='notranslate'>${round2digtNum(localStorage.getItem("splitSubtotalTotalPrice")).toFixed(2)}</span>
                           </div>
                         </div>
@@ -2046,16 +2023,16 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               <div className="modal-dialog" role="document">
                 <div className="modal-content">
                   <div className="modal-header">
-                    <h5 className="modal-title">Select Dining Desk to Merge for {selectedTable}</h5>
+                    <h5 className="modal-title">{t("Select Dining Desk to Merge for")} {selectedTable}</h5>
                     <button style={uniqueModalStyles.closeBtnStyle} disabled={movingDesk} onClick={() => { setChangeTableModal(false); }}>
                       &times;
                     </button>
                   </div>
                   <div className="modal-body pt-0">
-                    <div>Empty Dining Desk(s): </div>
+                    <div>{t("Empty Dining Desk(s):")} </div>
                     {arrEmpty.map(option => deskButton(option, true))}
                     <hr />
-                    <div>Dining Desk(s) in Use:</div>
+                    <div>{t("Dining Desk(s) in Use:")}</div>
                     {arrOccupied.map(option => deskButton(option, false))}
                   </div>
                   <div className="modal-footer">
@@ -2071,7 +2048,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               <div className="modal-dialog" role="document">
                 <div className="modal-content">
                   <div className="modal-header">
-                    <h5 className="modal-title">Select your POS Machine:</h5>
+                    <h5 className="modal-title">{t("Select your POS Machine:")}</h5>
                     <button style={uniqueModalStyles.closeBtnStyle} onClick={() => { setMyModalVisible(false); setReceived(false) }}>
                       &times;
                     </button>
@@ -2080,7 +2057,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
                     <PaymentRegular setDiscount={setDiscount} setTips={setTips} setExtra={setExtra} setInputValue={setInputValue} setProducts={setProducts} setIsPaymentClick={setIsPaymentClick} isPaymentClick={isPaymentClick} received={received} setReceived={setReceived} selectedTable={selectedTable} storeID={store}
                       chargeAmount={finalPrice} discount={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(discount)} service_fee={(val => isNaN(parseFloat(val)) || !val ? 0 : parseFloat(val))(tips)} connected_stripe_account_id={acct} totalPrice={Math.round(totalPrice * 100)} />
-                    <span className="mb-2 notranslate">Or Customer Can Scan To Pay The Whole Table (扫码支付本桌)</span>
+                    <span className="mb-2 notranslate">{t("Or Customer Can Scan To Pay The Whole Table (扫码支付本桌)")}</span>
 
                     <div className="qrCodeItem flex flex-col items-center mt-1">
                       <QRCode value={`https://7dollar.delivery/store?store=${store}&table=${selectedTable}`} size={100} />
@@ -2134,7 +2111,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 <input
                   type="text"
                   inputMode="decimal"
-                  placeholder="Enter service fee by amount"
+                  placeholder={t("Enter service fee by amount")}
                   value={tips}
                   className="form-control tips-no-spinners"
                   onChange={(e) => {
@@ -2201,7 +2178,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 <input
                   type="text"
                   inputMode="decimal"
-                  placeholder="Enter discount by amount"
+                  placeholder={t("Enter discount by amount")}
                   value={discount}
                   className="form-control tips-no-spinners"
                   onChange={(e) => {

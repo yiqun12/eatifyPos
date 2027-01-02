@@ -1,9 +1,11 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase/index';
 import bcrypt from 'bcryptjs';
 
 const VerificationModal = ({ isOpen, onClose, storeId, userId, onVerify }) => {
+  const { t } = useLanguage();
   const [adminPasswordHash, setAdminPasswordHash] = useState(null);
   const [employeePasswordHash, setEmployeePasswordHash] = useState(null);
   const [enteredPassword, setEnteredPassword] = useState('');
@@ -113,11 +115,11 @@ const VerificationModal = ({ isOpen, onClose, storeId, userId, onVerify }) => {
       style={{ backgroundColor: 'rgba(107, 114, 128, 0.75)' }} // Use gray-600 equivalent with 75% opacity
     >
       <div className="relative mx-auto p-6 border w-full max-w-sm shadow-xl rounded-lg bg-white">
-        <h3 className="text-lg font-medium leading-6 text-gray-900 mb-4 text-center">Enter Password for Verification</h3>
+        <h3 className="text-lg font-medium leading-6 text-gray-900 mb-4 text-center">{t("Enter Password for Verification")}</h3>
         {error && <div className="mb-3 p-2 bg-red-100 text-red-700 rounded text-sm">{error}</div>}
         <form onSubmit={handleVerify}>
           <div className="mb-4">
-            <label htmlFor="verificationPassword" className="sr-only">Password</label>
+            <label htmlFor="verificationPassword" className="sr-only">{t("Password")}</label>
             <input
               type="password"
               id="verificationPassword"
@@ -125,7 +127,7 @@ const VerificationModal = ({ isOpen, onClose, storeId, userId, onVerify }) => {
               onChange={(e) => setEnteredPassword(e.target.value)}
               required
               className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
-              placeholder="Password"
+              placeholder={t("Password")}
             />
           </div>
           <div className="flex items-center justify-between mt-6">
@@ -135,7 +137,7 @@ const VerificationModal = ({ isOpen, onClose, storeId, userId, onVerify }) => {
               disabled={isLoading}
               className="px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 disabled:opacity-50"
             >
-              Cancel
+              {t("Cancel")}
             </button>
             <button
               type="submit"

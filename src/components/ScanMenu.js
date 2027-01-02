@@ -264,7 +264,7 @@ const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = 
             <div className="relative bg-white rounded-lg shadow-xl dark:bg-gray-800">
               <div className="flex items-start justify-between p-4 border-b rounded-t ">
                 <h3 className="text-xl font-semibold text-gray-900 ">
-                  Upload Menu Image
+                  {t("Upload Menu Image")}
                 </h3>
                 <button
                   onClick={() => setIsModalOpen(false)}
@@ -273,7 +273,7 @@ const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = 
                   <svg className="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14">
                     <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6" />
                   </svg>
-                  <span className="sr-only">Close modal</span>
+                  <span className="sr-only">{t("Close modal")}</span>
                 </button>
               </div>
               
@@ -290,7 +290,7 @@ const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = 
                         style={{ marginRight: "5px" }}
                         translate="no"
                       />
-                      <label htmlFor="autoGenerateImage">Automatically generate image</label>
+                      <label htmlFor="autoGenerateImage">{t("Automatically generate image")}</label>
                     </div>
                   }
 
@@ -304,13 +304,13 @@ const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = 
                       style={{ marginRight: "5px" }}
                       translate="no"
                     />
-                    <label htmlFor="nonEnglishLanguage">Menu Main language is non-English</label>
+                    <label htmlFor="nonEnglishLanguage">{t("Menu Main language is non-English")}</label>
                   </div>
                 </div>
                 
                 <div className="flex flex-col sm:flex-row gap-4 items-center">
                   <div className="text-center">
-                    <p className="font-medium text-gray-700 mb-2">Sample Menu</p>
+                    <p className="font-medium text-gray-700 mb-2">{t("Sample Menu")}</p>
                     <div 
                       onClick={handleSampleImageUpload}
                       className="cursor-pointer transform hover:scale-105 transition-transform border-2 border-dashed border-gray-300 p-1 hover:border-orange-500"
@@ -321,7 +321,7 @@ const GoogleVisionDemo = ({ reload, store, setFoods, onScanComplete, isButton = 
                         className="max-h-60 object-contain"
                       />
                     </div>
-                    <p className="text-sm text-gray-500 mt-1">Click to use this sample</p>
+                    <p className="text-sm text-gray-500 mt-1">{t("Click to use this sample")}</p>
                   </div>
                   
                   <div className="text-center">

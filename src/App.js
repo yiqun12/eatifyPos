@@ -38,14 +38,7 @@ import Html from './components/Html'
 import { Navigate } from 'react-router-dom';
 import Admin_food from './components/admin_food'
 
-// translation purposes -> can switch to using fetchPost() to grab translation file just like food_array
-import { translations } from './data/translations.js'
 
-// import businessHours
-import { businessHours } from "./data/businessHours";
-
-/// import timezone offsets
-import { timeZones } from "./data/timeZones"
 import Food from './pages/Food'
 import Food_testing from './pages/Food_testing'
 
@@ -123,14 +116,6 @@ function App() {
   const resetDndTest = () => {
     setDndTestKey(prevKey => prevKey + 1); // increment key to force re-render
   };
-
-  useEffect(() => {
-    // Added line to grab translation file (can use the same method as food_data to grab translations file)
-    sessionStorage.setItem("translations", JSON.stringify(translations))
-
-    sessionStorage.setItem("timezoneOffsets", JSON.stringify(timeZones[(businessHours[1])["timezone"]]))
-
-  }, []);
 
   return (
     <BrowserRouter>

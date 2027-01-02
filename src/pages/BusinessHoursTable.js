@@ -1,3 +1,5 @@
+import { defaultOffset } from '../data/timeZones';
+import { useLanguage } from '../Language';
 import React, { useEffect, useState, Fragment } from 'react';
 import Table from 'react-bootstrap/Table';
 import Modal from 'react-bootstrap/Modal';
@@ -59,6 +61,7 @@ function convertTo12HourFormat(timeStr) {
 
 
 function BusinessHoursTable() {
+  const { t } = useLanguage();
 
 
   const storeOpenTime = (sessionStorage.getItem('TitleLogoNameContent') !== null ? JSON.parse(JSON.parse(sessionStorage.getItem('TitleLogoNameContent')).Open_time) : { "0": { "timeRanges": [{ "openTime": "0000", "closeTime": "2359" }], "timezone": "ET" }, "1": { "timeRanges": [{ "openTime": "0000", "closeTime": "2359" }], "timezone": "ET" }, "2": { "timeRanges": [{ "openTime": "0000", "closeTime": "2359" }], "timezone": "ET" }, "3": { "timeRanges": [{ "openTime": "0000", "closeTime": "2359" }], "timezone": "ET" }, "4": { "timeRanges": [{ "openTime": "0000", "closeTime": "2359" }], "timezone": "ET" }, "5": { "timeRanges": [{ "openTime": "0000", "closeTime": "2359" }], "timezone": "ET" }, "6": { "timeRanges": [{ "openTime": "0000", "closeTime": "2359" }], "timezone": "ET" }, "7": { "timeRanges": [{ "openTime": "0000", "closeTime": "2359" }], "timezone": "ET" } });
@@ -114,7 +117,7 @@ function BusinessHoursTable() {
   const handleClose = () => setShow(false);
   const handleShow = () => setShow(true);
 
-  const offset = JSON.parse(sessionStorage.getItem("timezoneOffsets"));
+  const offset = defaultOffset;
   const offsetHours = parseInt(offset["hours"]);
   const offsetMinutes = parseInt(offset["minutes"]);
 
@@ -212,21 +215,6 @@ function BusinessHoursTable() {
   }
 
   // for translations sake
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-
-    return (text) => {
-      if (trans != null && translationsMode != null) {
-        if (trans[text] != null && trans[text][translationsMode] != null) {
-          return trans[text][translationsMode];
-        }
-      }
-
-      return text;
-    };
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
   function getCurrentDayTimeRanges() {
     const currentDayIndex = getCurrentDayIndex();
     const ranges = storeOpenTime[currentDayIndex].timeRanges;
@@ -266,7 +254,7 @@ function BusinessHoursTable() {
 
 
       <div >
-        <span onClick={handleShow} style={{ cursor: "pointer" }} className="underline text-xl"><i className="fas fa-store" style={{ marginRight: '8px' }}></i>Store Info:</span>
+        <span onClick={handleShow} style={{ cursor: "pointer" }} className="underline text-xl"><i className="fas fa-store" style={{ marginRight: '8px' }}></i>{t("Store Info:")}</span>
 
         <span className="notranslate px-2 text-xl">{grabDayTime()}</span>
       </div>
@@ -284,7 +272,7 @@ function BusinessHoursTable() {
         </Modal.Header>
         <Modal.Body>
           <div>
-            View Store Address on Google Maps:
+            {t("View Store Address on Google Maps:")}
             <br></br>
             <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" />
 
@@ -314,7 +302,7 @@ function BusinessHoursTable() {
 
           </div>
           <div>
-            Phone Number:
+            {t("Phone Number:")}
             <span className='notranslate'>
               <a
                 href={`tel:+1${JSON.parse(sessionStorage.getItem('TitleLogoNameContent'))?.Phone}`}

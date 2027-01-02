@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import { tableNow } from '../tableClock';
 import { findTableTimer } from '../tableTimer';
 import React, { useState, useEffect } from 'react';
@@ -97,6 +98,7 @@ export const calculatePriceForBillingRule = (totalMinutes, hourlyRate, ruleId, c
 };
 
 const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, onTableStart, onTableEnd, onRemarksUpdate, onRuleChange, liveTimer, forceStartMode = false }) => {
+  const { isChinese } = useLanguage();
   const [basePrice, setBasePrice] = useState('0.00'); // 基础价格（不可修改）
   const [calculatedFee, setCalculatedFee] = useState('0.00'); // 计算出的台费（有颜色显示）
   const [finalFee, setFinalFee] = useState(''); // 最终台费（用户可输入，空则用计算的）
@@ -214,7 +216,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
   }
 
   function fanyi(input) {
-    return localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(input) : input;
+    return isChinese ? translate(input) : input;
   }
 
   // 数字键盘相关函数  
@@ -849,7 +851,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     <div className="table-timing-modal-overlay">
               <div className="table-timing-modal" style={{ maxWidth: isPC ? '1100px' : '700px', minHeight: '600px' }}>
         <div className="table-timing-modal-header">
-          <h2 className="text-xl font-semibold mb-4">{fanyi("开台计时")} - <span className="notranslate">{tableItem?.name}</span></h2>
+          <h2 className="text-xl font-semibold mb-4">{fanyi("Table Timing")} - <span className="notranslate">{tableItem?.name}</span></h2>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'row', gap: isPC ? '20px' : '0' }}>

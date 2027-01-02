@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
 import './NumberPad.css'; // We'll create this CSS file later
@@ -12,6 +13,7 @@ const NumberPad = ({
   show,
   embedded = false // New property to control embedded mode
 }) => {
+  const { t } = useLanguage();
   // Internal state to control display
   const [internalValue, setInternalValue] = useState(inputValue);
 
@@ -94,12 +96,12 @@ const NumberPad = ({
           <FontAwesomeIcon icon={faBackspace} />
         </button>
         {!embedded && (
-          <button onClick={handleConfirm} className="confirm-button">Confirm</button>
+          <button onClick={handleConfirm} className="confirm-button">{t("Confirm")}</button>
         )}
       </div>
       {!embedded && (
         <div className="number-pad-actions" style={{ marginTop: '8px' }}>
-          <button onClick={onCancel} className="cancel-button" style={{ gridColumn: 'span 3' }}>Cancel</button>
+          <button onClick={onCancel} className="cancel-button" style={{ gridColumn: 'span 3' }}>{t("Cancel")}</button>
         </div>
       )}
     </div>

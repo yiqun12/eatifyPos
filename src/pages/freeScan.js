@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 //import { data } from '../data/data.js'
 import { motion, AnimatePresence } from "framer-motion"
@@ -17,7 +18,7 @@ import { Helmet } from 'react-helmet';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faTimes, faArrowLeft, faPlus, faSearch, faQuestionCircle, faCamera, faTrash, faDownload, faArrowsAlt, faCheckSquare, faLightbulb } from '@fortawesome/free-solid-svg-icons';
 import useDynamicAttributes from '../components/useDynamicAttributes';
-import pinyin from "pinyin";
+import { matchesFood } from '../foodSearch';
 import LazyLoad from 'react-lazy-load';
 
 // 自定义hook useDraggableScroll - 添加在函数组件外部
@@ -114,13 +115,9 @@ const useDraggableScroll = (ref) => {
   }, [ref]);
 };
 
-function convertToPinyin(text) {
-    return pinyin(text, {
-        style: pinyin.STYLE_NORMAL,
-    }).join('');
-}
 
 const Food = ({ store }) => {
+    const { t } = useLanguage();
 
     const {
         attributes,
@@ -204,15 +201,7 @@ const Food = ({ store }) => {
     const params = new URLSearchParams(window.location.search);
     const [selectedFoodType, setSelectedFoodType] = useState("");
     const [selectedName, setSelectedName] = useState('');
-    const [selectedCHI, setSelectedCHI] = useState('');
-    const handleNameChange = (event) => {
-        setSelectedName(event.target.value);
-    };
-
-    // Function to handle the change in the CHI input
-    const handleCHIChange = (event) => {
-        setSelectedCHI(event.target.value);
-    };
+    const handleNameChange = event => setSelectedName(event.target.value);
     const { user, user_loading } = useUserContext();
 
     const scrollingWrapperRef = useRef(null);
@@ -419,25 +408,7 @@ const Food = ({ store }) => {
     //const timesClicked = new Map();
 
 
-    // for translations sake
-    const [translationsMode_, settranslationsMode_] = useState("en");
 
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const t = useMemo(() => {
-        const trans = JSON.parse(sessionStorage.getItem("translations"))
-        const translationsMode = sessionStorage.getItem("translationsMode")
-        settranslationsMode_(sessionStorage.getItem("translationsMode"))
-
-        return (text) => {
-            if (trans != null && translationsMode != null) {
-                if (trans[text] != null && trans[text][translationsMode] != null) {
-                    return trans[text][translationsMode];
-                }
-            }
-
-            return text;
-        };
-    }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
     //const foodTypes = ['burger', 'pizza', 'salad', 'chicken'];
     //      <b style={{fontSize:"20px",color: 'red'}}>ATTENTION: YOU ARE IN ADMIN MODE!</b>
     const [foodTypes, setFoodTypes] = useState([...new Set(JSON.parse(localStorage.getItem(store) || "[]").map(item => item.category))]);
@@ -624,8 +595,7 @@ const Food = ({ store }) => {
     //Click on the image to change:
     //
     useEffect(() => {
-        //console.log("hellooooooooooooooooooooo")
-        syncData();
+        if (user?.uid) syncData();
     }, []);
     const [ChangeCategoryName, setChangeCategoryName] = useState(false);
     const [SelectChangeCategoryName, setSelectChangeCategoryName] = useState('');
@@ -715,7 +685,7 @@ const Food = ({ store }) => {
                     <button className="mr-2">
                         <FontAwesomeIcon icon={faArrowLeft} className="text-gray-800" />
                     </button>
-                    <h1 className="text-xl font-medium text-gray-800">Menu</h1>
+                    <h1 className="text-xl font-medium text-gray-800">{t("Menu")}</h1>
                     <button className="ml-auto">
                         <FontAwesomeIcon icon={faQuestionCircle} className="text-gray-400" />
                     </button>
@@ -726,12 +696,12 @@ const Food = ({ store }) => {
                     <button 
                         className="flex-1 py-3 px-4 text-sm font-medium text-green-700 border-b-2 border-green-700"
                     >
-                        Items
+                        {t("Items")}
                     </button>
                     <button 
                         className="flex-1 py-3 px-4 text-sm font-medium text-gray-500"
                     >
-                        Option Group
+                        {t("Option Group")}
                     </button>
                 </div>
             </div>
@@ -848,17 +818,17 @@ const Food = ({ store }) => {
                             </div>
                             <input
                                 type="text"
-                                placeholder="Search"
+                                placeholder={t("Search")}
                                 className="py-2 pl-9 pr-4 w-28 bg-white border border-gray-200 rounded-full text-sm focus:outline-none"
-                                value={localStorage.getItem("Google-language")?.includes("Chinese") ? selectedCHI : selectedName}
-                                onChange={localStorage.getItem("Google-language")?.includes("Chinese") ? handleCHIChange : handleNameChange}
+                                value={selectedName}
+                                onChange={handleNameChange}
                             />
                         </div>
                         <button className="py-2 px-4 bg-white border border-gray-200 rounded-full text-sm flex-shrink-0">
-                            Out of stock
+                            {t("Out of stock")}
                         </button>
                         <button className="py-2 px-4 bg-white border border-gray-200 rounded-full text-sm flex-shrink-0">
-                            Availability sche...
+                            {t("Availability sche...")}
                         </button>
                     </div>
                     
@@ -884,7 +854,7 @@ const Food = ({ store }) => {
                                             : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-300'
                                             }`}
                                     >
-                                        {foodType && foodType.length > 1 ? t(foodType.charAt(0).toUpperCase() + foodType.slice(1)) : ''}
+                                        {foodType && foodType.length > 0 ? foodType.charAt(0).toUpperCase() + foodType.slice(1) : ''}
                                     </button>
                                 ))}
                             </div>
@@ -897,13 +867,13 @@ const Food = ({ store }) => {
                         // Show Intro Text when no food items exist
                         <div className="pt-10 pb-8 text-center">
                             <h1 className="text-3xl sm:text-4xl font-bold text-orange-600 mb-4">
-                                Visualize Your Menu with AI
+                                {t("Visualize Your Menu with AI")}
                             </h1>
                             <p className="text-gray-600 text-lg mb-6 max-w-3xl mx-auto">
-                                We'll provide recommendations and help you visualize your menu with AI. Simply snap a picture of your menu, and we'll generate images of each dish to help you choose your order more easily.
+                                {t("We'll provide recommendations and help you visualize your menu with AI. Simply snap a picture of your menu, and we'll generate images of each dish to help you choose your order more easily.")}
                             </p>
                             <div className="inline-block bg-orange-100 text-orange-800 px-5 py-2 rounded-full text-sm font-medium shadow-sm">
-                                100% free and powered by 7dollar.delivery's AI
+                                {t("100% free and powered by 7dollar.delivery's AI")}
                             </div>
                             {/* Optionally add a prominent Scan button here? */}
                         </div>
@@ -912,12 +882,7 @@ const Food = ({ store }) => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-24">
                             {foods
                                 .filter(food => selectedFoodType === "" || food.category === selectedFoodType)
-                                .filter(food => selectedName === "" || food.name.toLowerCase().includes(selectedName.toLowerCase()))
-                                .filter(food => {
-                                    if (selectedCHI === "") return true;
-                                    const pinyinCHI = convertToPinyin(food.CHI).toLowerCase();
-                                    return food.CHI.includes(selectedCHI) || pinyinCHI.includes(selectedCHI.toLowerCase());
-                                })
+                                .filter(food => matchesFood(food, selectedName))
                                 .filter(item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称"))
                                 ?.map((item, index) => (
                                     <FoodItem
@@ -1043,7 +1008,7 @@ const Food = ({ store }) => {
                             {/* Modal Header */}
                             <div className="flex items-center justify-between p-4 border-b sticky top-0 bg-white z-10">
                                 <h3 className="text-xl font-semibold text-gray-800">
-                                    Menu Recommendations
+                                    {t("Menu Recommendations")}
                                 </h3>
                                 <button
                                     onClick={() => setIsRecommendationModalOpen(false)}
@@ -1051,7 +1016,7 @@ const Food = ({ store }) => {
                                     className="text-gray-400 bg-transparent hover:bg-gray-200 hover:text-gray-900 rounded-lg text-sm w-8 h-8 ml-auto inline-flex justify-center items-center"
                                 >
                                     <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd"></path></svg>
-                                    <span className="sr-only">Close modal</span>
+                                    <span className="sr-only">{t("Close modal")}</span>
                                 </button>
                             </div>
                             {/* Modal Body - Contains the RecommendationSection */}
@@ -1068,6 +1033,7 @@ const Food = ({ store }) => {
 
 // 食品项组件
 const FoodItem = ({ item, updateItem, deleteFood_array }) => {
+    const { t } = useLanguage();
     const [isModalGeneratePicOpen, setModalGeneratePicOpen] = useState(false);
     const [imgGallery, setImgGallery] = useState([]);
     const [previewUrl, setPreviewUrl] = useState(item.image || add_image); // Use item image or fallback
@@ -1124,19 +1090,6 @@ const FoodItem = ({ item, updateItem, deleteFood_array }) => {
         setImgGallery([]); // Clear gallery when closing
     };
 
-    const t = useMemo(() => {
-        const trans = JSON.parse(sessionStorage.getItem("translations"))
-        const translationsMode = sessionStorage.getItem("translationsMode")
-
-        return (text) => {
-            if (trans != null && translationsMode != null) {
-                if (trans[text] != null && trans[text][translationsMode] != null) {
-                    return trans[text][translationsMode];
-                }
-            }
-            return text;
-        };
-    }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
 
     // Determine screen size (consider moving this to a context or higher-level component if used elsewhere)
     const [width, setWidth] = useState(window.innerWidth);
@@ -1181,7 +1134,7 @@ const FoodItem = ({ item, updateItem, deleteFood_array }) => {
                     >
                         <div className="flex items-start justify-between p-4 border-b rounded-t">
                             <h3 className="text-lg font-semibold text-gray-900 notranslate">
-                                {item.name} {item.CHI} might look like ...
+                                {item.name} {item.CHI} {t("might look like ...")}
                             </h3>
                             <button
                                 onClick={handleModalGeneratePicClose}
@@ -1195,7 +1148,7 @@ const FoodItem = ({ item, updateItem, deleteFood_array }) => {
                         <div className='p-3'>
                             {imgGallery.length === 0 ? (
                                 <div className="flex justify-center items-center h-20">
-                                    <p className="text-gray-500">Generating images...</p>
+                                    <p className="text-gray-500">{t("Generating images...")}</p>
                                 </div>
                             ) : (
                                 <div className="flex flex-wrap gap-2">

@@ -1,3 +1,4 @@
+import { useLanguage } from '../Language';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -83,7 +84,7 @@ export default function SignIn() {
   const emailRef = useRef();
   const [errorVisibility, setErrorVisibility] = useState("none");
   const [error, setError] = useState("");
-  const [language, setLanguage] = useState('en');
+  const { language, preference, setLanguage } = useLanguage();
   const t = translations[language];
 
   // 语言切换处理函数
@@ -132,13 +133,14 @@ export default function SignIn() {
 
               {/* —— 在这里插入中英文切换按钮 —— */}
               <ToggleButtonGroup
-                value={language}
+                value={preference}
                 exclusive
                 onChange={handleLanguageChange}
                 sx={{ mb: 2 }}
                 size="small"
                 aria-label={t.langLabel}
               >
+                <ToggleButton value="auto">{language === "zh" ? "自动" : "Auto"}</ToggleButton>
                 <ToggleButton value="en" aria-label="English">
                   EN
                 </ToggleButton>

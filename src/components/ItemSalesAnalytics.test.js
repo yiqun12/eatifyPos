@@ -1,3 +1,4 @@
+import { LanguageProvider, LanguageSelector } from '../Language';
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ItemSalesAnalytics from './ItemSalesAnalytics';
@@ -34,4 +35,20 @@ test.each(['chart', 'pie'])('%s ranks each metric independently of the table ord
     expect(screen.getByText('11 Quantity')).toBeTruthy();
     expect(screen.getByText('$11.00 Revenue')).toBeTruthy();
   }
+});
+
+test('two different products with the same translation stay separate in Chinese', () => {
+  const rows = [
+    { name: 'Tea A', CHI: '茶', quantity: 2, itemTotalPrice: 4 },
+    { name: 'Tea B', CHI: '茶', quantity: 1, itemTotalPrice: 5 },
+  ];
+  render(<LanguageProvider><LanguageSelector />
+    <ItemSalesAnalytics orders={[{ receiptData: JSON.stringify(rows) }]} />
+  </LanguageProvider>);
+  const picker = screen.getByLabelText('Language / 语言');
+  fireEvent.change(picker, { target: { value: 'zh' } });
+  expect(screen.getByText('总物品数').nextElementSibling.textContent).toBe('2');
+  expect(screen.getByText('总销量').nextElementSibling.textContent).toBe('3');
+  expect(screen.getAllByText('$9.00').length).toBeGreaterThan(0);
+  fireEvent.change(picker, { target: { value: 'auto' } });
 });

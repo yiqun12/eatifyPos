@@ -1,3 +1,5 @@
+import { defaultOffset } from '../data/timeZones';
+import { useLanguage } from '../Language';
 import React, { useState, useEffect, useRef } from 'react'
 //import { data } from '../data/data.js'
 import { motion, AnimatePresence } from "framer-motion"
@@ -20,6 +22,7 @@ import BusinessHoursTable from './BusinessHoursTable.js'
 import { v4 as uuidv4 } from 'uuid';
 
 const Food = () => {
+  const { t, isChinese } = useLanguage();
   //const params = new URLSearchParams(window.location.search);
   const [selectedAttributes, setSelectedAttributes] = useState({});
   const [totalPrice, setTotalPrice] = useState(0); // State to store the total price
@@ -297,7 +300,7 @@ const Food = () => {
   const filternameCHI = (CHI) => {
     setFoods(
       data.filter((item) => {
-        return item.CHI.includes(CHI);
+        return item.CHI?.includes?.(CHI);
       })
     )
   }
@@ -305,7 +308,7 @@ const Food = () => {
 
   const handleInputChange = (event) => {
     setInput(event.target.value);
-    if (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")) {
+    if (isChinese) {
       filternameCHI(event.target.value);
 
     } else {
@@ -415,23 +418,7 @@ const Food = () => {
     return product ? product.quantity : 0;
   };
 
-  const [translationsMode_, settranslationsMode_] = useState("en");
   // for translations sake
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-    settranslationsMode_(sessionStorage.getItem("translationsMode"))
-    return (text) => {
-      if (trans != null && translationsMode != null) {
-        if (trans[text] != null && trans[text][translationsMode] != null) {
-          return trans[text][translationsMode];
-        }
-      }
-
-      return text;
-    };
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
   //const foodTypes = ['burger', 'pizza', 'salad', 'chicken'];
   //const foodTypes = [...new Set(JSON.parse(sessionStorage.getItem("Food_arrays")).map(item => item.category))];
 
@@ -490,7 +477,7 @@ const Food = () => {
 
   // currentDayData is basically businessHours
   function isWithinTimeRange(currentDayData) {
-    const offset = JSON.parse(sessionStorage.getItem("timezoneOffsets"));
+    const offset = defaultOffset;
     const offsetHours = parseInt(offset["hours"]);
     const offsetMinutes = parseInt(offset["minutes"]);
 
@@ -581,7 +568,7 @@ const Food = () => {
 
   if (false) {
     return <p>  <div className="pan-loader">
-      Loading...
+      {t("Loading...")}
     </div></p>;
   } else {
 
@@ -612,7 +599,7 @@ const Food = () => {
                   <div>
                     <span class="notranslate">
 
-                      {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(selectedFoodItem?.CHI) : (selectedFoodItem?.name)}
+                      {(isChinese && selectedFoodItem?.CHI) || selectedFoodItem?.name || selectedFoodItem?.CHI}
                     </span>
                   </div>
                   {Object.entries(selectedFoodItem?.attributesArr)?.map(([attributeName, attributeDetails]) => (
@@ -792,7 +779,7 @@ const Food = () => {
                           <div className="col-span-4">
                             <div>{item?.CHI}</div>
                             <span class="notranslate">
-                              {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? item?.CHI : item?.name}
+                              {(isChinese && item?.CHI) || item?.name || item?.CHI}
                             </span >
                           </div>
 

@@ -1,3 +1,5 @@
+import { defaultOffset } from '../data/timeZones';
+import { useLanguage } from '../Language';
 import { findTableTimer } from '../tableTimer';
 import { groupAndSumItems, lineTotal, optionPrice as TotalAttributePrice } from '../cartLine';
 import { writeCart, readCart, cacheCart } from "../cartRevision";
@@ -19,7 +21,7 @@ import { doc } from "firebase/firestore";
 import { useUserContext } from "../context/userContext";
 import { setDoc } from "firebase/firestore";
 import { v4 as uuidv4 } from 'uuid';
-import pinyin from "pinyin";
+import { matchesFood, categoryLabels } from '../foodSearch';
 import LazyLoad from 'react-lazy-load';
 import { onSnapshot } from "firebase/firestore"; // Make sure to import onSnapshot
 import { faList } from '@fortawesome/free-solid-svg-icons';
@@ -30,15 +32,11 @@ import KeypadModal from '../components/KeypadModal'; // Import KeypadModal compo
 import NumberPad from '../components/NumberPad'; // Import NumberPad component
 import TableTimingModal, { BILLING_RULES, calculatePriceForBillingRule, customTimerConfig, clearBillingRule } from '../components/TableTimingModal';
 
-function convertToPinyin(text) {
-  return pinyin(text, {
-    style: pinyin.STYLE_NORMAL,
-  }).join('');
-}
 
 const isVisibleItem = item => !(item?.name === "Enter Meal Name" && item?.CHI === "填写菜品名称");
 
 const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAllowed, isAllowed, store, selectedTable, view, TaxRate }) => {
+  const { t, isChinese } = useLanguage();
   const initialGlobal = [
     { "type": "外卖", "price": 0, "typeCategory": "要求添加" },
     { "type": "加酱料", "price": 0, "typeCategory": "要求添加" },
@@ -289,6 +287,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
   //console.log(storeValue)
 
   const [data, setData] = useState([]);
+  const categoryNames = useMemo(() => categoryLabels(data, isChinese), [data, isChinese]);
   const [storeInfo, setStoreInfo] = useState({});
   const [foodTypes, setFoodTypes] = useState([]);
   const [foodTypesCHI, setFoodTypesCHI] = useState([]);
@@ -648,43 +647,12 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
       })
     )
   }
-  const filtername = (name) => {
-    setFoods(
-      data.filter((item) => {
-        return item.name.toLowerCase().includes(name.toLowerCase());
-      })
-    )
-  }
-  const filterTypeCHI = (categoryCHI) => {
-    setFoods(
-      data.filter((item) => {
-        return item.categoryCHI === categoryCHI;
-      })
-    )
-  }
-  const filternameCHI = (CHI) => {
-    setFoods(
-      data.filter((item) => {
-        if (CHI === "") {
-          return true;
-        }
-        const pinyinCHI = convertToPinyin(item.CHI).toLowerCase();
-        return item.CHI.includes(CHI) || pinyinCHI.includes(CHI.toLowerCase());
-      })
-    );
-  }
   const [input, setInput] = useState("");
-
   const handleInputChange = (event) => {
-    setInput(event.target.value);
-    if (localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中")) {
-      filternameCHI(event.target.value);
-
-    } else {
-      filtername(event.target.value);
-
-    }
-  }
+    const query = event.target.value;
+    setInput(query);
+    setFoods(data.filter(item => matchesFood(item, query)));
+  };
   // timesClicked is an object that stores the number of times a item is clicked
   //const timesClicked = new Map();
   const modalRef = useRef(null);
@@ -815,7 +783,6 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
     return product ? product.quantity : 0;
   };
 
-  const [translationsMode_, settranslationsMode_] = useState("en");
 
   // 本地翻译数组
   const localTranslations = [
@@ -832,25 +799,10 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
   }
 
   function fanyi(input) {
-    return localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translateLocal(input) || input : input;
+    return isChinese ? translateLocal(input) || input : input;
   }
 
   // for translations sake
-  const trans = JSON.parse(sessionStorage.getItem("translations"))
-  const t = useMemo(() => {
-    const trans = JSON.parse(sessionStorage.getItem("translations"))
-    const translationsMode = sessionStorage.getItem("translationsMode")
-    settranslationsMode_(sessionStorage.getItem("translationsMode"))
-    return (text) => {
-      if (trans != null && translationsMode != null) {
-        if (trans[text] != null && trans[text][translationsMode] != null) {
-          return trans[text][translationsMode];
-        }
-      }
-
-      return text;
-    };
-  }, [sessionStorage.getItem("translations"), sessionStorage.getItem("translationsMode")]);
   //const foodTypes = ['burger', 'pizza', 'salad', 'chicken'];
   // for businessHours
   // getting today's date
@@ -907,7 +859,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
   // currentDayData is basically businessHours
   function isWithinTimeRange(currentDayData) {
-    const offset = JSON.parse(sessionStorage.getItem("timezoneOffsets"));
+    const offset = defaultOffset;
     const offsetHours = parseInt(offset["hours"]);
     const offsetMinutes = parseInt(offset["minutes"]);
 
@@ -1231,7 +1183,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
   if (false) {
     return <p>  <div className="pan-loader">
-      Loading...
+      {t("Loading...")}
     </div></p>;
   } else {
 
@@ -1251,7 +1203,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                   <div className='mb-1 flex flex-col md:flex-row gap-3'>
                     <div className='flex-1'>
                       <h4 className='notranslate'>
-                        {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(selectedFoodItem?.CHI) : (selectedFoodItem?.name)}
+                        {(isChinese && selectedFoodItem?.CHI) || selectedFoodItem?.name || selectedFoodItem?.CHI}
                       </h4>
 
                       <div
@@ -1264,14 +1216,14 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                         <div className="flex flex-row gap-3 mb-2">
                           <div className="w-1/2">
                             <label className="form-label">
-                              {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? "更改理由（比如加蒜）" : "Update Reason (E.g. add garlic)"}
+                              {isChinese ? "更改理由（比如加蒜）" : "Update Reason (E.g. add garlic)"}
 
                             </label>
                             <input
                               type="text"
                               className="form-control"
                               id="customVariantName"
-                              placeholder="Reason for price change"
+                              placeholder={t("Reason for price change")}
                               value={customVariant.name}
                               onChange={(e) =>
                                 setCustomVariant({ ...customVariant, name: e.target.value })
@@ -1282,7 +1234,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                           </div>
 
                           <div className="w-1/2">
-                            <label htmlFor="customVariantPrice" className="form-label">Amount Update (Enter "0" if no change)</label>
+                            <label htmlFor="customVariantPrice" className="form-label">{t("Amount Update (Enter \"0\" if no change)")}</label>
                             <input
                               type="text"
                               className="form-control"
@@ -1304,7 +1256,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                             style={{ whiteSpace: 'nowrap', "display": "inline" }}
                             onClick={() => handleAddCustomVariant(customVariant.name, customVariant.price, count, selectedFoodItem?.id, true)}
                           >
-                            Add <span
+                            {t("Add")} <span
                               className='notranslate'>${customVariant.price === '' ? 0 : customVariant.price}</span>
                           </button>
                           <button
@@ -1313,7 +1265,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                             style={{ whiteSpace: 'nowrap', "display": "inline" }}
                             onClick={() => handleAddCustomVariant(customVariant.name, customVariant.price, count, selectedFoodItem?.id, false)}
                           >
-                            Subtract <span
+                            {t("Subtract")} <span
                               className='notranslate'>${customVariant.price === '' ? 0 : customVariant.price}</span>
                           </button>
                           <button
@@ -1321,7 +1273,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                             type="button"
                             style={{ whiteSpace: 'nowrap', "display": "inline" }}
                           >
-                            Tax Exempt
+                            {t("Tax Exempt")}
                           </button>
 
                         </div>
@@ -1348,7 +1300,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
 
                   {Object.keys(selectedFoodItem?.attributesArr).length > 0 && (
                     <div>
-                      Choose the Revise: (Green-highlighted revise are already chosen)
+                      {t("Choose the Revise: (Green-highlighted revise are already chosen)")}
                     </div>
                   )}
                   {Object.entries(selectedFoodItem?.attributesArr).map(([attributeName, attributeDetails]) => (
@@ -1356,7 +1308,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                     <div key={attributeName}>
                       <p className="mb-1">
                         <span className='text-black' style={{ cursor: "pointer", display: "inline-block" }}>
-                          {attributeName} {attributeDetails.isSingleSelected ? "(Choose 1)" : "(多选)"}
+                          {attributeName} {attributeDetails.isSingleSelected ? t("(Choose 1)") : t("(Multi-select)")}
                         </span>
                       </p>
 
@@ -1408,8 +1360,8 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                   <div>{searchSpeicalFoodQuantity(selectedFoodItem.id, count)}</div> */}
                 </div>
                 <div className="flex justify-between p-4 ">
-                  <button type="button" onClick={() => finishOptions(false)} className="btn btn-danger">Cancel</button>
-                  <button type="button" onClick={() => finishOptions(true)} className="btn btn-success">Confirm</button>
+                  <button type="button" onClick={() => finishOptions(false)} className="btn btn-danger">{t("Cancel")}</button>
+                  <button type="button" onClick={() => finishOptions(true)} className="btn btn-success">{t("Confirm")}</button>
                 </div>
               </div>
             </div>
@@ -1469,8 +1421,8 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                             }}
                           >
                             <div>
-                              {foodType && foodType.length > 1
-                                ? t(foodType.charAt(0).toUpperCase() + foodType.slice(1))
+                              {foodType && foodType.length > 0
+                                ? categoryNames.get(foodType) || foodType
                                 : ''}
                             </div>
                           </button>
@@ -1564,8 +1516,8 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                               className={`rounded-xl px-2 py-2 text-black m-2 ${selectedFoodType === foodType ? "bg-gray-400" : "bg-gray-200"
                                 }`}
                             >
-                              {foodType && foodType.length > 1
-                                ? t(foodType.charAt(0).toUpperCase() + foodType.slice(1))
+                              {foodType && foodType.length > 0
+                                ? categoryNames.get(foodType) || foodType
                                 : ""}
                             </div>
                             {nextFoodType && (
@@ -1578,8 +1530,8 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                                 className={`rounded-xl px-2 py-2 text-black m-2 ${selectedFoodType === nextFoodType ? "bg-gray-400" : "bg-gray-200"
                                   }`}
                               >
-                                {nextFoodType.length > 1
-                                  ? t(nextFoodType.charAt(0).toUpperCase() + nextFoodType.slice(1))
+                                {nextFoodType.length > 0
+                                  ? categoryNames.get(nextFoodType) || nextFoodType
                                   : ""}
                               </div>
                             )}
@@ -1612,7 +1564,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                     <motion.div
                       onClick={(e) => {
                         e.stopPropagation(); // This stops the click from propagating to the parent elements
-                        if (item.CHI.includes("开台")) {
+                        if (item.CHI?.includes?.("开台")) {
                           setSelectedTableItem(item);
                           setIsTableTimingModalOpen(true);
                         } else {
@@ -1658,7 +1610,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                               <div className="col-span-4 ">
                                 <p class="notranslate text-md">
                                   ${(Math.round(item.subtotal * 100) / 100).toFixed(2)}&nbsp;
-                                  {localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? t(item?.CHI) : (item?.name)}
+                                  {(isChinese && item?.CHI) || item?.name || item?.CHI}
                                 </p></div>
 
                               {/* parent div of the quantity and buttons */}
@@ -1675,7 +1627,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                                 gap: "4px",  // 减少按钮之间的间距
                                 alignItems: "center"  // 垂直居中对齐
                               }}>
-                              {!item.CHI.includes("开台") ?
+                              {!item.CHI?.includes?.("开台") ?
 
                                 <button
                                   onClick={(e) => {
@@ -1686,7 +1638,7 @@ const Food = ({ setIsVisible, OpenChangeAttributeModal, setOpenChangeAttributeMo
                                   style={{ whiteSpace: 'nowrap', height: '30px', fontSize: '15px', padding: '2px 8px' }}
                                 >
                                   <i className="bi bi-pencil-square me-1"></i>
-                                  Edit
+                                  {t("Edit")}
                                 </button>
 
                                 :

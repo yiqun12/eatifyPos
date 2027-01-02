@@ -1,3 +1,4 @@
+import { LanguageProvider, LanguageSelector } from '../Language';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getDoc, updateDoc } from 'firebase/firestore';
@@ -135,4 +136,24 @@ test.each([true, false])('never overwrite another tab’s edits (saved: %s)', as
   expect(updateDoc).not.toHaveBeenCalled();
   expect(localStorage.getItem('shop')).toBe(other);
   expect(hasMenuChanges(draft.current)).toBe(true);
+});
+
+test('changing language with a menu draft keeps the edited price and never triggers a save', async () => {
+  const draft = { current: null };
+  render(<LanguageProvider><LanguageSelector /><Food store="shop" menuDraft={draft} /></LanguageProvider>);
+  change(await screen.findByDisplayValue('3'), '11');
+  const picker = screen.getByLabelText('Language / 语言');
+  change(picker, 'zh');
+  expect(screen.getByText('保存更改')).toBeTruthy();
+  expect(screen.getByDisplayValue('11')).toBeTruthy();
+  change(screen.getByPlaceholderText('搜索菜品…'), 'Soup');
+  change(picker, 'en');
+  expect(screen.getByPlaceholderText('Search for items...').value).toBe('Soup');
+  change(screen.getByPlaceholderText('Search for items...'), '');
+  expect(screen.getByDisplayValue('11')).toBeTruthy();
+  expect(hasMenuChanges(draft.current)).toBe(true);
+  expect(updateDoc).not.toHaveBeenCalled();
+  await act(async () => { save(); });
+  expect(JSON.parse(updateDoc.mock.calls[0][1].key)[0].subtotal).toBe('11');
+  change(picker, 'auto');
 });
