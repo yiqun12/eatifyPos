@@ -1,5 +1,7 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { addDoc, setDoc } from 'firebase/firestore';
+import { writeCart } from '../cartRevision';
 import { MyHookProvider } from './myHook';
 import Cart from './inStore_shop_cart';
 
@@ -7,13 +9,18 @@ jest.mock('../firebase/index', () => ({ db: {} }));
 jest.mock('../context/userContext', () => ({ useUserContext: () => ({ user: { uid: 'test' } }) }));
 jest.mock('firebase/firestore', () => ({
   collection: jest.fn(), query: jest.fn(), onSnapshot: () => () => {},
-  setDoc: async () => {}, doc: jest.fn(), addDoc: async () => ({ id: 'test' })
+  setDoc: jest.fn(), doc: () => ({}), addDoc: jest.fn()
 }));
-jest.mock('../cartRevision', () => ({ readCart: key => globalThis.localStorage.getItem(key) }));
+jest.mock('../cartRevision', () => ({ readCart: key => globalThis.localStorage.getItem(key), writeCart: jest.fn() }));
 jest.mock('axios', () => ({}));
 jest.mock('./Hero', () => () => null);
 jest.mock('./PaymentRegular', () => () => null);
 jest.mock('./dnd_test', () => () => null);
+
+beforeEach(() => {
+  localStorage.clear();
+  addDoc.mockResolvedValue({ id: 'test' });
+});
 
 test('exact tender shows zero change and adding a tip never disables collection', () => {
   localStorage.setItem('shop-A', JSON.stringify([{
@@ -31,4 +38,54 @@ test('exact tender shows zero change and adding a tip never disables collection'
   expect(screen.getByText(/^Collect /).disabled).toBe(false);
   fireEvent.change(input, { target: { value: '3.261' } });
   expect(screen.getByText(/^Collect /).disabled).toBe(false);
+});
+
+function renderOrder() {
+  const cart = JSON.stringify([{
+    id: 'tea', count: 'one', name: 'Tea', CHI: '茶', quantity: 1, subtotal: 10, itemTotalPrice: 10, attributeSelected: {}
+  }]);
+  localStorage.setItem('shop-A', cart);
+  localStorage.setItem('shop-A-isSent', cart);
+  return render(<MyHookProvider><Cart store="shop" selectedTable="A" TaxRate={10} /></MyHookProvider>);
+}
+
+afterEach(() => jest.useRealTimers());
+
+test('only a deliberate unpaid confirmation sends the order and clears the table', () => {
+  jest.useFakeTimers();
+  const { container } = renderOrder();
+  const dialog = container.querySelector('dialog');
+  // jsdom does not implement the native modal methods.
+  dialog.showModal = () => dialog.setAttribute('open', '');
+  dialog.close = () => dialog.removeAttribute('open');
+  fireEvent.click(screen.getByText('Mark as Unpaid'));
+  expect(dialog.hasAttribute('open')).toBe(true);
+  expect(dialog.textContent).toContain('Table: A');
+  expect(dialog.textContent).toContain('Total: $11.00');
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(dialog.hasAttribute('open')).toBe(false);
+  expect(localStorage.getItem('shop-A-isSent_startTime')).toBeNull();
+  expect(addDoc).not.toHaveBeenCalled();
+  expect(setDoc).not.toHaveBeenCalled();
+  expect(writeCart).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByText('Mark as Unpaid'));
+  const confirm = screen.getByText('Confirm Unpaid');
+  fireEvent.click(confirm);
+  expect(confirm.disabled).toBe(true);
+  expect(addDoc).not.toHaveBeenCalled();
+  act(() => { jest.advanceTimersByTime(450); });
+  fireEvent.click(confirm);
+  expect(dialog.hasAttribute('open')).toBe(false);
+  expect(addDoc).toHaveBeenCalledTimes(1);
+  expect(addDoc.mock.calls[0][1]).toMatchObject({ powerBy: 'Unpaid', tableNum: 'A', amount: 1100 });
+  expect(writeCart).toHaveBeenCalledWith('shop-A', expect.anything(), expect.objectContaining({ product: '[]' }), setDoc);
+});
+
+test('Edit Total beside the total opens the existing price editor', () => {
+  renderOrder();
+  const edit = screen.getByRole('button', { name: 'Edit Total' });
+  expect(edit.parentElement.textContent).toContain('Total: $11.00');
+  fireEvent.click(edit);
+  expect(screen.getByPlaceholderText('Enter new total price').value).toBe('10.00');
 });
