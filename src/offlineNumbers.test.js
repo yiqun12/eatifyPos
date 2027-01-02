@@ -1,8 +1,9 @@
 /** @jest-environment node */
 import { doc, onSnapshot, runTransaction, writeBatch } from 'firebase/firestore';
 import {
-  currentOrder, issueNumber, orderLabel, persistCart, printableOrder, recoverNumber, watchCounter
+  currentOrder, issueNumber, orderLabel, persistCart, printableOrder, recoverNumber
 } from './serviceOrders';
+import { watchCounter } from './orderCounter';
 
 jest.mock('firebase/firestore', () => ({
   doc: (parent, collection, id) => ({

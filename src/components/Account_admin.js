@@ -1,6 +1,7 @@
 import { resumeCash } from "../cashSettlement";
 import { orderReport } from '../orderReport';
-import { printableOrder, recoverNumber, setOrderZone, watchCounter } from '../serviceOrders';
+import { printableOrder, recoverNumber, setOrderZone } from '../serviceOrders';
+import { watchCounter } from '../orderCounter';
 import ServiceOrderRow from './ServiceOrderRow';
 import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
 import { calibrateTableClock } from '../tableClock';

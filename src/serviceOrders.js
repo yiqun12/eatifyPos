@@ -1,7 +1,8 @@
 // Table is mutable. A service order survives a move, partial payments and the 05:00 boundary.
-import { arrayUnion, doc, getDoc, getDocFromCache, increment, onSnapshot, runTransaction, updateDoc, writeBatch } from 'firebase/firestore';
+import { arrayUnion, doc, getDoc, getDocFromCache, runTransaction, updateDoc, writeBatch } from 'firebase/firestore';
 import moment from 'moment-timezone';
 import { revenueDayKey } from './revenueDates';
+import { assignOffline, counterRef, observeNumber } from './orderCounter';
 
 const zones = new Map();
 const issuing = new Map();
@@ -50,55 +51,6 @@ export function orderLabel(order, day) {
   if (!n) return '';
   const prefix = order.day && day && day !== order.day ? order.day.slice(5).replace('-', '/') + ' ' : '';
   return prefix + '#' + String(n).padStart(3, '0');
-}
-
-// One register while disconnected. Keep the previous day for a 04:59
-// opening whose acknowledgement crosses the store's 05:00 rollover.
-function sequence(store, day, observed) {
-  const key = 'posOrderNumbers:' + store.path;
-  const days = JSON.parse(localStorage.getItem(key) || '{}');
-  const last = days[day] ?? 0;
-  if (!Number.isSafeInteger(last) || last < 0) throw new Error('Invalid order counter');
-  const next = observed ?? last + 1;
-  if (!Number.isSafeInteger(next) || next <= last) return;
-  days[day] = next;
-  for (const old of Object.keys(days).sort().slice(0, -2)) delete days[old];
-  if (!(day in days)) return;
-  localStorage.setItem(key, JSON.stringify(days));
-  return next;
-}
-
-function observe(store, day, number) {
-  if (!Number.isSafeInteger(number) || number < 1) return;
-  try { sequence(store, day, number); }
-  catch { /* A read-only report must still work without local storage. */ }
-}
-
-const counterRef = (store, day) => doc(store, 'OrderCounters', day);
-
-// Prime the register even if the cashier is viewing an older reporting period.
-export function watchCounter(store, day) {
-  return onSnapshot(counterRef(store, day), snap => {
-    observe(store, day, snap.data()?.last);
-  }, warn);
-}
-
-function assignOffline(store, order, batch, candidate) {
-  const { day } = order;
-  let number = candidate;
-  try { number ??= sequence(store, day); }
-  catch { /* Use a distinct emergency label if we cannot persist the counter. */ }
-  if (number) {
-    if (candidate) observe(store, day, candidate);
-    // A submitted transaction may have committed just before losing its reply.
-    // In that case replay its exact value, never a second increment.
-    batch.set(counterRef(store, day), { last: candidate ?? increment(1) }, { merge: true });
-    return { number };
-  }
-  const id = order.id.startsWith('initial-')
-    ? Array.from(crypto.getRandomValues(new Uint8Array(4)), x => x.toString(16).padStart(2, '0')).join('')
-    : order.id.slice(0, 8);
-  return { localNumber: 'L' + id.toUpperCase() };
 }
 
 const orderRef = (store, order) => doc(store, 'Orders', order.id);
@@ -160,7 +112,7 @@ export function issueNumber(store, order, opening) {
     drain(key);
     return offline;
   }).then(number => {
-    observe(store, order.day, number);
+    observeNumber(store, order.day, number);
     return number;
   }).finally(() => {
     finished = true;
@@ -237,7 +189,7 @@ export function linkIntent(store, order, intent) {
 export function recoverNumber(snapshot, order = snapshot.data()) {
   if (!order?.day) return;
   // Historical L-prefixed receipts retain their original labels.
-  if (order.number) observe(snapshot.ref.parent.parent, order.day, order.number);
+  if (order.number) observeNumber(snapshot.ref.parent.parent, order.day, order.number);
   if (!recovery.size && numberOf(order)) return;
   const ref = snapshot.ref;
   if (numberOf(order)) {
