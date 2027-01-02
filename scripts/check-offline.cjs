@@ -137,8 +137,12 @@ test('seat board reuses only unchanged customer layouts and refreshes occupancy'
     const switched = (await show(other)).getZoom() === 1 && fill('C') !== vacant;
     const before = canvas;
     document.querySelector('.admin-mode').click();
-    const reset = await show(other) !== before;
-    return {hidden, resized, occupied, moved, paid, changed, zoomed, switched, reset};
+    // An order snapshot for the same shop must leave the draft open.
+    localStorage.setItem('two-C', '[]');
+    window.dispatchEvent(new MessageEvent('message', {source: window, origin: location.origin, data: other}));
+    const editing = canvas === before && current_mode === 'admin' && fill('C') === vacant;
+    const reset = await show(key) !== before && current_mode === 'customer';
+    return {hidden, resized, occupied, moved, paid, changed, zoomed, switched, editing, reset};
   });
   for (const [step, passed] of Object.entries(result)) assert.equal(passed, true, step);
 });
@@ -221,4 +225,58 @@ test('touch swipes across the seat iframe scroll without opening a table', {time
   await page.touchscreen.tap(...await point('B'));
   await page.waitForFunction(() => events.includes('selected_table B'));
   assert.deepEqual(await page.evaluate(() => events), ['customer mode active', 'selected_table B']);
+});
+
+test('editing on a phone zooms the visible map without changing the table', {timeout: 20000}, async t => {
+  const root = path.resolve(process.env.BUILD_PATH || 'build');
+  const browser = await chromium.launch({channel:'chrome'});
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport:{width:390, height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2
+  });
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    return url.origin === 'http://pos.test' && /^\/(seat\.html|pos-assets\/)/.test(url.pathname)
+      ? route.fulfill({path:path.join(root, url.pathname)}) : route.abort();
+  });
+  await page.goto('http://pos.test/seat.html');
+  await page.evaluate(() => {
+    const key = 'shop_restaurant_seat_arrangement';
+    localStorage.setItem(key, JSON.stringify({chair:[], wall:[], table:[
+      {type:'rect', tableName:'A', width:60, height:60, left:120, top:135}
+    ]}));
+    window.postMessage(key, location.origin);
+  });
+  await page.waitForFunction(() => canvas.getObjects('rect').length === 1);
+  await page.tap('.admin-mode');
+  const view = () => page.evaluate(() => canvas.viewportTransform);
+  await page.tap('#zoom-in');
+  await page.tap('#zoom-in');
+  const zoomed = await view();
+  assert(Math.abs(195 * zoomed[0] + zoomed[4] - 195) < 1);
+  await page.tap('#reset-zoom');
+
+  const y = await page.evaluate(() => canvas.upperCanvasEl.getBoundingClientRect().top + 165);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...xs) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints:xs.map((x, id) => ({id, x, y}))
+  });
+  await touch('touchStart', 150);
+  await touch('touchMove', 165);
+  await touch('touchStart', 165, 255);
+  await touch('touchMove', 120, 300);
+  await touch('touchEnd', 120);
+  await touch('touchMove', 90);
+  await touch('touchEnd');
+  const pinched = await view();
+  assert.equal(pinched[0], 2);
+  assert.equal(pinched[4], -210);
+  const table = await page.evaluate(() => JSON.parse(serializeLayout()).table[0]);
+  assert.deepEqual([table.left, table.top, table.scaleX, table.scaleY], [120, 135, 1, 1]);
+
+  // A fresh single-finger drag still works after the gesture ends.
+  await touch('touchStart', 90);
+  await touch('touchMove', 150);
+  await touch('touchEnd');
+  assert.equal(await page.evaluate(() => canvas.getObjects('rect')[0].left), 150);
 });
