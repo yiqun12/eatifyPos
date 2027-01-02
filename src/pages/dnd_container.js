@@ -587,14 +587,14 @@ function Container(props) {
         user_email: user.email,
       };
       const paid = Number(localStorage.getItem("splitSubtotalCurrentPrice")) + Number(subtotal);
-      localStorage.setItem("splitSubtotalCurrentPrice", paid);
       if (paid === Number(localStorage.getItem("splitSubtotalTotalPrice"))) {
-        settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), payment, "Closed");
+        if (!await settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), payment, "Closed")) return;
         localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`);
       } else {
         addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "success_payment"), payment)
           .catch(error => console.error("Split payment failed", error));
       }
+      localStorage.setItem("splitSubtotalCurrentPrice", paid);
       setIsPaidArray(prev => [...prev, containerId]);
     } catch (e) {
       console.error("Error adding document: ", e);

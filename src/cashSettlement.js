@@ -1,6 +1,6 @@
-import { collection, doc, getDocFromCache } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocFromCache, runTransaction, waitForPendingWrites } from 'firebase/firestore';
 import { commitCarts, readCart } from './cartRevision';
-import { keepOrder } from './serviceOrders';
+import { keepOrder, currentOrder } from './serviceOrders';
 
 // A refresh can interrupt the few milliseconds between pressing Collect and
 // IndexedDB accepting the write. Keep this tab's cash-only batch until then.
@@ -21,13 +21,69 @@ function submit(store, ref, payment, close, marker) {
   if (marker) getDocFromCache(ref).then(snap => { if (snap.exists()) clear(); }).catch(() => {});
 }
 
-export function settleCash(store, payment, close) {
+// Only the last cash payment (or an unpaid close) retires a table. Partial
+// split payments and reader authorizations require separate coordination.
+const closing = new Set();
+
+export async function settleCash(store, payment, close) {
+  const key = store.id + '-' + payment.tableNum;
+  const order = payment.posOrder;
+  const product = readCart(key);
   const ref = doc(collection(store, 'success_payment'));
+  if (!order?.id || navigator.onLine === false) {
+    submitLocal(store, ref, payment, close, product);
+    return true;
+  }
+
+  const table = doc(store, 'Table', key);
+  if (closing.has(table.path)) return false;
+  closing.add(table.path);
+  try {
+    // Check Firestore connectivity before starting a transaction. A register
+    // can have LAN access even while the Firestore client is offline.
+    const snapshot = await getDoc(table);
+    if (snapshot.metadata.fromCache) {
+      if (readCart(key) !== product || currentOrder(key)?.id !== order.id) {
+        window.alert('Table changed. Check the order before collecting.');
+        return false;
+      }
+      submitLocal(store, ref, payment, close, product);
+      return true;
+    }
+    if (snapshot.metadata.hasPendingWrites) await waitForPendingWrites(store.firestore);
+    const nextOrderId = doc(table.parent).id;
+    const accepted = await runTransaction(store.firestore, async tx => {
+      // Firestore retries this read if a second register closes or edits the
+      // table. Do not write to local storage or print inside the retry loop.
+      const latest = (await tx.get(table)).data();
+      if (!product || product === '[]' || latest?.posOrder?.id !== order.id ||
+          latest.product !== product || readCart(key) !== product || currentOrder(key)?.id !== order.id) return false;
+      const date = payment.dateTime;
+      tx.set(ref, payment);
+      tx.set(doc(store, 'TableIsSent', key + '-isSent'), { product: '[]', date });
+      tx.set(table, { product: '[]', date, nextOrderId });
+      tx.set(doc(store, 'Orders', order.id), {
+        ...order, tableNum: payment.tableNum, state: close, closedAt: date
+      }, { merge: true });
+      return true;
+    });
+    if (!accepted) window.alert('Table already closed or changed. No new payment recorded. Check Daily Revenue.');
+    return accepted;
+  } catch (error) {
+    // Never issue another write on an uncertain transaction result.
+    console.error('Checkout confirmation failed', error);
+    window.alert('Checkout not confirmed. Check Daily Revenue and the table before collecting again.');
+    return false;
+  } finally {
+    closing.delete(table.path);
+  }
+}
+
+function submitLocal(store, ref, payment, close, product) {
   let marker;
-  if (payment.posOrder && navigator.onLine === false) {
+  if (payment.posOrder) {
     try {
       const name = prefix(store) + ref.id;
-      const product = readCart(store.id + '-' + payment.tableNum);
       sessionStorage.setItem(name, JSON.stringify({ product, payment, close, savedAt: Date.now() }));
       marker = name;
     } catch {
