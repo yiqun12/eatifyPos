@@ -1,6 +1,6 @@
-import { running, isOwner, endTimedRow } from '../timedItems';
 import { settleCash } from "../cashSettlement";
 import { orderFields, currentOrder } from "../serviceOrders";
+import { moveTableTimers, tableRunning } from '../tableTimer';
 import { groupAndSumItems, lineTotal } from '../cartLine';
 import { writeCart, readCart, commitCarts } from "../cartRevision";
 import React from 'react'
@@ -33,7 +33,7 @@ import { ReactComponent as MinusSvg } from './minus.svg';
 import logo_fork from './logo_fork.png'
 import Hero from './Hero'
 import cuiyuan from './cuiyuan.png'
-import { collection, doc, setDoc, addDoc } from "firebase/firestore";
+import { collection, doc, setDoc, updateDoc, addDoc } from "firebase/firestore";
 import { onSnapshot, query } from 'firebase/firestore';
 import QRCode from 'qrcode.react';
 
@@ -97,6 +97,33 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   useEffect(() => {
     setProducts(JSON.parse(readCart(cartKey) || "[]"));
   }, [id, cartKey]);
+
+  const liveTimer = selectedTableItem?.posTimer && products?.find(row =>
+    row.id === selectedTableItem.id && row.count === selectedTableItem.count
+  )?.posTimer;
+  useEffect(() => {
+    // A different register may have ended or moved this opening.
+    if (selectedTableItem?.posTimer && !liveTimer) {
+      setIsTableTimingModalOpen(false);
+      setSelectedTableItem(null);
+    }
+  }, [selectedTableItem, liveTimer]);
+
+  // 监听来自TableTimingModal的更新事件
+  useEffect(() => {
+    const handleCartUpdate = (event) => {
+      const { store: eventStore, selectedTable: eventTable } = event.detail;
+      // 只有当事件是针对当前购物车时才更新
+      if (eventStore === store && eventTable === selectedTable) {
+        saveId(Math.random()); // 触发重新渲染
+      }
+    };
+
+    window.addEventListener('cartUpdated', handleCartUpdate);
+    return () => {
+      window.removeEventListener('cartUpdated', handleCartUpdate);
+    };
+  }, [store, selectedTable, saveId]);
 
   // 新增：页面加载时检查和恢复所有定时器
   useEffect(() => {
@@ -234,7 +261,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "Enter service fee by amount", output: "输入服务费金额" },
     { input: "No service fee", output: "无服务费" },
     { input: "Apply", output: "应用" },
-    { input: "End on original register", output: "请在开台设备结台" },
     { input: "Unfinished Tables Warning", output: "未结台提醒" },
     { input: "There are unfinished tables that need to be ended before payment.", output: "有未结台的桌子需要先结台才能支付。" },
     { input: "Please end all tables first, then proceed with payment.", output: "请先结台所有桌子，再进行支付。" },
@@ -267,48 +293,59 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     }
   };
 
-  // A dialog can outlive its row (expiry, transfer or removal on another register).
-  const updateTimedItem = (item, change) => {
-    const rows = JSON.parse(readCart(cartKey) || "[]");
-    const i = rows.findIndex(row => row.id === item.id && row.count === item.count);
-    const timer = rows[i]?.posTimer;
-    if (i < 0 || !running(store, rows[i]) || timer?.startedAt !== item.posTimer?.startedAt ||
-        (timer && (!isOwner(timer) || (timer.dueAt <= Date.now() && timer.action === 'Auto Checkout')))) {
-      setIsTableTimingModalOpen(false);
-      return false;
-    }
-    rows[i] = change(rows[i]);
-    SetTableInfo(cartKey, JSON.stringify(rows));
-    setProducts(rows);
-    saveId(Math.random());
-    return rows[i];
+  // 开台成功后的回调函数（购物车中的商品已经存在，不需要重复添加）
+  const handleTableStartFromCart = (tableItem) => {
+    // 购物车中的商品已经存在，开台成功后只需要刷新状态
+    console.log('开台成功:', tableItem.name);
   };
 
-  const handleTableEnd = (item, fee) => updateTimedItem(item, row => endTimedRow(row, fee));
-  const updateRemarks = (item, remarks) => {
-    const updated = updateTimedItem(item, row => ({
-      ...row, tableRemarks: remarks, attributeSelected: {
-        ...row.attributeSelected, '备注': remarks ? [remarks] : []
+  // 结台成功后的回调函数
+  const handleTableEnd = (tableItem, finalPrice, endedAtTime) => { // Added endedAtTime parameter
+    if (tableItem) {
+      // 更新购物车中对应商品的价格
+      console.log("Table ended for:", tableItem, "Final Price:", finalPrice, "Ended At:", endedAtTime);
+      let products_ = JSON.parse(readCart(store + "-" + selectedTable) || "[]"); // Ensure products_ is an array
+
+      if (Array.isArray(products_) && products_.length > 0) {
+        // 找到对应的开台商品 - 使用更准确的查找方式
+        const productIndex = products_.findIndex(product =>
+          product.id === tableItem.id &&
+          // product.isTableItem && // Consider if this flag is reliably set, or rely on other attributes
+          product.attributeSelected &&
+          product.attributeSelected['开台商品'] && // This is a key identifier
+          product.count === tableItem.count && (!tableItem.posTimer || product.posTimer?.timerSetAt === tableItem.posTimer.timerSetAt)
+        );
+
+        if (productIndex !== -1) {
+          // Create a new array for products to trigger state update correctly
+          const updatedProductsArray = [...products_];
+
+          // 更新商品价格和相关信息
+          updatedProductsArray[productIndex] = {
+            ...updatedProductsArray[productIndex],
+            ...(tableItem.posTimer && { posTimer: null }),
+            subtotal: finalPrice, // This is the total timed charge
+            itemTotalPrice: Math.round(finalPrice * updatedProductsArray[productIndex].quantity * 100) / 100,
+            // Optionally, you can store information about the timing being ended
+            // For example, by adding a property or modifying an attribute:
+            // attributeSelected: {
+            //   ...updatedProductsArray[productIndex].attributeSelected,
+            //   '已结台': true,
+            //   '结台时间': endedAtTime ? endedAtTime.toISOString() : new Date().toISOString(),
+            //   '最终费用': finalPrice
+            // }
+          };
+
+          // 保存更新后的购物车
+          SetTableInfo(store + "-" + selectedTable, JSON.stringify(updatedProductsArray));
+          // 触发重新渲染 - 使用saveId而不是刷新页面
+          saveId(Math.random()); // This should trigger re-read from localStorage via useEffect
+        } else {
+          console.warn("Ended table item not found in cart for update:", tableItem, "Current cart:", products_);
+        }
       }
-    }));
-    if (updated) setSelectedTableItem(updated);
-  };
-  const updateBilling = (item, settings) => {
-    const updated = updateTimedItem(item, row => ({
-      ...row, posTimer: { ...row.posTimer, ...settings }
-    }));
-    if (updated) setSelectedTableItem(updated);
-    return !!updated;
-  };
-
-  useEffect(() => {
-    if (selectedTableItem?.posTimer && !products.some(row =>
-      row.count === selectedTableItem.count && row.id === selectedTableItem.id &&
-      row.posTimer?.startedAt === selectedTableItem.posTimer.startedAt)) {
-      setIsTableTimingModalOpen(false);
-      setSelectedTableItem(null);
     }
-  }, [products, selectedTableItem]);
+  };
 
   /**check if its mobile/browser */
   const [width, setWidth] = useState(window.innerWidth);
@@ -1316,7 +1353,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   // 检查是否有未结台的桌子
   const [paymentSource, setPaymentSource] = useState();
   const checkUnfinishedTables = rows => {
-    if (!rows.some(row => running(store, row))) return false;
+    if (!rows.some(row => tableRunning(store, row))) return false;
     setShowUnfinishedTableWarning(true);
     return true;
   };
@@ -1480,9 +1517,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     setDndTestKey(prevKey => prevKey + 1); // increment key to force re-render
   };
   const mergeProduct = async (table_name) => {
-    ///combine toble
-
-
     if (table_name === selectedTable) return;
     const targetKey = store + "-" + table_name;
     const source = currentOrder(cartKey);
@@ -1496,13 +1530,17 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       ...JSON.parse(localStorage.getItem(targetKey + "-isSent") || "[]")]);
     const date = new Date().toISOString().slice(0, 22).replace(/[T:.]/g, '-');
     try {
-      await commitCarts(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), date, [
+      const pendingMove = commitCarts(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), date, [
         { key: targetKey, product: JSON.stringify(combined), sent: JSON.stringify(sent),
           action: moving ? { transfer: source, legacy: !source } : {} },
         { key: cartKey, product: '[]', sent: '[]',
           action: moving ? { close: 'Moved' } : { close: 'Merged', mergedInto: target?.id } }
       ]);
+      // Move pre-sync local timers as soon as the optimistic batch moves the cart.
+      moveTableTimers(store, selectedTable, table_name, sourceRows);
+      await pendingMove;
     } catch (error) {
+      moveTableTimers(store, table_name, selectedTable, sourceRows);
       console.error('Table move failed', error);
     }
   };
@@ -1686,13 +1724,11 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                               Edit
                             </button> : <></>}
                           {/* 开台/结台按钮 */}
-                          {running(store, product) && (
-                            <button disabled={!!product.posTimer && !isOwner(product.posTimer)}
+                          {tableRunning(store, product) && (
+                            <button
                               onClick={() => {
                                 // 创建商品对象用于结台
                                 const tableItemData = {
-                                  posTimer: product.posTimer,
-                                  tableRemarks: product.tableRemarks,
                                   id: product.id,
                                   name: product.name,
                                   CHI: product.CHI || product.name, // Ensure CHI name is passed
@@ -1702,6 +1738,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                                   subtotal: parseFloat(product.subtotal) || 0,
                                   image: product.image,
                                   attributeSelected: product.attributeSelected || {},
+                                  posTimer: product.posTimer,
                                   count: product.count, // Essential for unique identification and timer lookup
                                   // quantity: product.quantity, // Not directly used by modal for rate calculation if subtotal is hourly rate
                                   // isTableItem: product.isTableItem, // Pass if used by handleTableEnd or for other logic
@@ -1713,7 +1750,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                               style={{ whiteSpace: 'nowrap', height: '30px', fontSize: '15px', padding: '2px 8px' }}
                             >
                               <i className="bi bi-stop-circle me-1"></i>
-                              {fanyi(product.posTimer && !isOwner(product.posTimer) ? "End on original register" : "End Table")}
+                              {fanyi("End Table")}
                             </button>
                           )}
                         </div>
@@ -2436,9 +2473,17 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         selectedTable={selectedTable}
         store={store}
         tableItem={selectedTableItem}
-        onBillingUpdate={updateBilling}
+        onTableStart={handleTableStartFromCart}
         onTableEnd={handleTableEnd}
-        onRemarksUpdate={updateRemarks}
+        liveTimer={liveTimer}
+        onRuleChange={(item, settings) => {
+          const ref = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", cartKey);
+          // A delayed offline rule change must never write back an old cart.
+          updateDoc(ref, {
+            [`timerRules.${item.count}`]: { timerSetAt: item.posTimer.timerSetAt, ...settings }
+          }).catch(error => console.error('Table rule sync failed', error));
+        }}
+        onRemarksUpdate={SetTableInfo} // 传递SetTableInfo函数用于保存备注到数据库
         fanyi={fanyi} // Pass the fanyi function as a prop
       />
 

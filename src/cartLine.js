@@ -28,8 +28,10 @@ export function groupAndSumItems(items) {
   const groups = new Map();
   // Keep the original row ID when a new item is prepended to the cart.
   for (const item of [...items].reverse()) {
-    const key = item.id + '-' + JSON.stringify(item.attributeSelected) +
-      (item.isTableItem ? '-' + item.count : '');
+    // Two openings can share a timestamp and product but have independent timers.
+    const key = item.isTableItem && item.count
+      ? JSON.stringify([item.id, item.count])
+      : item.id + '-' + JSON.stringify(item.attributeSelected);
     const previous = groups.get(key);
     const total = lineTotal(item);
     if (!previous) {

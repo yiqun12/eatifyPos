@@ -1,52 +1,6 @@
-import { doc, getDocFromCache, setDoc as writeDocument, writeBatch } from "firebase/firestore";
+import { cartWithTimerRules } from './tableTimer';
+import { doc, getDocFromCache, writeBatch } from "firebase/firestore";
 import { currentOrder, persistCart, keepOrder, storedOrder } from "./serviceOrders";
-
-import { expireRow, isOwner } from './timedItems';
-
-// One alarm per occupied table, independent of modal lifetime. Cart snapshots,
-// moves and rollback all replace the alarm. Never write an old captured cart.
-const alarms = new Map();
-
-function cancelAlarm(key) {
-  clearTimeout(alarms.get(key)?.id);
-  alarms.delete(key);
-}
-
-export function stopTableAlarms(storePath) {
-  for (const [key, alarm] of alarms) {
-    if (alarm.storePath === storePath) cancelAlarm(key);
-  }
-}
-
-function scheduleTable(key, product, ref) {
-  if (!ref?.parent?.parent) return;
-  let due = Infinity;
-  if (product?.includes('"posTimer"')) {
-    for (const { posTimer: timer } of JSON.parse(product)) {
-      if (timer?.dueAt && isOwner(timer)) due = Math.min(due, timer.dueAt);
-    }
-  }
-  const storePath = ref.parent.parent.path;
-  const current = alarms.get(key);
-  if (current && current.due === due && current.storePath === storePath) return;
-  cancelAlarm(key);
-  if (!Number.isFinite(due)) return;
-  const id = setTimeout(() => {
-    alarms.delete(key);
-    const raw = readCart(key) || '[]';
-    const rows = JSON.parse(raw);
-    const now = Date.now();
-    const updated = rows.map(row => expireRow(row, now));
-    if (updated.every((row, i) => row === rows[i])) {
-      scheduleTable(key, raw, ref);
-      return;
-    }
-    const date = new Date(now).toISOString().slice(0, 22).replace(/[T:.]/g, '-');
-    writeCart(key, ref, { date, product: JSON.stringify(updated) }, writeDocument)
-      .catch(error => console.error('Timed item update failed', error));
-  }, Math.min(2147483647, Math.max(0, due - Date.now())));
-  alarms.set(key, { due, storePath, id });
-}
 
 // Revisions are comparable only within this page, never across devices.
 const writer = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
@@ -104,13 +58,12 @@ function clearPending(key, revision) {
 }
 
 export function forgetCart(key) {
-  cancelAlarm(key);
   keepOrder(key, null);
   latest.delete(key);
   volatile.delete(key);
 }
 
-export function applyCartSnapshot(key, data, hasPendingWrites = false, ref) {
+export function applyCartSnapshot(key, data, hasPendingWrites = false) {
   const state = latest.get(key);
   const revision = data.posCartRevision;
   if (hasPendingWrites && revision && revision.writer !== writer &&
@@ -131,7 +84,6 @@ export function applyCartSnapshot(key, data, hasPendingWrites = false, ref) {
     readCart(key) !== data.product;
   keepOrder(key, data.posOrder, data);
   cacheCart(key, data.product);
-  if (ref) scheduleTable(key, data.product, ref);
   if (concurrentOpen) window.alert("Two registers opened this table together. Check the items before sending or charging.");
   return true;
 }
@@ -161,7 +113,6 @@ export function writeCart(key, ref, data, setDoc, action) {
   // Older offline writes can wait for hours. Only the newest needs the cart.
   if (previous) previous.product = undefined;
   cacheCart(key, data.product);
-  scheduleTable(key, data.product, ref);
   try {
     localStorage.setItem(pendingKey(key), token(revision));
   } catch { /* Keep the cart usable even if there is no space for the hint. */ }
@@ -186,18 +137,13 @@ export function writeCart(key, ref, data, setDoc, action) {
         if (!snapshot.exists() || cached.posCartRevision?.writer !== writer ||
             cached.posCartRevision?.seq !== state.seq) {
           data = cached;
-          restored = cached?.product ?? "[]";
+          restored = cached ? cartWithTimerRules(cached) ?? "[]" : "[]";
           restoredOrder = cached?.posOrder;
         }
       } catch { /* No cached document. Restore the pre-write cart and its identity together. */ }
       if (latest.get(key) === state && !state.superseded) {
         keepOrder(key, restoredOrder, data);
         cacheCart(key, restored);
-        // Never loop on a refused write for an already-expired timer.
-        cancelAlarm(key);
-        if (JSON.parse(restored || '[]').every(row => !row.posTimer?.dueAt || row.posTimer.dueAt > Date.now())) {
-          scheduleTable(key, restored, ref);
-        }
       }
       state.priorOrder = null;
       state.fallback = null;

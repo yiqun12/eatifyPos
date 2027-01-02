@@ -91,7 +91,7 @@ test('clearing the table before confirmation still produces no receipt', () => {
   expect(payments()).toHaveLength(0);
 });
 
-const remoteTimer = { ...tea, isTableItem: true, posTimer: { register: 'peer', startedAt: 1000 } };
+const remoteTimer = { ...tea, isTableItem: true, posTimer: { timerSetAt: 1000, hourlyRate: 60, billingRule: 'exact_minute' } };
 
 test.each(['Cash Pay', 'Card Pay', 'Mark as Unpaid', 'Split Payment'])(
   'a timer received from another register prevents %s', action => {

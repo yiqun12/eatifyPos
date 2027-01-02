@@ -1,4 +1,4 @@
-import { paymentAllowed, canCloseAfterCard } from "../timedItems";
+import { paymentAllowed, canCloseAfterCard } from "../paymentGuard";
 import { currentOrder, linkIntent } from "../serviceOrders";
 import { writeCart, readCart } from "../cartRevision";
 import React from 'react';

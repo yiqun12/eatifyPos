@@ -2,7 +2,11 @@ import { resumeCash } from "../cashSettlement";
 import { orderReport } from '../orderReport';
 import { printableOrder, recoverNumber, setOrderZone } from '../serviceOrders';
 import ServiceOrderRow from './ServiceOrderRow';
-import { applyCartSnapshot, forgetCart, stopTableAlarms } from "../cartRevision";
+import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
+import { calibrateTableClock } from '../tableClock';
+import { cartWithTimerRules } from '../tableTimer';
+import { createTableTimers } from '../sharedTableTimers';
+import { applyCartSnapshot, forgetCart } from "../cartRevision";
 //import Navbar from './Navbar'
 import 'bootstrap/dist/css/bootstrap.css';
 import React, { useState, useEffect, useRef } from 'react';
@@ -273,6 +277,7 @@ const Account = () => {
         { input: "Sales Analytics", output: "销量分析" },
         { input: "Daily Revenue", output: "每日收入" },
         { input: "Monthly reports require an internet connection.", output: "离线时无法查看月报，请联网后再试。" },
+        { input: "Offline sales data may be incomplete. Reconnect to verify the totals.", output: "离线数据可能不完整，请联网核实营业额。" },
         { input: "Waiting for monthly sales to sync…", output: "正在等待月报数据同步…" },
         { input: "Show Chart", output: "显示折线图" },
         { input: "Hide Chart", output: "隐藏折线图" },
@@ -359,7 +364,7 @@ const Account = () => {
     const isPC = width >= 1024;
     const isLocalhost =
         window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    const { user, user_loading, promise, logoutUser } = useUserContext();
+    const { promise, logoutUser, user, user_loading } = useUserContext();
 
     const [activeTab, setActiveTab] = useState('');
     const [activeStoreTab, setActiveStoreTab] = useState('');
@@ -376,6 +381,10 @@ const Account = () => {
         if (!user || !user.uid) return;
         if (!storeID) return;
         const collectionRef = collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "Table");
+        const timers = createTableTimers(db, () => saveId(Math.random()), true);
+        const stopClock = onValue(databaseRef(getDatabase(), '.info/serverTimeOffset'), snap => {
+            if (calibrateTableClock(snap.val())) timers.reschedule();
+        });
         let active = true;
         let unsubscribe;
         const subscribe = () => {
@@ -395,9 +404,14 @@ const Account = () => {
                     }
                     // On reopen the first snapshot reflects what actually reached IndexedDB.
                     // A pending marker left by a closed tab must not hide it.
-                    applyCartSnapshot(doc.id, doc.data(), change.type === "modified" && doc.metadata.hasPendingWrites, doc.ref);
+                    const data = doc.data();
+                    data.product = cartWithTimerRules(data);
+                    if (applyCartSnapshot(doc.id, data, change.type === "modified" && doc.metadata.hasPendingWrites)) {
+                        timers.update(doc.ref, data.product);
+                    }
                 } else if (change.type === "removed") {
                     setDocIds(prevDocIds => prevDocIds.filter(id => id !== docId));
+                    timers.clear(doc.id);
                     forgetCart(doc.id);
                 }
             });
@@ -405,7 +419,7 @@ const Account = () => {
             saveId(Math.random());
         };
         resumeCash(collectionRef.parent).then(subscribe, subscribe);
-        return () => { active = false; unsubscribe?.(); stopTableAlarms(collectionRef.parent.path); };
+        return () => { active = false; stopClock(); timers.dispose(); unsubscribe?.(); };
     }, [storeID, user?.uid]); // Dependencies for useEffect
 
 
@@ -2310,9 +2324,17 @@ const Account = () => {
         checkPasswordStatus();
     }, [storeID, showSection, user?.uid]); // Rerun if store, section, or user changes
 
+    const offlineDayNotice = (!isOnline || !browserOnline) && !endDate && startDate < today && (
+        <div role="status" className="alert alert-warning my-2">
+            {fanyi('Offline sales data may be incomplete. Reconnect to verify the totals.')}
+        </div>
+    );
     const renderItemAnalytics = () => isMonth && monthPending
         ? <div role="status" className="p-6">{fanyi('Waiting for monthly sales to sync…')}</div>
-        : <ItemSalesAnalytics orders={paidOrders} dateRange={{ startDate, endDate }} />;
+        : <>
+            {offlineDayNotice}
+            <ItemSalesAnalytics orders={paidOrders} dateRange={{ startDate, endDate }} />
+        </>;
 
     return (
         <div>
@@ -4428,6 +4450,7 @@ const Account = () => {
 
                                                         </div>
 
+                                                        {offlineDayNotice}
                                                         {showChart ?
                                                             <div className="mt-3 mb-3">
                                                                 <div className="d-flex justify-content-between align-items-center mb-2">

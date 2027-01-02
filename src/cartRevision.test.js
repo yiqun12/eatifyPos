@@ -1,5 +1,5 @@
 /** @jest-environment node */
-jest.mock("firebase/firestore", () => ({ getDocFromCache: jest.fn(), setDoc: jest.fn() }));
+jest.mock("firebase/firestore", () => ({ getDocFromCache: jest.fn() }));
 
 beforeEach(() => {
   jest.resetModules();
@@ -158,58 +158,22 @@ test("a pending editor reads the other page's newer edit during handoff", async 
   expect(first.readCart("A")).toBe("[]");
 });
 
-describe('timed cart snapshots', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
-
-  function table() {
-    const { setDoc } = require('firebase/firestore');
-    const { applyCartSnapshot, stopTableAlarms } = require('./cartRevision');
-    const { billingSettings, startTiming } = require('./timedItems');
-    setDoc.mockResolvedValue(undefined);
-    const row = { count: 'one', quantity: 1, posTimer:
-      startTiming(60, billingSettings('exact_minute'), 'Auto Checkout', 10) };
-    const snapshot = (key, rows) => applyCartSnapshot(key,
-      { product: JSON.stringify(rows), posOrder: { id: 'same-ticket' } }, false,
-      { id: key, parent: { id: 'Table', parent: { id: 's', path: 'shops/s' } } });
-    return { row, snapshot, setDoc, stopTableAlarms };
-  }
-
-  test('moving and editing a row reuses the deadline and charges only the target cart', () => {
-    const { row, snapshot, setDoc } = table();
-    snapshot('s-A', [row]);
-    jest.advanceTimersByTime(240000);
-    snapshot('s-C', [row]);
-    snapshot('s-A', []);
-    snapshot('s-C', [{ ...row, posTimer: { ...row.posTimer, billingRule: 'first_hour_block_then_15min' } }]);
-    jest.advanceTimersByTime(360000);
-    expect(setDoc).toHaveBeenCalledTimes(1);
-    const [target, data] = setDoc.mock.calls[0];
-    expect(target.id).toBe('s-C');
-    expect(data.posOrder.id).toBe('same-ticket');
-    expect(JSON.parse(data.product)[0]).toMatchObject({ posTimer: null, itemTotalPrice: 60 });
-  });
-
-  test('a remote deletion and an account switch disarm old timers', () => {
-    const { row, snapshot, setDoc, stopTableAlarms } = table();
-    snapshot('s-A', [row]);
-    snapshot('s-A', []);
-    expect(jest.getTimerCount()).toBe(0);
-    snapshot('s-B', [row]);
-    stopTableAlarms('shops/s');
-    jest.advanceTimersByTime(600001);
-    expect(setDoc).not.toHaveBeenCalled();
-  });
-
-  test('two deadlines on the same table use one pending alarm', () => {
-    const { row, snapshot, setDoc } = table();
-    const later = { ...row, count: 'two', posTimer: { ...row.posTimer, dueAt: row.posTimer.dueAt + 60000 } };
-    snapshot('s-A', [row, later]);
-    snapshot('s-A', [row, later]);
-    expect(jest.getTimerCount()).toBe(1);
-    jest.advanceTimersByTime(660000);
-    expect(setDoc).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(setDoc.mock.calls[1][1].product).map(x => x.itemTotalPrice)).toEqual([10, 11]);
-    expect(jest.getTimerCount()).toBe(0);
+test("a rejected edit restores both the ticket and its latest shared timer rule", async () => {
+  const { readCart, writeCart, applyCartSnapshot } = require("./cartRevision");
+  const { currentOrder } = require("./serviceOrders");
+  const { getDocFromCache } = require("firebase/firestore");
+  const key = "shop-A";
+  const row = { id: "pool", count: "opening", isTableItem: true,
+    posTimer: { timerSetAt: 1000, hourlyRate: 60, absoluteEndTime: 601000, billingRule: "exact_minute" } };
+  const product = JSON.stringify([row]);
+  applyCartSnapshot(key, { product, posOrder: { id: "old" } });
+  const cached = { product, posOrder: { id: "active", number: 7 },
+    timerRules: { opening: { timerSetAt: 1000, billingRule: "first_hour_block_then_15min" } } };
+  getDocFromCache.mockResolvedValueOnce({ exists: () => true, data: () => cached });
+  await expect(writeCart(key, {}, { product: "[]" }, () => Promise.reject(new Error("denied"))))
+    .rejects.toThrow("denied");
+  expect(currentOrder(key)).toEqual(cached.posOrder);
+  expect(JSON.parse(readCart(key))[0].posTimer).toEqual({
+    ...row.posTimer, billingRule: "first_hour_block_then_15min"
   });
 });

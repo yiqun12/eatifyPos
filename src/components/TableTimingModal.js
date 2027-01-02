@@ -1,3 +1,5 @@
+import { tableNow } from '../tableClock';
+import { findTableTimer } from '../tableTimer';
 import React, { useState, useEffect } from 'react';
 import './TableTimingModal.css';
 import { v4 as uuidv4 } from 'uuid';
@@ -5,11 +7,96 @@ import Modal from 'react-modal';
 import NumberPad from './NumberPad';
 
 // Define and Export billing rules
-import { BILLING_RULES, calculatePriceForBillingRule, customTimerConfig, clearBillingRule } from '../billingRules';
-import { startTiming, billingSettings } from '../timedItems';
-export { BILLING_RULES, calculatePriceForBillingRule, customTimerConfig, clearBillingRule };
+export const BILLING_RULES = {
+  RULE_1: 'first_hour_block_then_15min',      // 首小时(不足按1小时), 后续15分钟计费
+  RULE_2: 'first_half_hour_block_then_15min', // 首半小时(不足按半小时), 半到1小时(按1小时), 后续15分钟计费
+  RULE_3: 'first_hour_block_then_30min',      // 首小时(不足按1小时), 后续30分钟计费
+  RULE_4: 'first_hour_block_then_minute',     // 首小时(不足按1小时), 后续分钟计费
+  RULE_5: 'exact_minute',                     // 按分钟计费
+  RULE_6: 'first_40min_30min_or_hour_then_10min', // 不足40分钟按30分钟，超过40分钟不足1小时按1小时，1小时后每10分钟
+  CUSTOM_RULE: 'custom_rule',                 // 新增自定义规则
+};
 
-const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, onTableStart, onTableEnd, onRemarksUpdate, onBillingUpdate, forceStartMode = false }) => {
+// Exportable utility function for price calculation
+export function customTimerConfig(timer) {
+  // Fall back per field to the same defaults used when opening a new table.
+  const segment = value => {
+    const n = typeof value === 'string' ? Number(value) : value;
+    return Number.isSafeInteger(n) && n > 0 ? n : 15;
+  };
+  return {
+    firstBlockDuration: Number(timer?.customFirstBlockDuration) === 30 ? 30 : 60,
+    initialSegmentMinutes: segment(timer?.customInitialSegmentMinutes),
+    subsequentSegmentMinutes: segment(timer?.customSubsequentSegmentMinutes)
+  };
+}
+
+export function clearBillingRule(prefix) {
+  for (const suffix of ["billingRule", "customFirstBlock", "customInitialSegment", "customSubsequentSegment"]) {
+    localStorage.removeItem(prefix + "-" + suffix);
+  }
+}
+
+export const calculatePriceForBillingRule = (totalMinutes, hourlyRate, ruleId, customRuleConfig) => {
+    const minsElapsed = Math.max(0, totalMinutes);
+    const hourlyCents = Math.round(Math.max(0, hourlyRate) * 100);
+    if (hourlyCents === 0) return 0;
+
+    // Keep each rule in minutes. Round only once, after all blocks are added.
+    let billedMinutes;
+    switch (ruleId) {
+        case BILLING_RULES.RULE_1:
+            billedMinutes = 60 + Math.ceil(Math.max(0, minsElapsed - 60) / 15) * 15;
+            break;
+        case BILLING_RULES.RULE_2:
+            billedMinutes = minsElapsed <= 30 ? 30 : 60 + Math.ceil(Math.max(0, minsElapsed - 60) / 15) * 15;
+            break;
+        case BILLING_RULES.RULE_3:
+            billedMinutes = 60 + Math.ceil(Math.max(0, minsElapsed - 60) / 30) * 30;
+            break;
+        case BILLING_RULES.RULE_4:
+            billedMinutes = Math.max(60, minsElapsed);
+            break;
+        case BILLING_RULES.RULE_5:
+            billedMinutes = minsElapsed;
+            break;
+        case BILLING_RULES.RULE_6:
+            if (minsElapsed <= 0) billedMinutes = 0;
+            else if (minsElapsed <= 40) billedMinutes = 30;
+            else if (minsElapsed <= 60) billedMinutes = 60;
+            else billedMinutes = 60 + Math.ceil((minsElapsed - 60) / 10) * 10;
+            break;
+        case BILLING_RULES.CUSTOM_RULE:
+            if (!customRuleConfig) {
+                console.error("[calculatePriceForBillingRule] Custom rule selected but no config provided.");
+                return 0.00; // Or handle error appropriately, returning 0 for safety
+            }
+            const firstBlock = parseInt(customRuleConfig.firstBlockDuration);
+            const initialSegment = parseInt(customRuleConfig.initialSegmentMinutes);
+            const subsequentSegment = parseInt(customRuleConfig.subsequentSegmentMinutes);
+
+            if (isNaN(firstBlock) || !(firstBlock === 30 || firstBlock === 60) ||
+                isNaN(initialSegment) || initialSegment <= 0 ||
+                isNaN(subsequentSegment) || subsequentSegment <= 0) {
+              console.error("[calculatePriceForBillingRule] Invalid custom rule parameters:", customRuleConfig);
+              return 0.00; // Return 0 if params are invalid
+            }
+
+            if (minsElapsed <= firstBlock) {
+                billedMinutes = Math.min(firstBlock, Math.ceil(minsElapsed / initialSegment) * initialSegment);
+            } else {
+                const additionalUnits = Math.ceil((minsElapsed - firstBlock) / subsequentSegment);
+                billedMinutes = firstBlock + additionalUnits * subsequentSegment;
+            }
+            break;
+        default:
+            console.warn(`[calculatePriceForBillingRule] Unknown billing rule ID: ${ruleId}. Defaulting to exact minute calculation.`);
+            billedMinutes = minsElapsed;
+    }
+    return Math.round(hourlyCents * billedMinutes / 60) / 100;
+};
+
+const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, onTableStart, onTableEnd, onRemarksUpdate, onRuleChange, liveTimer, forceStartMode = false }) => {
   const [basePrice, setBasePrice] = useState('0.00'); // 基础价格（不可修改）
   const [calculatedFee, setCalculatedFee] = useState('0.00'); // 计算出的台费（有颜色显示）
   const [finalFee, setFinalFee] = useState(''); // 最终台费（用户可输入，空则用计算的）
@@ -239,8 +326,40 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
   };
 
   const handleSaveRemarks = () => {
-    if (currentStatus === 'In Service') onRemarksUpdate?.(tableItem, remarks);
     setIsEditingRemarks(false);
+    // 自动更新到购物车
+    if (tableItem && tableItem.id && tableItem.count && currentStatus === 'In Service') {
+      const cartStorageKey = `${store}-${selectedTable}`;
+      let products = JSON.parse(localStorage.getItem(cartStorageKey)) || [];
+      const targetProductIndex = products.findIndex(product =>
+        product.id === tableItem.id &&
+        product.count === tableItem.count &&
+        product.isTableItem
+      );
+
+      if (targetProductIndex !== -1) {
+        // 更新备注
+        products[targetProductIndex].tableRemarks = remarks;
+        products[targetProductIndex].attributeSelected = {
+          ...(products[targetProductIndex].attributeSelected || {}),
+          '备注': remarks ? [remarks] : []
+        };
+        
+        // 立即更新localStorage
+        localStorage.setItem(cartStorageKey, JSON.stringify(products));
+        console.log('[TableTimingModal] 备注已保存到本地存储:', remarks);
+        
+        // 调用外部的回调函数来保存到数据库
+        if (onRemarksUpdate) {
+          onRemarksUpdate(cartStorageKey, JSON.stringify(products));
+        }
+        
+        // 通过window事件通知购物车更新
+        window.dispatchEvent(new CustomEvent('cartUpdated', {
+          detail: { store, selectedTable, tableItem, remarks }
+        }));
+      }
+    }
   };
 
   const handleCancelEditRemarks = () => {
@@ -260,51 +379,34 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     setIsEditingBillingRule(true);
   };
 
-  const selectedSettings = () => billingSettings(selectedBillingRule, customFirstBlockDuration,
-    customInitialSegmentMinutes, customSubsequentSegmentMinutes);
+  const billingSettings = () => ({
+    billingRule: selectedBillingRule,
+    customFirstBlockDuration: Number(customFirstBlockDuration),
+    customInitialSegmentMinutes: Number(customInitialSegmentMinutes),
+    customSubsequentSegmentMinutes: Number(customSubsequentSegmentMinutes)
+  });
+
+  const validCustomRule = () => [30, 60].includes(Number(customFirstBlockDuration)) &&
+    parseInt(customInitialSegmentMinutes) > 0 && parseInt(customSubsequentSegmentMinutes) > 0;
 
   const handleSaveBillingRule = () => {
-    const settings = selectedSettings();
-    if (!settings) return alert(fanyi("Invalid custom rule parameters. Please check inputs."));
-    if (tableItem?.posTimer) {
-      const updated = onBillingUpdate(tableItem, settings);
-      if (updated) setIsEditingBillingRule(false);
+    if (!tableItem?.id || !tableItem.count) return;
+    if (selectedBillingRule === BILLING_RULES.CUSTOM_RULE && !validCustomRule()) {
+      alert(fanyi("Invalid custom rule parameters. Please check inputs."));
       return;
     }
-    if (!tableItem || !tableItem.id || !tableItem.count) {
-      console.error("[TableTimingModal][handleSaveBillingRule] Cannot proceed: tableItem information missing.");
-      return;
-    }
-
-    const itemSpecificKeyPrefix = `${store}-${tableItem.id}-${tableItem.count}`;
-    
-    // 更新计费规则
-    const timerKey = `activeTimer-${store}-${selectedTable}-${tableItem.id}-${tableItem.count}`;
-    const timer = localStorage.getItem(timerKey);
-    if (timer) localStorage.setItem(timerKey, JSON.stringify({ ...JSON.parse(timer), ...settings }));
-    localStorage.setItem(`${itemSpecificKeyPrefix}-billingRule`, selectedBillingRule);
-    
-    // 更新自定义规则参数
-    if (selectedBillingRule === BILLING_RULES.CUSTOM_RULE) {
-      const firstBlock = parseInt(customFirstBlockDuration);
-      const initialSegment = parseInt(customInitialSegmentMinutes);
-      const subsequentSegment = parseInt(customSubsequentSegmentMinutes);
-      
-      if (isNaN(firstBlock) || !(firstBlock === 30 || firstBlock === 60) ||
-          isNaN(initialSegment) || initialSegment <= 0 ||
-          isNaN(subsequentSegment) || subsequentSegment <= 0) {
-        alert(fanyi("Invalid custom rule parameters. Please check inputs."));
-        return;
-      }
-      
-      localStorage.setItem(`${itemSpecificKeyPrefix}-customFirstBlock`, customFirstBlockDuration.toString());
-      localStorage.setItem(`${itemSpecificKeyPrefix}-customInitialSegment`, customInitialSegmentMinutes.toString());
-      localStorage.setItem(`${itemSpecificKeyPrefix}-customSubsequentSegment`, customSubsequentSegmentMinutes.toString());
+    if (tableItem.posTimer) {
+      onRuleChange(tableItem, billingSettings());
     } else {
-      // 清理旧的自定义规则参数
-      localStorage.removeItem(`${itemSpecificKeyPrefix}-customFirstBlock`);
-      localStorage.removeItem(`${itemSpecificKeyPrefix}-customInitialSegment`);
-      localStorage.removeItem(`${itemSpecificKeyPrefix}-customSubsequentSegment`);
+      // Existing openings from older clients still use per-item browser settings.
+      const prefix = `${store}-${tableItem.id}-${tableItem.count}`;
+      clearBillingRule(prefix);
+      localStorage.setItem(prefix + '-billingRule', selectedBillingRule);
+      if (selectedBillingRule === BILLING_RULES.CUSTOM_RULE) {
+        localStorage.setItem(prefix + '-customFirstBlock', customFirstBlockDuration);
+        localStorage.setItem(prefix + '-customInitialSegment', customInitialSegmentMinutes);
+        localStorage.setItem(prefix + '-customSubsequentSegment', customSubsequentSegmentMinutes);
+      }
     }
 
     setIsEditingBillingRule(false);
@@ -312,27 +414,18 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
   };
 
   const handleCancelEditBillingRule = () => {
-    if (tableItem?.posTimer) {
-      const timer = tableItem.posTimer;
-      setSelectedBillingRule(timer.billingRule);
-      setCustomFirstBlockDuration(timer.customFirstBlockDuration || 60);
-      setCustomInitialSegmentMinutes(timer.customInitialSegmentMinutes || 15);
-      setCustomSubsequentSegmentMinutes(timer.customSubsequentSegmentMinutes || 15);
-      setIsEditingBillingRule(false);
-      return;
-    }
     setIsEditingBillingRule(false);
     // 恢复到之前保存的规则设置
     if (tableItem && tableItem.id && tableItem.count) {
       const itemSpecificKeyPrefix = `${store}-${tableItem.id}-${tableItem.count}`;
-      const savedBillingRule = localStorage.getItem(`${itemSpecificKeyPrefix}-billingRule`);
+      const savedBillingRule = tableItem.posTimer?.billingRule ?? localStorage.getItem(`${itemSpecificKeyPrefix}-billingRule`);
       
       if (savedBillingRule) {
         setSelectedBillingRule(savedBillingRule);
         if (savedBillingRule === BILLING_RULES.CUSTOM_RULE) {
-          const savedFirstBlock = localStorage.getItem(`${itemSpecificKeyPrefix}-customFirstBlock`);
-          const savedInitialSegment = localStorage.getItem(`${itemSpecificKeyPrefix}-customInitialSegment`);
-          const savedSubsequentSegment = localStorage.getItem(`${itemSpecificKeyPrefix}-customSubsequentSegment`);
+          const savedFirstBlock = tableItem.posTimer?.customFirstBlockDuration ?? localStorage.getItem(`${itemSpecificKeyPrefix}-customFirstBlock`);
+          const savedInitialSegment = tableItem.posTimer?.customInitialSegmentMinutes ?? localStorage.getItem(`${itemSpecificKeyPrefix}-customInitialSegment`);
+          const savedSubsequentSegment = tableItem.posTimer?.customSubsequentSegmentMinutes ?? localStorage.getItem(`${itemSpecificKeyPrefix}-customSubsequentSegment`);
           
           setCustomFirstBlockDuration(savedFirstBlock ? parseInt(savedFirstBlock) : 60);
           setCustomInitialSegmentMinutes(savedInitialSegment ? parseInt(savedInitialSegment) : 15);
@@ -350,9 +443,9 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
 
   // 计算时长（分钟）
   const calculateDuration = (startTimeMs) => {
-    const now = Date.now();
+    const now = tableItem?.posTimer ? tableNow() : Date.now();
     const durationMs = now - startTimeMs;
-    return Math.floor(durationMs / (1000 * 60)); // 转换为分钟
+    return Math.max(0, Math.floor(durationMs / (1000 * 60))); // 转换为分钟
   };
 
   // 格式化时长显示
@@ -403,7 +496,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
   useEffect(() => {
     if (!isOpen) return;
     const updateCurrentTime = () => {
-      const now = new Date();
+      const now = new Date(tableNow());
       setCurrentTime(now.toLocaleString('zh-CN', {
         year: 'numeric',
         month: '2-digit',
@@ -419,7 +512,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
           (tableItem.count ? `${tableItem.id}-${tableItem.count}` : `${tableItem.id}`) :
           selectedTable;
         const startTimeKey = `${store}-${tableKey}-isSent_startTime`;
-        const storedStartTime = tableItem?.posTimer?.startedAt || localStorage.getItem(startTimeKey);
+        const storedStartTime = tableItem?.posTimer?.timerSetAt ?? localStorage.getItem(startTimeKey);
 
         if (storedStartTime && !isNaN(parseInt(storedStartTime))) {
           const durationMinutes = calculateDuration(parseInt(storedStartTime));
@@ -465,9 +558,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     const interval = setInterval(updateCurrentTime, 1000);
 
     return () => clearInterval(interval);
-  }, [isOpen, currentStatus, startTime, basePrice, customDuration, selectedBillingRule,
-      customFirstBlockDuration, customInitialSegmentMinutes, customSubsequentSegmentMinutes,
-      store, tableItem, selectedTable, fanyi]);
+  }, [isOpen, currentStatus, startTime, basePrice, customDuration, selectedBillingRule, customFirstBlockDuration, customInitialSegmentMinutes, customSubsequentSegmentMinutes, store, tableItem, selectedTable, fanyi]);
 
   // 检查是否已经开台
   useEffect(() => {
@@ -498,32 +589,26 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
       let itemCustomInitialSegment = null;
       let itemCustomSubsequentSegment = null;
 
-      if (tableItem?.posTimer) {
-        const timer = tableItem.posTimer;
-        itemSpecificStartTime = timer.startedAt;
-        itemSpecificBasePrice = timer.rate;
-        itemSpecificBillingRule = timer.billingRule;
-        itemCustomFirstBlock = timer.customFirstBlockDuration;
-        itemCustomInitialSegment = timer.customInitialSegmentMinutes;
-        itemCustomSubsequentSegment = timer.customSubsequentSegmentMinutes;
-        setCurrentTimerInfo(timer.dueAt ? { duration: (timer.dueAt - timer.startedAt) / 60000, action: timer.action } : null);
-      } else if (tableItem && tableItem.id && tableItem.count) {
+      if (tableItem && tableItem.id && tableItem.count) { // 确保是已开台的商品，有id和count
         const itemKeyForTiming = `${store}-${tableItem.id}-${tableItem.count}`;
         console.log(`[TableTimingModal][useEffect] Reading item details. Key prefix for startTime/basePrice/billingRule: ${itemKeyForTiming}`);
-        itemSpecificStartTime = localStorage.getItem(`${itemKeyForTiming}-isSent_startTime`);
-        itemSpecificBasePrice = localStorage.getItem(`${itemKeyForTiming}-basePrice`);
-        itemSpecificBillingRule = localStorage.getItem(`${itemKeyForTiming}-billingRule`); // <-- Read billing rule
+        itemSpecificStartTime = tableItem.posTimer?.timerSetAt ?? localStorage.getItem(`${itemKeyForTiming}-isSent_startTime`);
+        itemSpecificBasePrice = tableItem.posTimer?.hourlyRate ?? localStorage.getItem(`${itemKeyForTiming}-basePrice`);
+        itemSpecificBillingRule = tableItem.posTimer?.billingRule ?? localStorage.getItem(`${itemKeyForTiming}-billingRule`); // <-- Read billing rule
         if (itemSpecificBillingRule === BILLING_RULES.CUSTOM_RULE) {
-          itemCustomFirstBlock = localStorage.getItem(`${itemKeyForTiming}-customFirstBlock`);
-          itemCustomInitialSegment = localStorage.getItem(`${itemKeyForTiming}-customInitialSegment`);
-          itemCustomSubsequentSegment = localStorage.getItem(`${itemKeyForTiming}-customSubsequentSegment`);
+          itemCustomFirstBlock = tableItem.posTimer?.customFirstBlockDuration ?? localStorage.getItem(`${itemKeyForTiming}-customFirstBlock`);
+          itemCustomInitialSegment = tableItem.posTimer?.customInitialSegmentMinutes ?? localStorage.getItem(`${itemKeyForTiming}-customInitialSegment`);
+          itemCustomSubsequentSegment = tableItem.posTimer?.customSubsequentSegmentMinutes ?? localStorage.getItem(`${itemKeyForTiming}-customSubsequentSegment`);
         }
         
         // 读取持久化的定时器信息 (activeTimer-...) 以显示在弹窗中
         // persistentTimerKey 依然需要 selectedTable，因为它标识的是特定桌台上的特定商品的定时器
         const persistentTimerKey = `activeTimer-${store}-${selectedTable}-${tableItem.id}-${tableItem.count}`;
         const storedActiveTimer = localStorage.getItem(persistentTimerKey);
-        if (storedActiveTimer) {
+        if (tableItem.posTimer) {
+          const { durationMs, action, absoluteEndTime } = tableItem.posTimer;
+          setCurrentTimerInfo(absoluteEndTime > tableNow() ? { duration: durationMs / 60000, action } : null);
+        } else if (storedActiveTimer) {
           try {
             const parsedTimer = JSON.parse(storedActiveTimer);
             // 从 parsedTimer 中提取需要在UI上显示的信息，例如 action 和 duration
@@ -660,24 +745,52 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
     }
   }, [store, selectedTable, tableItem, isOpen, forceStartMode]);
 
+  // 自动结账处理函数（独立于手动结账）
+  // Update the rate selection without resetting an entered manual fee.
+  useEffect(() => {
+    if (liveTimer && !isEditingBillingRule) {
+      setSelectedBillingRule(liveTimer.billingRule);
+      const settings = customTimerConfig(liveTimer);
+      setCustomFirstBlockDuration(settings.firstBlockDuration);
+      setCustomInitialSegmentMinutes(settings.initialSegmentMinutes);
+      setCustomSubsequentSegmentMinutes(settings.subsequentSegmentMinutes);
+    }
+  }, [liveTimer, isEditingBillingRule]);
+
   const handleStartTable = () => {
-    const settings = selectedSettings();
-    if (!settings) return alert(fanyi("Invalid custom rule parameters. Please check inputs."));
-    const action = isTimerEnabled && timerAction !== 'No Action' ? timerAction : null;
+    const scheduled = isTimerEnabled && timerAction !== 'No Action';
     const minutes = Number(timerDuration);
-    if (action && (!Number.isSafeInteger(minutes) || minutes < 1 || !Number.isSafeInteger(Date.now() + minutes * 60000))) {
+    const durationMs = scheduled ? minutes * 60000 : 0;
+    const timerSetAt = tableNow();
+    if (scheduled && (!Number.isSafeInteger(minutes) || minutes < 1 || !Number.isSafeInteger(timerSetAt + durationMs))) {
       return alert('Enter a valid timer duration in whole minutes.');
     }
-    const rate = parseFloat(basePrice) || 1;
-    if (!onTableStart) return;
+    const hourlyRate = parseFloat(basePrice) || 1;
+    if (selectedBillingRule === BILLING_RULES.CUSTOM_RULE && !validCustomRule()) {
+      alert(fanyi("Invalid custom rule parameters. Please check inputs.") + " Cannot start table.");
+      return;
+    }
     onTableStart({
-      ...tableItem, count: uuidv4(), tableRemarks: remarks, subtotal: rate,
-      posTimer: startTiming(rate, settings, action, minutes),
-      attributeSelected: { ...tableItem.attributeSelected, '备注': remarks ? [remarks] : [] }
+      ...tableItem,
+      count: uuidv4(),
+      tableRemarks: remarks,
+      subtotal: hourlyRate,
+      attributeSelected: { ...tableItem.attributeSelected, '备注': remarks ? [remarks] : [] },
+      posTimer: {
+        timerSetAt, hourlyRate, ...billingSettings(),
+        ...(durationMs > 0 && { durationMs, action: timerAction, absoluteEndTime: timerSetAt + durationMs })
+      }
     });
+    setRemarks('');
+    setTimerDuration('');
+    setIsTimerEnabled(false);
+    setTimerAction('No Action');
     onClose();
   };
 
+
+
+  // 显示结台确认弹窗
   const handleEndTable = () => {
     setShowEndTableConfirm(true);
   };
@@ -695,17 +808,43 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
 
   // 实际执行结台操作
   const performEndTable = () => {
-    if (!tableItem || isEditingBillingRule) return;
-    const fee = Number(String(finalFee || '').trim() || calculatedFee);
-    if (!Number.isFinite(fee) || fee < 0) return alert('Invalid fee.');
-    if (onTableEnd?.(tableItem, fee) && !tableItem.posTimer) {
+    // Ensure tableItem and its count are available for correct key generation
+    if (!tableItem || !tableItem.id || !tableItem.count) {
+      console.error("[TableTimingModal][handleEndTable] Cannot proceed: tableItem, tableItem.id, or tableItem.count is missing.", tableItem);
+      // alert("Error: Critical item information is missing for ending table. Please try again or contact support.");
+      onClose(); // Close modal to prevent further issues
+      return;
+    }
+
+    const finalPrice = finalFee && finalFee.trim() !== '' ? parseFloat(finalFee) : parseFloat(calculatedFee);
+    if (!Number.isFinite(finalPrice) || finalPrice < 0) return alert('Invalid fee.');
+    if (!tableItem.posTimer) {
       const prefix = `${store}-${tableItem.id}-${tableItem.count}`;
       localStorage.removeItem(prefix + '-isSent_startTime');
       localStorage.removeItem(prefix + '-basePrice');
       clearBillingRule(prefix);
-      localStorage.removeItem(`activeTimer-${store}-${selectedTable}-${tableItem.id}-${tableItem.count}`);
+      const timer = findTableTimer(store, selectedTable, tableItem);
+      if (timer) localStorage.removeItem(timer.key);
     }
+
+    // 重置状态
+    setStartTime('');
+    setCurrentStatus('Not Started');
+    setUsedDuration('');
+    setCustomDuration('');
+    setCalculatedFee('0.00');
+    setFinalFee('');
+    setRemarks('');
+    setCurrentTimerInfo(null);
+    setShowEndTableConfirm(false);
+
     onClose();
+
+    // 通知父组件更新购物车价格（确保自动结账和手动结账都调用）
+    if (onTableEnd && tableItem) {
+      console.log('手动结账更新商品:', tableItem.id, tableItem.count, finalPrice);
+      onTableEnd(tableItem, finalPrice);
+    }
   };
 
   if (!isOpen) return null;
@@ -1018,7 +1157,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
                 <div className="form-group half">
                   <label>{fanyi("Calculated Fee")}:</label>
                   <div className="status-display active notranslate" style={{backgroundColor: '#e8f5e8', color: '#2d5a2d', border: '2px solid #4caf50'}}>
-                    ${(Math.round(parseFloat(calculatedFee) * 100) / 100).toFixed(2)}
+                    ${calculatedFee}
                   </div>
                 </div>
                 <div className="form-group half">
@@ -1031,7 +1170,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
                       onChange={(e) => setFinalFee(e.target.value)}
                       onClick={() => activateInputField('finalFee', finalFee)}
                       className={`${inputStyle} ${activeInputField === 'finalFee' ? 'ring-2 ring-blue-500' : ''}`}
-                      placeholder={'$'+(Math.round(parseFloat(calculatedFee) * 100) / 100).toFixed(2)}
+                      placeholder={'$'+calculatedFee}
                     />
                   </div>
                 </div>
@@ -1115,7 +1254,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
                       case 'customDuration':
                         return `${fanyi("Custom Duration")}: ${customDuration || '--'} ${fanyi("minutes")}`;
                       case 'finalFee':
-                        return `${fanyi("Final Fee")}: $${finalFee || (Math.round(parseFloat(calculatedFee) * 100) / 100).toFixed(2)}`;
+                        return `${fanyi("Final Fee")}: $${finalFee || calculatedFee}`;
                       case 'none':
                         return fanyi("No input fields available for keypad");
                       default:

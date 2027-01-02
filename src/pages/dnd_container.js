@@ -1,4 +1,4 @@
-import { paymentAllowed } from "../timedItems";
+import { paymentAllowed } from "../paymentGuard";
 import { orderFields } from "../serviceOrders";
 import { settleCash } from "../cashSettlement";
 import { readCart } from "../cartRevision";
