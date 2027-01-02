@@ -2,14 +2,16 @@ import uuidv5 from 'uuid/v5';
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { lineTotal } from './cartLine';
 
-// Fees stay on the bill and in the full baseline used by checkout and moves.
-// Exclude them on BOTH sides so a legacy fee cannot generate a cancellation.
+// Only whole-bill surcharges are excluded from kitchen changes.
 export function isKitchenItem(row) {
-  return row.id !== 'SURCHARGE_ITEM' && !row.isTableItem && !row.posTimer &&
-    !row.attributeSelected?.['开台商品'];
+  return row.id !== 'SURCHARGE_ITEM';
 }
 
 function kitchenKey(row) {
+  // A timer's price and display text can change without opening a new session.
+  if (row.isTableItem || row.posTimer || row.attributeSelected?.['开台商品']) {
+    return JSON.stringify(['timer', row.id, row.count]);
+  }
   const selected = row.attributeSelected || {};
   const options = [];
   for (const name of Object.keys(selected).sort()) {

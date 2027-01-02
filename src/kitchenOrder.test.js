@@ -100,9 +100,20 @@ test('price-only edits do not reprint or hide a real kitchen note', () => {
 
 test.each([
   { isTableItem: true }, { posTimer: { timerSetAt: 1 } },
-  { attributeSelected: { 开台商品: ['Start Time: 15:30'] } }, { id: 'SURCHARGE_ITEM' }
-])('bill-only rows never print, even when removed from old orders', fields => {
-  const fee = { ...tea('a'), ...fields };
+  { attributeSelected: { 开台商品: ['Start Time: 15:30'] } }
+])('timed items print once per session and cancel only when removed (%j)', fields => {
+  const first = { ...tea('a'), ...fields };
+  const updated = { ...first, itemTotalPrice: 12, tableRemarks: 'ended',
+    attributeSelected: { 开台商品: ['开台时间-12345'] } };
+  const second = { ...first, count: 'b' };
+  expect(kitchenChanges([], [first])).toEqual([['SendToKitchen', [first]]]);
+  expect(kitchenChanges([first], [updated])).toEqual([]);
+  expect(kitchenChanges([first], [updated, second])).toEqual([['SendToKitchen', [second]]]);
+  expect(kitchenChanges([first, second], [second])).toEqual([['DeletedSendToKitchen', [first]]]);
+});
+
+test('whole-bill surcharges never print, even when removed from old orders', () => {
+  const fee = { ...tea('a'), id: 'SURCHARGE_ITEM' };
   expect(kitchenChanges([], [fee])).toEqual([]);
   expect(kitchenChanges([fee], [])).toEqual([]);
   expect(kitchenChanges([fee], [tea('b')])).toEqual([['SendToKitchen', [tea('b')]]]);
