@@ -1,6 +1,7 @@
 import { useLanguage } from '../Language';
 import { paymentAllowed } from "../paymentGuard";
 import { orderFields } from "../serviceOrders";
+import { cashWarning } from "../checkoutGuard";
 import { settleCash } from "../cashSettlement";
 import { readCart } from "../cartRevision";
 import { React, useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
@@ -589,14 +590,11 @@ function Container(props) {
         user_email: user.email,
       };
       const paid = Number(localStorage.getItem("splitSubtotalCurrentPrice")) + Number(subtotal);
+      const finalPart = paid === Number(localStorage.getItem("splitSubtotalTotalPrice"));
+      const scope = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store);
+      if (!await settleCash(scope, payment, finalPart ? "Closed" : null)) return;
+      if (finalPart) localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`);
       localStorage.setItem("splitSubtotalCurrentPrice", paid);
-      if (paid === Number(localStorage.getItem("splitSubtotalTotalPrice"))) {
-        settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), payment, "Closed");
-        localStorage.removeItem(`${store}-${selectedTable}-isSent_startTime`);
-      } else {
-        addDoc(collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "success_payment"), payment)
-          .catch(error => console.error("Split payment failed", error));
-      }
       setIsPaidArray(prev => [...prev, containerId]);
     } catch (e) {
       console.error("Error adding document: ", e);
@@ -1205,6 +1203,9 @@ function Container(props) {
                 showOneHundred={true}
               >
                 <div>
+                  <div role="status" className="text-warning-emphasis">
+                    {t(cashWarning(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), orderFields(store + "-" + selectedTable).posOrder))}
+                  </div>
                   <p className="mb-2">{t("Enter the Cash Received")}</p>
                   <input
                     type="text"

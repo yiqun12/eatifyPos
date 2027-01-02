@@ -1,4 +1,5 @@
 import { useLanguage } from '../Language';
+import { cashWarning } from "../checkoutGuard";
 import { settleCash } from "../cashSettlement";
 import { orderFields, currentOrder } from "../serviceOrders";
 import { moveTableTimers, tableRunning } from '../tableTimer';
@@ -839,7 +840,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         // setIsTaxExempt(false); // 重置免税状态
         return
       }
-      settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
+      const accepted = await settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
         ...orderFields(store + "-" + selectedTable),
         amount: Math.round(Math.round((Math.round(100 * finalPrice) / 100 + Math.round(100 * extra_tip) / 100) * 100) / 100 * 100),
         amount_capturable: 0,
@@ -902,7 +903,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         uid: user.uid,
         user_email: user.email,
       }, "Unpaid");
-      setProducts([]);
+      if (!accepted) return;
+      setProducts(JSON.parse(readCart(cartKey) || "[]"));
       setExtra(0)
       setInputValue("")
       setTips("")
@@ -962,7 +964,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     try {
       const dateTime = new Date().toISOString();
       const date = dateTime.slice(0, 10) + '-' + dateTime.slice(11, 13) + '-' + dateTime.slice(14, 16) + '-' + dateTime.slice(17, 19) + '-' + dateTime.slice(20, 22);
-      settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
+      const accepted = await settleCash(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), {
         ...order,
         amount: Math.round(total * 100),
         amount_capturable: 0,
@@ -1026,7 +1028,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         uid: user.uid,
         user_email: user.email,
       }, "Closed");
-      setProducts([]);
+      if (!accepted) return;
+      setProducts(JSON.parse(readCart(cartKey) || "[]"));
       setExtra(0)
       setInputValue("")
       setDiscount("")
@@ -1937,6 +1940,9 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               showOneHundred={true}
             >
               <div>
+                <div role="status" className="text-warning-emphasis">
+                  {t(cashWarning(doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store), orderFields(cartKey).posOrder))}
+                </div>
                 <p className="mb-2">{fanyi("Enter the Cash Received")}</p>
                 <input
                   type="text"

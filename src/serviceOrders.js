@@ -1,5 +1,5 @@
 // Table is mutable. A service order survives a move, partial payments and the 05:00 boundary.
-import { arrayUnion, doc, getDoc, getDocFromCache, updateDoc, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, getDocFromCache, updateDoc, writeBatch } from 'firebase/firestore';
 import moment from 'moment-timezone';
 import { revenueDayKey } from './revenueDates';
 import { assignNumber, observeNumber } from './orderCounter';
@@ -84,6 +84,7 @@ export function persistCart(ref, data, previous, write, action = {}) {
         // A refresh can keep the local cart while interrupting its first
         // IndexedDB write. A close must be a complete record even then.
         summary = { ...old, tableNum, state: action.close || 'Canceled', closedAt: data.date };
+        if (action.close === 'Closed' || action.close === 'Unpaid') summary.pendingCard = null;
         if (action.mergedInto) summary.mergedInto = action.mergedInto;
       }
       order = null;
@@ -104,10 +105,6 @@ export function persistCart(ref, data, previous, write, action = {}) {
   return result;
 }
 
-export function linkIntent(store, order, intent) {
-  if (!order || !intent) return;
-  updateDoc(orderRef(store, order), { intents: arrayUnion(intent) }).catch(warn);
-}
 
 // Seed the register from cached summaries without renumbering old tickets.
 export function recoverNumber(snapshot, order = snapshot.data()) {
