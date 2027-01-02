@@ -239,6 +239,44 @@
     let panMode = false;      // Pan mode state
     let isSpacePressed = false; // Space key state
 
+    function setSeatMode(mode) {
+      current_mode = mode
+      canvas.upperCanvasEl.style.touchAction = mode === 'customer' ? 'manipulation' : 'none'
+    }
+
+    const seatHost = document.getElementById('canvas-container')
+    let seatTouch = null
+    let scrollingUntil = 0
+
+    // Horizontal scrolling belongs to the map, vertical scrolling to the iframe.
+    // Older browsers without scrollend fall back to a short quiet period.
+    document.addEventListener('scroll', event => {
+      if (event.target !== seatHost && event.target !== document) return
+      scrollingUntil = performance.now() + 80
+      seatTouch = null
+    }, { capture: true, passive: true })
+    document.addEventListener('scrollend', event => {
+      if (event.target === seatHost || event.target === document) scrollingUntil = 0
+    }, true)
+
+    // Let the browser scroll instead of letting Fabric cancel touchstart.
+    // Remember a stop gesture now, before momentum ends under the finger.
+    seatHost.addEventListener('touchstart', event => {
+      if (current_mode !== 'customer') return
+      event.stopPropagation()
+      seatTouch = event.touches.length === 1 && performance.now() >= scrollingUntil
+        ? { target: canvas.findTarget(event) } : null
+    }, { capture: true, passive: true })
+
+    seatHost.addEventListener('touchend', event => {
+      const start = seatTouch
+      seatTouch = null
+      if (current_mode !== 'customer' || !event.cancelable) return
+      // Suppress the synthetic mouse click if the finger crossed a table edge.
+      if (!start || start.target !== canvas.findTarget(event)) event.preventDefault()
+    }, { passive: false })
+    seatHost.addEventListener('touchcancel', () => { seatTouch = null })
+
     // let external_board = {
     window.addEventListener('message', function (event) {
       if (event.source !== window.parent || typeof event.data !== "string") return;
@@ -266,7 +304,7 @@
         canvas.renderAll()
         document.querySelectorAll('.admin-menu')[0].style.display = 'none'
 
-        current_mode = "customer"
+        setSeatMode('customer')
         window.parent.postMessage(`customer mode active`, "*");
         //console.log('Received "hello" from parent');
       } else if (event.data.includes("load_board")) {
@@ -476,6 +514,7 @@
       }
 
       canvas = new fabric.Canvas('canvas')
+      setSeatMode(current_mode)
       canvas.backgroundColor = backgroundColor
       canvas.renderAll()
 
@@ -493,14 +532,6 @@
       // this has to be inside initCanvas() so that every Newly created canvas has this functionality
       function handleCanvasEvents(canvas) {
         canvas.on('mouse:down', function (options) {
-          handleEvent(options);
-        });
-
-        canvas.on('touch:start', function (options) {
-          handleEvent(options);
-        });
-
-        canvas.on('touch:gesture', function (options) {
           handleEvent(options);
         });
 
@@ -752,17 +783,6 @@
 
 
 
-      // this on() triggers when the table is selected
-      g.on("selected", function () {
-        // this.number returns the number, this returns the whole item
-        console.log("This is table ", this.tableName);
-        const selectedTable = this.tableName;
-        if (current_mode === "customer")
-          window.parent.postMessage(`selected_table ${selectedTable}`, "*");
-
-        // highlightTable("A2", 'red'); // This will change the background color of 'Table 1' to red
-        // console.log("The tableName is", tableName.trim(), "hello")
-      })
       canvas.add(g)
 
 
@@ -833,16 +853,6 @@
         scaleY: scaleY,
         radius: radius,
       })
-      // this on() triggers when the table is selected
-      g.on("selected", function () {
-        // this.number returns the number, this returns the whole item
-        console.log("This is table ", this.tableName);
-        const selectedTable = this.tableName;
-        if (current_mode === "customer")
-          window.parent.postMessage(`selected_table ${selectedTable}`, "*");
-      })
-
-
       canvas.add(g)
       object = {
         type: "circle",
@@ -1310,7 +1320,7 @@
       canvas.renderAll()
       document.querySelectorAll('.admin-menu')[0].style.display = 'none'
       document.querySelectorAll('.admin_hello')[0].style.display = 'block'
-      current_mode = "customer"
+      setSeatMode('customer')
       console.log(`customer mode active`, "*")
       window.parent.postMessage(`customer mode active`, "*");
       window.parent.postMessage(`reload`, "*");
@@ -1345,7 +1355,7 @@
       canvas.renderAll()
       document.querySelectorAll('.admin-menu')[0].style.display = 'none'
       document.querySelectorAll('.admin_hello')[0].style.display = 'block'
-      current_mode = "customer"
+      setSeatMode('customer')
       console.log(`save mode active`, "*")
       window.parent.postMessage(`save mode active`, "*");
       
@@ -1374,7 +1384,7 @@
       document.querySelectorAll('.admin-menu')[0].style.display = 'block'
       document.querySelectorAll('.admin_hello')[0].style.display = 'none'
 
-      current_mode = "admin"
+      setSeatMode('admin')
       window.parent.postMessage(`admin mode active`, "*");
       
       // Show control buttons
