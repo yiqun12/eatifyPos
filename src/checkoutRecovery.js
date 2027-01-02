@@ -17,7 +17,7 @@ export function stageCheckout(store, ref, payment, close, product) {
   if (!payment.posOrder?.id || !validClose(payment, close)) return;
   const name = prefix(store) + ref.id;
   try {
-    const superseded = close === 'Closed' && pendingHere(doc(store, 'Orders', payment.posOrder.id));
+    const superseded = pendingHere(doc(store, 'Orders', payment.posOrder.id));
     localStorage.setItem(name, JSON.stringify({ product, payment, close, savedAt: Date.now(), superseded }));
     active(localStorage).add(name);
     return { storage: localStorage, name };
@@ -72,7 +72,7 @@ async function recoverOnline(store, table, ref, payment, product, close, superse
     if (latest?.posOrder?.id !== order.id || latest.product !== product ||
         latest.posOrder.number !== order.number || latest.posOrder.origin !== order.origin ||
         record?.state !== 'Open' || record.tableNum !== payment.tableNum ||
-        (record.pendingCard && (close !== 'Closed' || !superseded || record.pendingCard.id !== superseded))) {
+        (record.pendingCard && (!superseded || record.pendingCard.id !== superseded))) {
       throw new Error('Changed order');
     }
     const date = payment.dateTime;
@@ -129,7 +129,7 @@ export async function resumeCheckouts(store, submit) {
           }
         }
         const pending = pendingHere(doc(store, 'Orders', payment.posOrder.id));
-        if (requireServer || (pending && (close !== 'Closed' || pending !== superseded))) {
+        if (requireServer || (pending && pending !== superseded)) {
           throw new Error('Online verification required');
         }
         // The local cart may already show the optimistic clear. Restore

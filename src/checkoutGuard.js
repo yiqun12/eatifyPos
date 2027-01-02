@@ -1,6 +1,5 @@
 import { arrayUnion, doc, runTransaction } from 'firebase/firestore';
 
-export const pendingMessage = 'Check the unresolved card payment before marking this order unpaid.';
 export const retryWarning = 'The previous card payment may still succeed. Check the reader before collecting again.';
 
 const markerKey = ref => 'posReader:' + ref.path;

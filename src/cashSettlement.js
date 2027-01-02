@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, setDoc, writeBatch, runTransaction, waitForPendingWrites } from 'firebase/firestore';
 import { commitCarts, readCart } from './cartRevision';
-import { pendingHere, pendingMessage, closeTable, forgetPending } from './checkoutGuard';
+import { pendingHere, closeTable, forgetPending } from './checkoutGuard';
 import { currentOrder } from './serviceOrders';
 import { stageCheckout, trackCheckout, resumeCheckouts, clearCheckout, requireOnlineRecovery } from './checkoutRecovery';
 
@@ -25,11 +25,6 @@ export async function settleCash(store, payment, close) {
   const product = readCart(key);
   const ref = doc(collection(store, 'success_payment'));
   const ticket = order?.id && doc(store, 'Orders', order.id);
-  const unpaid = close === 'Unpaid';
-  if (unpaid && ticket && navigator.onLine === false && pendingHere(ticket)) {
-    window.alert(pendingMessage);
-    return false;
-  }
   if (!ticket || navigator.onLine === false) {
     submitLocal(store, ref, payment, close, product);
     return true;
@@ -46,10 +41,6 @@ export async function settleCash(store, payment, close) {
     // can have LAN access even while the Firestore client is offline.
     const snapshot = await getDoc(table);
     if (snapshot.metadata.fromCache) {
-      if (unpaid && pendingHere(ticket)) {
-        window.alert(pendingMessage);
-        return false;
-      }
       if (readCart(key) !== product || currentOrder(key)?.id !== order.id) {
         window.alert('Table changed. Check the order before collecting.');
         return false;
@@ -69,7 +60,6 @@ export async function settleCash(store, payment, close) {
       if (!product || product === '[]' || latest?.posOrder?.id !== order.id ||
           latest.product !== product || readCart(key) !== product || currentOrder(key)?.id !== order.id) return false;
       const record = (await tx.get(ticket)).data();
-      if (unpaid && record?.pendingCard) throw new Error(pendingMessage);
       if (record?.state !== 'Open') return false;
       const date = payment.dateTime;
       tx.set(ref, payment);
@@ -82,10 +72,6 @@ export async function settleCash(store, payment, close) {
     return accepted;
   } catch (error) {
     // Never issue another write on an uncertain transaction result.
-    if (error.message === pendingMessage) {
-      window.alert(pendingMessage);
-      return false;
-    }
     console.error('Checkout confirmation failed', error);
     window.alert('Checkout not confirmed. Check Daily Revenue and the table before collecting again.');
     return false;
