@@ -77,3 +77,11 @@ test('an interrupted opening with a partial summary cannot break the report', ()
   expect(displayedOrders[0].ticket).toEqual(a);
   expect(displayedOrders[0].voids).toEqual([canceled]);
 });
+
+test('numbers sort descending inside the opening day without moving legacy receipts', () => {
+  const earlier = { ...a, number: 12, openedAt: '2027-01-02-12-50-00-00' };
+  const later = { ...a, id: 'later', number: 11 };
+  const legacy = { id: 'legacy', status: 'Cash', timestamp: '2027-01-02-12-55-00-00' };
+  const { displayedOrders } = report([legacy], [], [later, b, earlier]);
+  expect(displayedOrders.map(o => o.id)).toEqual(['b', 'a', 'legacy', 'later']);
+});

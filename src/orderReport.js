@@ -52,5 +52,18 @@ export function orderReport(orders, voids, sessions, status, table, zone) {
     rows.push(entry);
   }
   rows.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  // Preserve the time slots of unnumbered and legacy receipts. Within
+  // each business day the opening sequence also resolves clock changes.
+  const numbered = new Map();
+  rows.forEach((row, index) => {
+    const { day, number } = row.ticket || {};
+    if (!day || !Number.isSafeInteger(number)) return;
+    if (!numbered.has(day)) numbered.set(day, []);
+    numbered.get(day).push(index);
+  });
+  for (const indices of numbered.values()) {
+    const ordered = indices.map(i => rows[i]).sort((a, b) => b.ticket.number - a.ticket.number);
+    indices.forEach((i, j) => { rows[i] = ordered[j]; });
+  }
   return { paidOrders, displayedOrders: rows };
 }

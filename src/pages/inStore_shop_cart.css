@@ -219,3 +219,27 @@
   min-width: fit-content;
   flex-shrink: 0;
 }
+
+.btn.cart-edit-total {
+    color: white;
+    background: #6f42c1;
+}
+
+.btn.cart-edit-total:hover,
+.btn.cart-edit-total:focus {
+    color: white;
+    background: #59359a;
+}
+
+.cart-unpaid-dialog {
+    width: min(400px, 92vw);
+    margin: auto;
+    padding: 24px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
+.cart-unpaid-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.5);
+}

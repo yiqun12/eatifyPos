@@ -60,6 +60,20 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
   const serviceFeeInputRef = useRef(null);
   const discountInputRef = useRef(null);
   const cashPayInputRef = useRef(null);
+  const unpaidDialog = useRef(null);
+  const unpaidOrderId = useRef(null);
+  const unpaidDelay = useRef(null);
+  const [canConfirmUnpaid, setCanConfirmUnpaid] = useState(false);
+
+  useEffect(() => () => clearTimeout(unpaidDelay.current), []);
+
+  const openUnpaidDialog = () => {
+    // On narrow screens the second tap can land directly on Confirm.
+    clearTimeout(unpaidDelay.current);
+    setCanConfirmUnpaid(false);
+    unpaidDialog.current.showModal();
+    unpaidDelay.current = setTimeout(() => setCanConfirmUnpaid(true), 450);
+  };
 
   const cartKey = store + "-" + selectedTable;
   const [products, setProducts] = useState(() => JSON.parse(readCart(cartKey) || "[]"));
@@ -203,11 +217,15 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
     { input: "Add Service Fee", output: "添加服务费" },
     { input: "Add Discount", output: "添加折扣" },
     { input: "Adjust Total", output: "全桌改价" },
+    { input: "Edit Total", output: "改价" },
     { input: "Send to kitchen", output: "送到厨房" },
     { input: "Print Order", output: "打印订单" },
     { input: "Print Receipt", output: "商户收据" },
     { input: "Split payment", output: "分单付款" },
     { input: "Mark as Unpaid", output: "未付款" },
+    { input: "Mark as unpaid?", output: "确认标记为未付款？" },
+    { input: "This will clear the table without collecting payment.", output: "确认后将清空本桌订单，不收取款项。" },
+    { input: "Confirm Unpaid", output: "确认未付款" },
     { input: "Card Pay", output: "信用卡支付" },
     { input: "Cash Pay", output: "现金支付" },
     { input: "Subtotal", output: "小计" },
@@ -1372,8 +1390,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
       localStorage.setItem("splitSubtotalTotalPrice", Math.round(subtotalFor(current) * 100) / 100);
       localStorage.setItem("splitSubtotalCurrentPrice", 0);
     } else if (paymentAction === 'unpaid') {
-      SendToKitchen();
-      MarkAsUnPaid();
+      unpaidOrderId.current = currentOrder(cartKey)?.id;
+      openUnpaidDialog();
     } else if (paymentAction === 'card') {
       setMyModalVisible(true);
       SendToKitchen();
@@ -1631,18 +1649,20 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
               </div>
             </div>
           </div>
-          <div className="flex justify-between w-full">
-            <div className="text-left">
-              {discount && (
-                <div className={`notranslate ${!isMobile ? 'text-lg font-semibold' : 'font-medium'}`}>
-                  {fanyi("Disc.")}: <span className="notranslate text-red-600">${stringTofixed(discount)}</span>
-                </div>
-              )}
-            </div>
-            <div className="text-left">
-              <div className={`text-right notranslate ${!isMobile ? 'text-lg font-bold' : 'font-semibold'}`}>
-                {fanyi("Total")}: <span className="notranslate text-red-600">${stringTofixed(finalPrice)}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full notranslate">
+            {discount && (
+              <div className={!isMobile ? 'text-lg font-semibold' : 'font-medium'}>
+                {fanyi("Disc.")}: <span className="text-red-600">${stringTofixed(discount)}</span>
               </div>
+            )}
+            <div className="ml-auto flex items-center justify-end gap-2">
+              <span className={`whitespace-nowrap ${!isMobile ? 'text-lg font-bold' : 'font-semibold'}`}>
+                {fanyi("Total")}: <span className="text-red-600">${stringTofixed(finalPrice)}</span>
+              </span>
+              <button type="button" onClick={handleCustomPriceClick}
+                className="btn btn-sm px-2 py-1 text-xs whitespace-nowrap cart-edit-total">
+                {fanyi("Edit Total")}
+              </button>
             </div>
           </div>
 
@@ -1826,15 +1846,6 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
             </a> */}
 
             <a
-              onClick={handleCustomPriceClick}
-              className="mt-3 btn btn-sm btn-purple mx-1"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', backgroundColor: '#6f42c1', color: 'white' }}
-            >
-
-              <span className='notranslate'>{fanyi("Adjust Total")}</span>
-            </a>
-
-            <a
               onClick={() => { listOrder(); }}
               className="mt-3 btn btn-sm btn-secondary mx-1"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
@@ -1862,14 +1873,12 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
 
               <span className='notranslate'>{fanyi("Split Payment")}</span>
             </a>
-            <a
-              onClick={() => handlePaymentClick('unpaid')}
-              className="mt-3 bg-white btn btn-sm btn-outline-danger mx-1"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}
+            <button type="button" onClick={() => handlePaymentClick('unpaid')}
+              className="mt-3 btn btn-sm btn-outline-danger mx-1"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left' }}
             >
-
-              <span className='notranslate'>{fanyi("Mark as Unpaid")}</span>
-            </a>
+              <span className="notranslate">{fanyi("Mark as Unpaid")}</span>
+            </button>
             <a
               onClick={() => handlePaymentClick('card')}
               className="mt-3 btn btn-sm btn-primary mx-1"
@@ -2440,7 +2449,7 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
                 </div>
 
                 <div className="mt-4 text-right">
-                  <button type="button" className="btn btn-secondary mr-2" onClick={handleCancelCustomPrice}>
+                  <button type="button" className="btn btn-secondary bg-secondary mr-2" onClick={handleCancelCustomPrice}>
                     <FontAwesomeIcon icon={faTimes} className="mr-1" /> {fanyi("Cancel Add")}
                   </button>
                   <button
@@ -2488,6 +2497,34 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         onRemarksUpdate={SetTableInfo} // 传递SetTableInfo函数用于保存备注到数据库
         fanyi={fanyi} // Pass the fanyi function as a prop
       />
+
+      <dialog key={cartKey} ref={unpaidDialog} className="cart-unpaid-dialog notranslate select-none"
+        aria-label={fanyi("Mark as unpaid?")}>
+        <h3 className="text-lg font-semibold text-danger mb-3">{fanyi("Mark as unpaid?")}</h3>
+        <div className="flex flex-wrap justify-between gap-2 font-semibold mb-2">
+          <span>{fanyi("Table")}: {selectedTable}</span>
+          <span>{fanyi("Total")}: ${stringTofixed(finalPrice)}</span>
+        </div>
+        <p className="text-sm text-secondary mb-4">{fanyi("This will clear the table without collecting payment.")}</p>
+        <div className="flex justify-end gap-3">
+          <button type="button" className="btn btn-outline-secondary" onClick={() => unpaidDialog.current.close()}>
+            {fanyi("Cancel")}
+          </button>
+          <button type="button" className="btn btn-danger bg-danger" disabled={!canConfirmUnpaid} onClick={() => {
+            unpaidDialog.current.close();
+            const raw = readCart(cartKey);
+            if (checkUnfinishedTables(JSON.parse(raw || "[]"))) return;
+            if (raw !== paymentSource || currentOrder(cartKey)?.id !== unpaidOrderId.current) {
+              window.alert('Table changed. Review the order before marking it unpaid.');
+              return;
+            }
+            SendToKitchen();
+            MarkAsUnPaid();
+          }}>
+            {fanyi("Confirm Unpaid")}
+          </button>
+        </div>
+      </dialog>
 
       {/* 未结台警告弹窗 */}
       {showUnfinishedTableWarning && (

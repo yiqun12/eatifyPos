@@ -1,6 +1,8 @@
 import { resumeCash } from "../cashSettlement";
 import { orderReport } from '../orderReport';
 import { printableOrder, recoverNumber, setOrderZone } from '../serviceOrders';
+import { resumeOpenings } from '../openingRecovery';
+import { watchCounter } from '../orderCounter';
 import ServiceOrderRow from './ServiceOrderRow';
 import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
 import { calibrateTableClock } from '../tableClock';
@@ -418,7 +420,7 @@ const Account = () => {
 
             saveId(Math.random());
         };
-        resumeCash(collectionRef.parent).then(subscribe, subscribe);
+        resumeOpenings(collectionRef.parent).then(() => resumeCash(collectionRef.parent)).then(subscribe, subscribe);
         return () => { active = false; stopClock(); timers.dispose(); unsubscribe?.(); };
     }, [storeID, user?.uid]); // Dependencies for useEffect
 
@@ -563,6 +565,11 @@ const Account = () => {
         if (storeID) setOrderZone(storeID, zone);
     }, [storeID, zone]);
     const [today, setToday] = useState(() => businessToday(zone));
+    useEffect(() => {
+        if (!storeID || !user?.uid) return;
+        const store = doc(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', storeID);
+        return watchCounter(store, format(today, 'yyyy-MM-dd'));
+    }, [storeID, user?.uid, today]);
     // A null selection follows today. Explicit ranges remain fixed across rollovers.
     const [pinnedStart, setStartDate] = useState(null);
     const startDate = pinnedStart || today;
