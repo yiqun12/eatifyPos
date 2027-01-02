@@ -21,9 +21,7 @@ function CareerPage() {
             >
               <h1 className="text-4xl md:text-5xl font-bold mb-6">{t("Join Our Team")}</h1>
               <p className="text-lg text-white/90 leading-relaxed">
-            EatifyDash stands as the quintessential platform designed solely for the restaurant industry.
-            Our goal is to enhance the dining experience for everyone involved.
-            By linking staff, processes, and patrons through a dependable and user-friendly platform.
+                {t("EatifyDash stands as the quintessential platform designed solely for the restaurant industry. Our goal is to enhance the dining experience for everyone involved. By linking staff, processes, and patrons through a dependable and user-friendly platform.")}
               </p>
               <p className="text-lg text-white/90 leading-relaxed mt-4">
                 {t("At EatifyDash, collaboration is key. Our success hinges on collective problem-solving and the exchange of insights. We take personal responsibility for our actions, offer support and respect to our colleagues, and celebrate our diverse perspectives.")}
@@ -37,7 +35,7 @@ function CareerPage() {
               <img
                 className="w-72 h-72 md:w-96 md:h-96 object-cover rounded-lg shadow-xl"
                 src="https://imagedelivery.net/D2Yu9GcuKDLfOUNdrm2hHQ/76331d4b-ab1f-4979-acd1-3ed0db091300/public"
-                alt="Team collaboration"
+                alt={t("Team collaboration")}
               />
             </motion.div>
           </div>
@@ -87,12 +85,12 @@ function CareerPage() {
                 transition={{ duration: 0.5, delay: index * 0.1 }}
                 className="bg-white rounded-lg shadow-lg p-6 hover:shadow-xl transition-shadow duration-300"
               >
-                <h3 className="text-xl font-bold text-gray-900 mb-4">{position.title}</h3>
-                <p className="text-gray-600 mb-4">{position.description}</p>
+                <h3 className="text-xl font-bold text-gray-900 mb-4">{t(position.title)}</h3>
+                <p className="text-gray-600 mb-4">{t(position.description)}</p>
                 <h4 className="font-semibold text-gray-900 mb-2">{t("Qualifications:")}</h4>
                 <ul className="list-disc list-inside text-gray-600 mb-6">
                   {position.qualifications.map((qual, i) => (
-                    <li key={i} className="mb-1">{qual}</li>
+                    <li key={i} className="mb-1">{t(qual)}</li>
                   ))}
                 </ul>
                 <a 

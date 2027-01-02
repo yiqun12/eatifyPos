@@ -1,3 +1,4 @@
+import { useLanguage } from "./Language";
 import { useUserContext } from "./context/userContext";
 import SignUp from './pages/customer_signup';
 import LogIn from './pages/customer_login';
@@ -70,10 +71,11 @@ import SoundButtonNewOrderEnglish from "./pages/new_order_sound_english.js";
 import Dnd_Test from "./pages/dnd_test";
 
 function AuthGate({ children }) {
+  const { t } = useLanguage();
   const { pathname } = useLocation();
   const { user_loading } = useUserContext();
   if (user_loading && !isPublicHome(pathname)) {
-    return <div className="pan-loader">Loading...</div>;
+    return <div className="pan-loader">{t("Loading...")}</div>;
   }
   return children;
 }

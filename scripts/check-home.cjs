@@ -49,7 +49,7 @@ test('homepage keeps its first mount through language changes and screen resizin
     await page.getByText('现代餐厅', {exact: true}).waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'zh-Hans');
     await page.setViewportSize({width: index ? 1280 : 390, height: 850});
-    if (!index) await page.getByRole('button', {name: 'Open menu'}).click();
+    if (!index) await page.getByRole('button', {name: '打开菜单'}).click();
     assert.equal(await picker.inputValue(), 'zh');
     await picker.selectOption('auto');
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
@@ -129,5 +129,74 @@ test('homepage releases the globe and scroll sections when navigating away', asy
   await cdp.send('Runtime.discardConsoleEntries');
   await cdp.send('HeapProfiler.collectGarbage');
   assert.equal(await page.evaluate(() => window.homeProbe.old.filter(ref => ref.deref()).length), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('public pages translate in place and keep drafts, code samples and application values', async t => {
+  const {ctx, origin, documentCount} = await openHomepageContext(t);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const picker = page.locator('select[aria-label*="Language"]:visible');
+  const see = text => page.getByText(text, {exact: true}).first().waitFor();
+  for (const [route, english, chinese] of [
+    ['/career', 'Sales Specialist (0026)', '销售专员 (0026)'],
+    ['/scan_article', 'From hackathon to real-world implementation', '从编程马拉松到餐厅实际应用'],
+    ['/SendMessage', 'Send SMS', '发送短信'],
+  ]) {
+    await page.goto(origin + route);
+    await see(english);
+    if (route === '/SendMessage') await page.locator('#message').fill('Draft 123');
+    const code = await page.locator('code').allTextContents();
+    await picker.selectOption('zh');
+    await see(chinese);
+    assert.deepEqual(await page.locator('code').allTextContents(), code);
+    if (route === '/SendMessage') assert.equal(await page.locator('#message').inputValue(), 'Draft 123');
+    await picker.selectOption('auto');
+    await see(english);
+  }
+
+  await page.goto(origin + '/forgotpassword');
+  await page.getByRole('button', {name: 'Confirm'}).click();
+  await see('Please enter your email address');
+  await page.locator('button[value="zh"]').click();
+  await see('请输入邮箱');
+  await page.locator('button[value="auto"]').click();
+
+  await page.goto(origin + '/resume');
+  const locale = lang => page.evaluate(language => {
+    Object.defineProperty(navigator, 'language', {value: language, configurable: true});
+    window.dispatchEvent(new Event('languagechange'));
+  }, lang);
+  await see('Upload Resume');
+  await locale('zh-TW');
+  await see('上传简历');
+  const next = () => page.getByRole('button', {name: '下一步'}).click();
+  await next();
+  const permit = page.locator('select[name="workAuthorization"]');
+  await permit.selectOption({label: '美国公民'});
+  assert.equal(await page.locator('input[name="sponsorship"]').count(), 0);
+  await locale('en-US');
+  await see('Work Authorization');
+  assert.equal(await permit.inputValue(), 'US Citizen');
+  await locale('zh-HK');
+  await next();
+  for (const [label, option] of [['选择期望工作状态', '全职'], ['选择职位级别', '初级']]) {
+    const placeholder = await page.getByText(label, {exact: true}).getAttribute('id');
+    await page.locator('input[aria-describedby~="' + placeholder + '"]').click();
+    await page.getByText(option, {exact: true}).click();
+  }
+  await page.getByPlaceholder('输入职位').fill('Barista');
+  await page.getByRole('button', {name: '添加'}).click();
+  await see('初级 Barista (全职)');
+  await locale('en-US');
+  await see('entry Barista (full-time)');
+  await locale('zh-CN');
+  for (const title of ['个人信息', '教育经历', '选择套餐']) {
+    await next();
+    await see(title);
+  }
+  assert.equal(documentCount(), 5);
   assert.deepEqual(errors, []);
 });
