@@ -43,3 +43,50 @@ export function saveSeatLayout(db, uid, store, base, layout) {
     tx.update(shop, { restaurant_seat_arrangement: layout });
   });
 }
+
+// One coordinator per mounted shop. Both initial load and Discard can finish
+// after a newer read or save. Only the newest request may publish a layout.
+export function createSeatLayoutSync(store) {
+  const key = store + '_restaurant_seat_arrangement';
+  let revision = 0;
+  let fallback;
+  let saving = false;
+
+  function publish(layout) {
+    try {
+      localStorage.setItem(key, layout);
+      fallback = undefined;
+      return true;
+    } catch {
+      fallback = { type: 'seatLayoutFallback', store: key, layout };
+      return false;
+    }
+  }
+
+  return {
+    message: () => fallback ?? key,
+    invalidate() { revision++; },
+    async refresh(read) {
+      if (saving) return;
+      const request = ++revision;
+      const snapshot = await read();
+      if (request !== revision || !snapshot.exists()) return;
+      // A cached Firestore document can predate a confirmed transaction.
+      if (snapshot.metadata?.fromCache && (fallback || localStorage.getItem(key) !== null)) return;
+      const data = snapshot.data();
+      publish(data.restaurant_seat_arrangement ?? 'null');
+      return data;
+    },
+    async save(layout, commit) {
+      if (saving) throw new SeatLayoutError('A layout save is already in progress.');
+      revision++;
+      saving = true;
+      try {
+        await commit();
+        return publish(layout);
+      } finally {
+        saving = false;
+      }
+    }
+  };
+}
