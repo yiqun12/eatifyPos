@@ -51,7 +51,7 @@ import TableTimingModal from '../components/TableTimingModal';
 
 const subtotalFor = rows => (Array.isArray(rows) ? rows : []).reduce((sum, item) => sum + (item ? lineTotal(item) : 0), 0);
 
-const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAllowed, isAllowed, store, selectedTable, acct, openSplitPaymentModal, TaxRate }) => {
+const Navbar = ({ timerRef, OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAllowed, isAllowed, store, selectedTable, acct, openSplitPaymentModal, TaxRate }) => {
   // Removed startTime prop as it's read from localStorage now
   // startTime = 1744625303617 // Removed hardcoded value
 
@@ -2479,13 +2479,8 @@ const Navbar = ({ OpenChangeAttributeModal, setOpenChangeAttributeModal, setIsAl
         onTableEnd={handleTableEnd}
         liveTimer={liveTimer}
         onRuleChange={(item, settings) => {
-          const rows = JSON.parse(readCart(cartKey) || '[]');
-          const row = rows.find(r => r.id === item.id && r.count === item.count);
-          if (row?.posTimer?.timerSetAt === item.posTimer.timerSetAt) {
-            row.posTimer = { ...row.posTimer, ...settings };
-            SetTableInfo(cartKey, JSON.stringify(rows));
-            setProducts(rows);
-          }
+          const ref = doc(db, "stripe_customers", user.uid, "TitleLogoNameContent", store, "Table", cartKey);
+          timerRef.current.changeRule(ref, item, settings);
         }}
         onRemarksUpdate={SetTableInfo} // 传递SetTableInfo函数用于保存备注到数据库
         fanyi={fanyi} // Pass the fanyi function as a prop

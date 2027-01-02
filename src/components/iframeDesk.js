@@ -42,7 +42,7 @@ const Iframe = forwardRef(({ src, width, height, storeName, title, seatActive },
         title="Seat" width={width} height={height} />;
 });
 
-function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate, seatActive = true }) {
+function App({ timerRef, isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate, seatActive = true }) {
 
     const [divWidth, setDivWidth] = useState(0);
     const divRef = useRef();
@@ -796,7 +796,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                                                         borderBottom: '1px solid #dee2e6',
                                                                         marginBottom: '0.5rem'
                                                                     }}>
-                                                                        <InStore_shop_cart
+                                                                        <InStore_shop_cart timerRef={timerRef}
                                                                             OpenChangeAttributeModal={OpenChangeAttributeModal}
                                                                             setOpenChangeAttributeModal={setOpenChangeAttributeModal}
                                                                             store={store}
@@ -869,7 +869,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                                             />
                                                         </div>
                                                         <div className={`${isPC ? 'w-1/3' : 'w-1/2'} bg-gray-100`} >
-                                                            <InStore_shop_cart
+                                                            <InStore_shop_cart timerRef={timerRef}
                                                                 OpenChangeAttributeModal={OpenChangeAttributeModal}
                                                                 setOpenChangeAttributeModal={setOpenChangeAttributeModal}
                                                                 isAllowed={isAllowed}

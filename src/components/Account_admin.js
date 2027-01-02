@@ -1,3 +1,5 @@
+import { getDatabase, onValue, ref as databaseRef } from 'firebase/database';
+import { calibrateTableClock } from '../tableClock';
 import { createTableTimers } from '../sharedTableTimers';
 import { applyCartSnapshot, forgetCart } from "../cartRevision";
 //import Navbar from './Navbar'
@@ -356,7 +358,7 @@ const Account = () => {
     const isPC = width >= 1024;
     const isLocalhost =
         window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    const { promise, logoutUser } = useUserContext();
+    const { promise, logoutUser, user, user_loading } = useUserContext();
 
     const [activeTab, setActiveTab] = useState('');
     const [activeStoreTab, setActiveStoreTab] = useState('');
@@ -368,12 +370,17 @@ const Account = () => {
     const [storeID, setStoreID] = useState('');
     const [storeOpenTime, setStoreOpenTime] = useState('');
     const [docIds, setDocIds] = useState([]);
+    const timerRef = useRef(null);
     useEffect(() => {
         // Ensure the user is defined
         if (!user || !user.uid) return;
         if (!storeID) return;
         const collectionRef = collection(db, "stripe_customers", user.uid, "TitleLogoNameContent", storeID, "Table");
-        const timers = createTableTimers(db, () => saveId(Math.random()));
+        const timers = createTableTimers(db, () => saveId(Math.random()), true);
+        timerRef.current = timers;
+        const stopClock = onValue(databaseRef(getDatabase(), '.info/serverTimeOffset'), snap => {
+            if (calibrateTableClock(snap.val())) timers.reschedule();
+        });
         // clearDemoLocalStorage();
         // Listen for changes in the collection
         const unsubscribe = onSnapshot(query(collectionRef), (snapshot) => {
@@ -396,7 +403,7 @@ const Account = () => {
                     }
                 } else if (change.type === "removed") {
                     setDocIds(prevDocIds => prevDocIds.filter(id => id !== docId));
-                    timers.clear(doc.id);
+                    timers.removed(doc.ref);
                     forgetCart(doc.id);
                 }
             });
@@ -408,8 +415,8 @@ const Account = () => {
         });
 
         // Cleanup subscription on unmount
-        return () => { timers.dispose(); unsubscribe(); };
-    }, [storeID]); // Dependencies for useEffect
+        return () => { timerRef.current = null; stopClock(); timers.dispose(); unsubscribe(); };
+    }, [storeID, user?.uid]); // Dependencies for useEffect
 
 
     useEffect(() => {
@@ -510,7 +517,6 @@ const Account = () => {
     function fanyi(input) {
         return localStorage.getItem("Google-language")?.includes("Chinese") || localStorage.getItem("Google-language")?.includes("中") ? translate(input) : input
     }
-    const { user, user_loading } = useUserContext();
     //console.log(user)
     useEffect(() => {
         setActiveTab(window.location.hash);
@@ -3205,7 +3211,7 @@ const Account = () => {
                                                     }
                                                     <div style={{ display: showSection === 'qrCode' ? 'block' : 'none' }}>
 
-                                                        <IframeDesk seatActive={showSection === 'qrCode'} isModalOpen={isModalOpenIframe} setModalOpen={setModalOpenIframe} setSelectedTable={setSelectedTableIframe} selectedTable={selectedTableIframe} setIsVisible={setIsVisible} store={data.id} acct={data.stripe_store_acct}
+                                                        <IframeDesk timerRef={timerRef} seatActive={showSection === 'qrCode'} isModalOpen={isModalOpenIframe} setModalOpen={setModalOpenIframe} setSelectedTable={setSelectedTableIframe} selectedTable={selectedTableIframe} setIsVisible={setIsVisible} store={data.id} acct={data.stripe_store_acct}
                                                             TaxRate={data.TaxRate}
                                                         ></IframeDesk>
                                                         {/* Assuming you want the QRCode hidden or shown together with IframeDesk, otherwise adjust the condition as needed */}

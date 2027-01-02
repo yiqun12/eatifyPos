@@ -1,3 +1,4 @@
+import { tableNow } from '../tableClock';
 import { findTableTimer } from '../tableTimer';
 import React, { useState, useEffect } from 'react';
 import './TableTimingModal.css';
@@ -471,9 +472,9 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
 
   // 计算时长（分钟）
   const calculateDuration = (startTimeMs) => {
-    const now = Date.now();
+    const now = tableItem?.posTimer ? tableNow() : Date.now();
     const durationMs = now - startTimeMs;
-    return Math.floor(durationMs / (1000 * 60)); // 转换为分钟
+    return Math.max(0, Math.floor(durationMs / (1000 * 60))); // 转换为分钟
   };
 
   // 格式化时长显示
@@ -523,7 +524,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
   // 更新当前时间和已用时长
   useEffect(() => {
     const updateCurrentTime = () => {
-      const now = new Date();
+      const now = new Date(tableNow());
       setCurrentTime(now.toLocaleString('zh-CN', {
         year: 'numeric',
         month: '2-digit',
@@ -634,7 +635,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
         const storedActiveTimer = localStorage.getItem(persistentTimerKey);
         if (tableItem.posTimer) {
           const { durationMs, action, absoluteEndTime } = tableItem.posTimer;
-          setCurrentTimerInfo(absoluteEndTime > Date.now() ? { duration: durationMs / 60000, action } : null);
+          setCurrentTimerInfo(absoluteEndTime > tableNow() ? { duration: durationMs / 60000, action } : null);
         } else if (storedActiveTimer) {
           try {
             const parsedTimer = JSON.parse(storedActiveTimer);
@@ -787,7 +788,7 @@ const TableTimingModal = ({ isOpen, onClose, selectedTable, store, tableItem, on
   const handleStartTable = () => {
     const durationMs = isTimerEnabled && timerAction !== 'No Action'
       ? parseInt(timerDuration, 10) * 60000 : 0;
-    const timerSetAt = Date.now();
+    const timerSetAt = tableNow();
     const hourlyRate = parseFloat(basePrice) || 1;
     if (selectedBillingRule === BILLING_RULES.CUSTOM_RULE && !validCustomRule()) {
       alert(fanyi("Invalid custom rule parameters. Please check inputs.") + " Cannot start table.");
