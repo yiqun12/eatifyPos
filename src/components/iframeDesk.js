@@ -1,6 +1,7 @@
 import { orderFields, currentOrder, orderLabel, recoverNumber } from "../serviceOrders";
 import { writeCart, readCart } from "../cartRevision";
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
+import { openingTable, subscribeOpenings } from '../openingConfirmation';
 import './style.css';
 import { useCallback, useState, useEffect } from 'react';
 import { collection, doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, deleteField } from "firebase/firestore";
@@ -57,6 +58,7 @@ function OrderBadge({ store, table, uid }) {
 
 function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIsVisible, store, acct, TaxRate, seatActive = true }) {
 
+    const confirming = useSyncExternalStore(subscribeOpenings, () => openingTable(store + "-" + selectedTable));
     const [divWidth, setDivWidth] = useState(0);
     const divRef = useRef();
 
@@ -761,7 +763,7 @@ function App({ isModalOpen, setModalOpen, setSelectedTable, selectedTable, setIs
                                     title={title} seatActive={seatActive} />
 
                                 {isModalOpen && (
-                                    <div id="addTableModal" className="modal fade show" role="dialog" style={{
+                                    <div id="addTableModal" inert={confirming ? "" : undefined} aria-busy={confirming} className="modal fade show" role="dialog" style={{
 
                                         display: 'block', position: 'absolute', top: '0', left: '0', width: '100%', height: '100%', backgroundColor: 'rgba(255,255,255,1)', overflow: 'hidden'
                                     }}>

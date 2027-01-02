@@ -3,6 +3,7 @@ import { doc, getDoc, getDocFromCache, updateDoc, writeBatch } from 'firebase/fi
 import moment from 'moment-timezone';
 import { revenueDayKey } from './revenueDates';
 import { assignNumber, observeNumber } from './orderCounter';
+import { pendingOpening } from './openingConfirmation';
 import { commitOpening, stageOpening, trackOpening } from './openingRecovery';
 
 const zones = new Map();
@@ -45,6 +46,7 @@ export function newOrder(id, openedAt, zone) {
 
 export const numberOf = o => o?.localNumber || o?.number;
 export function orderLabel(order, day) {
+  if (pendingOpening(order?.id)) return '';
   const n = numberOf(order);
   if (!n) return '';
   const prefix = order.day && day && day !== order.day ? order.day.slice(5).replace('-', '/') + ' ' : '';
@@ -112,6 +114,8 @@ export function recoverNumber(snapshot, order = snapshot.data()) {
 
 export async function printableOrder(store, order) {
   if (!order) return null;
+  const confirmation = pendingOpening(order.id);
+  if (confirmation) return confirmation;
   let number = numberOf(order);
   // Older carts may only have the number in their order summary.
   if (!number) {

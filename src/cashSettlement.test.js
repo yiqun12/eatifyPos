@@ -232,3 +232,64 @@ describe('reader reservation', () => {
     expect(tx.set).not.toHaveBeenCalled();
   });
 });
+
+test.each([true, false])('a full browser exit retains the offline payment ID, navigator.onLine=%s', async online => {
+  navigator.onLine = online;
+  sessionStorage.removeItem(marker);
+  getDocFromCache.mockResolvedValueOnce({ exists: () => false });
+  getDoc.mockResolvedValue({ metadata: { fromCache: true } });
+  await settleCash(store, payment, 'Closed');
+  const name = 'posCheckout:shops/shop/auto';
+  expect(JSON.parse(localStorage.getItem(name))).toMatchObject({ payment, close: 'Closed', product });
+  const copy = localStorage.getItem(name);
+  global.localStorage = storage();
+  global.sessionStorage = storage();
+  localStorage.setItem(name, copy);
+  getDocFromCache.mockResolvedValueOnce({ data: () => ({ product, posOrder: order }) })
+    .mockResolvedValueOnce({ exists: () => false }).mockResolvedValue({ exists: () => true });
+  batch.set.mockClear();
+  await Promise.all([resumeCash(store), resumeCash(store)]);
+  expect(batch.set.mock.calls.map(([ref]) => ref.parent.id)).toEqual(['success_payment', 'TableIsSent', 'Table', 'Orders']);
+  expect(batch.set.mock.calls[0][0].id).toBe('auto');
+  expect(localStorage.getItem(name)).toBeNull();
+});
+
+test.each(['expired','different owner','card','local replacement','other store'])('never replay a checkout with %s', async mode => {
+  const backup = JSON.parse(sessionStorage.getItem(marker));
+  sessionStorage.removeItem(marker);
+  if (mode === 'expired') backup.savedAt -= 310000;
+  if (mode === 'different owner') backup.payment.uid = 'other';
+  if (mode === 'other store') backup.payment.store = 'other';
+  if (mode === 'card') backup.payment.powerBy = 'POS Machine';
+  if (mode === 'local replacement') keepOrder('shop-A', { id:'other' });
+  localStorage.setItem(marker, JSON.stringify(backup));
+  getDocFromCache.mockResolvedValueOnce({ data: () => ({ product, posOrder:order }) })
+    .mockResolvedValue({ exists: () => false });
+  await resumeCash(store);
+  expect(batch.commit).not.toHaveBeenCalled();
+  expect(window.alert).toHaveBeenCalled();
+});
+
+test.each(['original', 'changed', 'saved', 'card pending', 'closed'])('online recovery rechecks %s in a transaction', async mode => {
+  navigator.onLine = true;
+  const table = { product, posOrder: order };
+  getDocFromCache.mockResolvedValueOnce({ data: () => table }).mockResolvedValue({ exists: () => false });
+  getDoc.mockResolvedValue({ metadata: { fromCache: false } });
+  const tx = {
+    set: jest.fn(), update: jest.fn(),
+    get: async ref => ({
+      exists: () => mode === 'saved',
+      data: () => ref.parent.id === 'Table' ? { ...table, product: mode === 'changed' ? '[2]' : product }
+        : { state: mode === 'closed' ? 'Closed' : 'Open', pendingCard: mode === 'card pending', tableNum: 'A' }
+    })
+  };
+  runTransaction.mockImplementation((db, callback) => callback(tx));
+  await resumeCash(store);
+  expect(batch.commit).not.toHaveBeenCalled();
+  if (mode === 'original') {
+    expect(tx.set.mock.calls[0][0].id).toBe('payment-id');
+    expect(tx.set).toHaveBeenCalledTimes(3);
+    expect(tx.update).toHaveBeenCalledWith(expect.anything(), { state: 'Closed', closedAt: payment.dateTime });
+  } else expect(tx.set).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem(marker) === null).toBe(['original', 'saved'].includes(mode));
+});
