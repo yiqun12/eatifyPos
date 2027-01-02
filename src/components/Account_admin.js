@@ -1,4 +1,5 @@
 import { resumeCash } from "../cashSettlement";
+import { watchOpeningRevenue } from '../openingRevenue';
 import { orderReport } from '../orderReport';
 import { printableOrder, recoverNumber, setOrderZone } from '../serviceOrders';
 import { resumeOpenings } from '../openingRecovery';
@@ -559,7 +560,7 @@ const Account = () => {
     const [cancelOrder, setCancelOrder] = useState([]);
     const zone = AmericanTimeZone || 'America/Los_Angeles';
     const [opened, setOpened] = useState([]);
-    const [closed, setClosed] = useState([]);
+    const [revenueError, setRevenueError] = useState(false);
     const [carry, setCarry] = useState([]);
     React.useLayoutEffect(() => {
         if (storeID) setOrderZone(storeID, zone);
@@ -722,7 +723,7 @@ const Account = () => {
         setCancelOrder([]);
         setRevenueData([]);
         setOpened([]);
-        setClosed([]);
+        setRevenueError(false);
         setCarry([]);
         setMonthPending(isMonth);
         if (!activeStoreTab || !user?.uid || monthBlocked) return;
@@ -734,22 +735,7 @@ const Account = () => {
             ? onSnapshot(source, { includeMetadataChanges: true }, receive)
             : onSnapshot(source, receive);
 
-        // A carry-over is visible on both dates, without counting its payment twice.
         const summaries = collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'Orders');
-        const watch = (field, set) => onSnapshot(query(summaries,
-            where(field, '>=', from), where(field, '<', until)),
-            { includeMetadataChanges: true }, snap => {
-                if (!active) return;
-                // On reload the server may confirm identical cached data without
-                // a document change. Check that confirmation for interrupted numbering.
-                set(isMonth && snap.metadata.fromCache ? [] : snap.docs.map(d => {
-                    const ticket = d.data();
-                    recoverNumber(d, ticket);
-                    return ticket;
-                }));
-            }, error => console.warn('Order history unavailable', error.code));
-        const stopOpen = watch('openedAt', setOpened);
-        const stopClose = watch('closedAt', setClosed);
         // Include an earlier party still dining in today's default view.
         const stopCarry = !pinnedStart && !endDate && selectedTime === OPEN_TIME && currentTime === OPEN_TIME
             ? onSnapshot(query(summaries, where('state', '==', 'Open')), snap => {
@@ -788,29 +774,23 @@ const Account = () => {
             });
             setCancelOrder(newItems)
         });
-        const paymentsQuery = query(
-            collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'success_payment'),
-            where('dateTime', '>=', from),
-            where('dateTime', '<', until)
-        );
-
-
-        const unsubscribePayments = listen(paymentsQuery, (snapshot) => {
+        const payments = collection(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', activeStoreTab, 'success_payment');
+        const unsubscribePayments = watchOpeningRevenue(payments, summaries, from, until, (newData, tickets, fromCache) => {
             if (!active) return;
             if (isMonth) {
-                setMonthPending(snapshot.metadata.fromCache);
-                if (snapshot.metadata.fromCache) {
+                setMonthPending(fromCache);
+                if (fromCache) {
+                    setOpened([]);
                     setOrders([]);
                     setRevenueData([]);
                     return;
                 }
             }
-            const newData = snapshot.docs.map(doc => ({
-                ...doc.data(),
-                intent_ID: doc.data().id,
-                id: doc.id,
+            setOpened(tickets.map(d => {
+                const ticket = d.data();
+                recoverNumber(d, ticket);
+                return ticket;
             }));
-
             newData.sort((a, b) => b.dateTime.localeCompare(a.dateTime));
             const newItems = [];
             const dailyRevenue = {};
@@ -865,7 +845,7 @@ const Account = () => {
                         });
                     }
                     newItems.push(newItem);
-                    const day = revenueDayKey(item.dateTime, zone);
+                    const day = revenueDayKey(item.revenueAt, zone);
                     dailyRevenue[day] = (dailyRevenue[day] ?? 0) + newItem.total;
                 }
             });
@@ -877,14 +857,20 @@ const Account = () => {
             }));
 
             setRevenueData(dailyRevenueArray);
+        }, error => {
+            if (!active) return;
+            console.warn('Revenue unavailable', error.code);
+            setRevenueError(true);
+            setOrders([]);
+            setOpened([]);
+            setRevenueData([]);
+            setMonthPending(false);
         });
 
         console.log("fetchPost2");
 
         return () => {
             active = false;
-            stopOpen();
-            stopClose();
             stopCarry?.();
             unsubscribeDelete();
             unsubscribePayments();
@@ -2102,12 +2088,12 @@ const Account = () => {
     // Function to generate chunks of data
     const [orderLimit, setOrderLimit] = useState(100);
     const { paidOrders, displayedOrders } = React.useMemo(() =>
-        orderReport(orders, cancelOrder, monthBlocked ? [] : [...carry, ...opened, ...closed], order_status, order_table, zone),
-        [orders, cancelOrder, carry, opened, closed, order_status, order_table, zone, monthBlocked]);
+        orderReport(orders, cancelOrder, monthBlocked ? [] : [...carry, ...opened], order_status, order_table, zone),
+        [orders, cancelOrder, carry, opened, order_status, order_table, zone, monthBlocked]);
 
     const orderTables = React.useMemo(() => Array.from(new Set(
-        [...orders, ...cancelOrder, ...carry, ...opened, ...closed].map(row => row.tableNum).filter(Boolean)
-    )), [orders, cancelOrder, carry, opened, closed]);
+        [...orders, ...cancelOrder, ...carry, ...opened].map(row => row.tableNum).filter(Boolean)
+    )), [orders, cancelOrder, carry, opened]);
 
     // Live snapshots must not collapse pages that the cashier has already loaded.
     useEffect(() => setOrderLimit(100), [activeStoreTab, user?.uid, from, until, order_status, order_table]);
@@ -2333,7 +2319,9 @@ const Account = () => {
         checkPasswordStatus();
     }, [storeID, showSection, user?.uid]); // Rerun if store, section, or user changes
 
-    const offlineDayNotice = (!isOnline || !browserOnline) && !endDate && startDate < today && (
+    const offlineDayNotice = revenueError ? (
+        <div role="alert" className="alert alert-danger my-2">Sales unavailable. Reopen Daily Revenue to retry.</div>
+    ) : (!isOnline || !browserOnline) && !endDate && startDate < today && (
         <div role="status" className="alert alert-warning my-2">
             {fanyi('Offline sales data may be incomplete. Reconnect to verify the totals.')}
         </div>

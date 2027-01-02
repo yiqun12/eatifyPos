@@ -1,6 +1,6 @@
 import { parseDateUTC } from './comonFunctions';
 
-// The ledger is still dateTime-based. Only the presentation groups and sorts by opening.
+// Payments are scoped to their opening window before grouping. Keep their actual receipt times.
 export function orderReport(orders, voids, sessions, status, table, zone) {
   const matches = row => (!status || row.status === status) &&
     (!table || String(row.tableNum ?? '') === table);

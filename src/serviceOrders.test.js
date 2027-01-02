@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { newOrder, orderLabel } from './serviceOrders';
+import { openingPayments } from './openingRevenue';
 import { orderReport } from './orderReport';
 
 const zone = 'America/Los_Angeles';
@@ -63,11 +64,34 @@ test('chained merges retain one visible root and preserve voids', () => {
   expect(displayedOrders[0].voids).toEqual([canceled]);
 });
 
-test('an order on two days keeps its first number and only counts in the payment window', () => {
-  expect(report([], [], [a]).paidOrders).toHaveLength(0);
-  const next = report([payments[0]], [], [a, b]);
-  expect(next.paidOrders).toEqual([payments[0]]);
-  expect(next.displayedOrders.map(row => orderLabel(row.ticket, b.day))).toEqual(['#001','01/01 #001']);
+describe('revenue follows the opening, without rewriting receipt times', () => {
+  const from = '2027-01-01-13-00-00-00';
+  const until = '2027-01-03-13-00-00-00';
+  const session = { ...a, intents: ['pi_1'] };
+  const late = { dateTime: payments[0].timestamp, total: 7, id: 'pi_none', posOrder: a };
+  const card = { dateTime: payments[1].timestamp, total: 8, id: 'pi_1' };
+  const receipts = new Map([
+    ['cash', late], ['unpaid', { ...late, powerBy: 'Unpaid' }], ['card', card],
+    ['new', { ...late, posOrder: b }], ['legacy', { ...late, posOrder: undefined }],
+  ]);
+  const window = (start, end) => openingPayments(receipts, [session, b], start, end);
+
+  test('cross-day split, unpaid and intent-only card receipts all follow the same ticket', () => {
+    const prev = window(from, b.openedAt);
+    expect(prev.map(p => p.id)).toEqual(['cash', 'unpaid', 'card']);
+    expect(prev.every(p => p.revenueAt === openedAt)).toBe(true);
+    expect(prev[2]).toMatchObject({ dateTime: card.dateTime, intent_ID: card.id, posOrder: session });
+    const result = report(prev, [], [session]);
+    expect(result.displayedOrders).toHaveLength(1);
+    expect(result.paidOrders.reduce((sum, p) => sum + p.total, 0)).toBe(22);
+  });
+
+  test('05:00 is inclusive for new openings and unlinked receipts keep their date', () => {
+    const next = window(b.openedAt, until);
+    expect(next.map(p => p.id)).toEqual(['new', 'legacy']);
+    expect(next[1].revenueAt).toBe(late.dateTime);
+    expect(window(from, until)).toHaveLength(5);
+  });
 });
 
 test('an interrupted opening with a partial summary cannot break the report', () => {
