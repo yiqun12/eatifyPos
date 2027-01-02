@@ -1884,7 +1884,9 @@ const Account = () => {
     const sendMessageToIframes = async (type, data) => {
         if (data?.posOrder && iframeAllowed && iframeRef1.current) {
             const store = doc(db, 'stripe_customers', user.uid, 'TitleLogoNameContent', storeID);
-            data = { ...data, posOrder: await printableOrder(store, data.posOrder) };
+            const posOrder = await printableOrder(store, data.posOrder);
+            if (!posOrder) return;
+            data = { ...data, posOrder };
         }
         const message = { type, json: data };
 
