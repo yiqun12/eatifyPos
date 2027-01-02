@@ -114,7 +114,7 @@ export async function resumeCheckouts(store, submit) {
             table.posOrder.origin !== payment.posOrder.origin || table.posOrder.number !== payment.posOrder.number ||
             (current && current.id !== payment.posOrder.id) ||
             (rows && rows !== '[]' && rows !== product) ||
-            !Number.isFinite(savedAt) || Math.abs(Date.now() - savedAt) >= 300000) {
+            !Number.isFinite(savedAt)) {
           throw new Error('Review required');
         }
         if (navigator.onLine && (requireServer || !cached.metadata?.hasPendingWrites)) {
